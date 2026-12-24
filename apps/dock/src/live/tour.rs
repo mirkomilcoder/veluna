@@ -1,0 +1,62 @@
+//! Opens the real island and walks through its scenes, saving pictures.
+//! `VELUNA_SHOTS=<folder> cargo test -p veluna live::tour -- --ignored`
+
+use super::*;
+use crate::control_panel::tour::{settle, shoot_area};
+
+#[test]
+#[ignore = "Shows the real island on this screen"]
+fn tour() -> Result<()> {
+    let _queue = crate::overlay::test_queue()?;
+    let gfx = Gfx::new()?;
+    let monitor = system::primary_monitor().ok_or_else(|| anyhow::anyhow!("no screen"))?;
+    let (screen, scale) = (monitor.screen, monitor.scale);
+    let bar = RECT {
+        bottom: screen.top + (28.0 * scale).round() as i32,
+        ..screen
+    };
+    let middle = (screen.left + screen.right) / 2;
+    let area = RECT {
+        left: middle - (240.0 * scale) as i32,
+        right: middle + (240.0 * scale) as i32,
+        top: screen.top,
+        bottom: screen.top + (190.0 * scale) as i32,
+    };
+    let place = Place { bar, scale, visible: true, taken: false };
+    let mut island = LiveIsland::new(&gfx, place, Reading::default())?;
+    settle(Duration::from_millis(900));
+    shoot_area(area, "o0-bosh")?;
+    for (index, activity) in [
+        Activity::Volume(64, false),
+        Activity::Volume(0, true),
+        Activity::Charging(78),
+        Activity::LowBattery(10),
+        Activity::Online(true),
+        Activity::Offline,
+        Activity::Bluetooth(true),
+        Activity::Input("RU".into()),
+        Activity::TimerDone,
+        Activity::Update("0.2.0".into()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        island.tell(&gfx, activity)?;
+        settle(Duration::from_millis(550));
+        shoot_area(area, &format!("o{}", index + 1))?;
+    }
+    island.rest(&gfx)?;
+    settle(Duration::from_millis(500));
+    island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;
+    settle(Duration::from_millis(700));
+    shoot_area(area, "p1-karta")?;
+    let (_, (left, top, width, height)) = island.hits[2];
+    let from = ((CANVAS - CARD.0) * scale / 2.0).round();
+    island.handle(&gfx, Event::Click(from + left + width / 2.0, TOP * scale + top + height / 2.0))?;
+    settle(Duration::from_millis(1100));
+    shoot_area(area, "p2-taymer")?;
+    island.rest(&gfx)?;
+    settle(Duration::from_millis(900));
+    shoot_area(area, "p3-sanoq")?;
+    Ok(())
+}

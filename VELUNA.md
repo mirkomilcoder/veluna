@@ -1,0 +1,21 @@
+# Veluna ichidan
+
+| Nima | Qayerda |
+| --- | --- |
+| Shisha (Liquid Glass): orqadagi rasmni chetlarida sindiradi | `apps/dock/src/glass.rs` |
+| Harakatlar: prujina, bitta uslub | `apps/dock/src/motion.rs` |
+| Boshqaruv paneli: Wi-Fi, Bluetooth, yorug'lik, ovoz, musiqa | `apps/dock/src/control_panel.rs` |
+| Jonli orol | `apps/dock/src/live.rs` |
+| Alt+Tab | `apps/dock/src/switcher.rs` |
+| Win+Tab va ish stollari | `apps/dock/src/overview.rs`, `crates/veluna-shell/src/desktops.rs` |
+| Tugmalar | `crates/veluna-shell/src/switch_keys.rs` |
+| Jonli fon | `apps/dock/src/wallpaper.rs` |
+| Yangilanish | `apps/dock/src/update.rs` |
+
+- Alt+Tab va Win+Tab: `config.json` ichida `windowSwitcher` (`false` = Windows'niki).
+- Dock javob bermay qolsa, 0,7 soniyadan keyin Alt+Tab Windows'ga qaytadi.
+- Yangilanish: GitHub'dagi so'nggi nashr imzosi tekshiriladi, bosilsagina o'rnatiladi, yangi versiya ishlamasa eskisi qaytadi.
+- Inter o'rnatilgan bo'lsa Inter, bo'lmasa Segoe UI.
+- Ko'z bilan tekshirish: `VELUNA_SHOTS=<papka>` bilan `tour::tour` testlari (`--ignored`).
+
+Asos: Muelle v0.1.50, MIT. `LICENSE` undagi mualliflik yozuvini saqlaydi.

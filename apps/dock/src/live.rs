@@ -1,0 +1,803 @@
+//! Veluna's live island: a small black capsule in the middle of the menu bar
+//! that grows, as the iPhone's Dynamic Island does, to tell of what just
+//! changed (volume, charger, network, Bluetooth, keyboard language, a new
+//! version) and opens into a card with the clock and a focus timer.
+//!
+//! The shape moves with the compositor's own springs, so growing it costs the
+//! program nothing per frame, and an idle island has no timer at all.
+
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use veluna_shell::system::{self, Battery};
+use windows::{
+    Foundation::TimeSpan,
+    UI::{
+        Color,
+        Composition::{
+            CompositionRoundedRectangleGeometry, ContainerVisual, Visual,
+        },
+    },
+    Win32::{
+        Foundation::RECT,
+        UI::WindowsAndMessaging::{
+            GWLP_USERDATA, HWND_TOPMOST, KillTimer, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+            SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        },
+    },
+    core::{Interface, h, w},
+};
+use windows_numerics::{Vector2, Vector3};
+
+/// How the island grows, with a little life, and how it draws back in.
+const GROWS: Curve = curve(0.40, 0.80);
+const SHRINKS: Curve = curve(0.34, 1.0);
+
+use crate::{
+    motion::{Curve, curve},
+    gfx::{Gfx, Ink},
+    menubar::paint::rgba,
+    overlay::{Event, Overlay, Pen, white},
+};
+
+const BACK: usize = 1;
+const SHRINK: usize = 2;
+const SECOND: usize = 3;
+const LEAVE: usize = 4;
+
+/// The window's logical width; the shapes are centred in it.
+const CANVAS: f32 = 420.0;
+const TOP: f32 = 4.0;
+const IDLE: (f32, f32) = (78.0, 20.0);
+const HOVERED: (f32, f32) = (92.0, 22.0);
+const COUNTING: (f32, f32) = (94.0, 21.0);
+const PILL_HEIGHT: f32 = 38.0;
+const CARD: (f32, f32) = (372.0, 150.0);
+const MINUTES: [u32; 4] = [5, 15, 25, 60];
+
+const fn solid(r: u8, g: u8, b: u8) -> Color {
+    Color { A: 255, R: r, G: g, B: b }
+}
+
+const GREEN: Color = solid(48, 209, 88);
+const BLUE: Color = solid(10, 132, 255);
+const RED: Color = solid(255, 69, 58);
+const ORANGE: Color = solid(255, 159, 10);
+const GREY: Color = solid(118, 118, 128);
+const VIOLET: Color = solid(112, 98, 240);
+
+/// What the island follows, read from the menu bar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reading {
+    pub volume: Option<(u8, bool)>,
+    pub battery: Option<(u8, bool)>,
+    /// `Some(true)` on Wi-Fi, `Some(false)` on a cable, `None` offline.
+    pub network: Option<bool>,
+    pub bluetooth: bool,
+    pub input: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Activity {
+    Volume(u8, bool),
+    Charging(u8),
+    OnBattery(u8),
+    LowBattery(u8),
+    Online(bool),
+    Offline,
+    Bluetooth(bool),
+    Input(String),
+    TimerDone,
+    /// A new version is downloaded and checked, waiting for a click.
+    Update(String),
+}
+
+impl Activity {
+    fn seconds(&self) -> f32 {
+        match self {
+            Self::Input(_) => 1.1,
+            Self::Volume(..) => 1.6,
+            Self::TimerDone => 8.0,
+            Self::Update(_) => 20.0,
+            Self::LowBattery(_) => 5.0,
+            _ => 2.6,
+        }
+    }
+
+    fn width(&self) -> f32 {
+        match self {
+            Self::Volume(..) => 250.0,
+            Self::Input(_) => 116.0,
+            Self::Update(_) => 312.0,
+            Self::Online(_) | Self::Offline | Self::Bluetooth(_) => 184.0,
+            _ => 164.0,
+        }
+    }
+}
+
+/// What deserves the island between two readings, the most urgent first.
+fn news(before: &Reading, now: &Reading) -> Option<Activity> {
+    if let (Some((was, plugged)), Some((percent, charging))) = (before.battery, now.battery) {
+        if charging != plugged {
+            return Some(if charging {
+                Activity::Charging(percent)
+            } else {
+                Activity::OnBattery(percent)
+            });
+        }
+        if !charging && [20, 10, 5].iter().any(|&low| percent <= low && was > low) {
+            return Some(Activity::LowBattery(percent));
+        }
+    }
+    if now.volume != before.volume && before.volume.is_some() {
+        return now
+            .volume
+            .map(|(percent, muted)| Activity::Volume(percent, muted));
+    }
+    if now.network != before.network {
+        return Some(now.network.map_or(Activity::Offline, Activity::Online));
+    }
+    if now.bluetooth != before.bluetooth {
+        return Some(Activity::Bluetooth(now.bluetooth));
+    }
+    match (&before.input, &now.input) {
+        (Some(was), Some(input)) if was != input => Some(Activity::Input(input.clone())),
+        _ => None,
+    }
+}
+
+/// `m:ss`, or `h:mm:ss` from an hour on, rounded up to the second.
+fn remaining(left: Duration) -> String {
+    let seconds = left.as_millis().div_ceil(1000);
+    let (minutes, seconds) = (seconds / 60, seconds % 60);
+    if minutes >= 60 {
+        format!("{}:{:02}:{seconds:02}", minutes / 60, minutes % 60)
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Scene {
+    Hidden,
+    Idle { hovered: bool },
+    Pill(Activity),
+    Card,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hit {
+    Start(u32),
+    Stop,
+}
+
+/// Where the bar is, and whether the island may show there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub bar: RECT,
+    pub scale: f32,
+    pub visible: bool,
+    /// The song's or the AI plan's notch is in the middle: activities show
+    /// under it and an idle island gives way to it.
+    pub taken: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Stay,
+    /// The screens changed: made again at the next reading.
+    Gone,
+    Install,
+}
+
+pub struct LiveIsland {
+    overlay: Overlay,
+    place: Place,
+    reading: Reading,
+    scene: Scene,
+    shape: CompositionRoundedRectangleGeometry,
+    /// Clipped to the shape, so nothing sticks out while it grows.
+    stage: ContainerVisual,
+    content: Option<ContainerVisual>,
+    hits: Vec<(Hit, (f32, f32, f32, f32))>,
+    /// When the running focus timer ends.
+    ends: Option<Instant>,
+    /// Shown again after another activity, until it is clicked or expires.
+    update: Option<String>,
+}
+
+impl LiveIsland {
+    pub fn new(gfx: &Gfx, place: Place, reading: Reading) -> Result<Self> {
+        let overlay = Overlay::new(gfx, w!("Veluna Island"))?;
+        let c = &gfx.compositor;
+        let size = Vector2::new(
+            (CANVAS * place.scale).round(),
+            ((CARD.1 + TOP * 2.0 + 60.0) * place.scale).round(),
+        );
+        let root = c.CreateContainerVisual()?;
+        root.SetSize(size)?;
+        let shape = c.CreateRoundedRectangleGeometry()?;
+        let middle = Vector2::new((size.X / 2.0).round(), (TOP * place.scale).round());
+        shape.SetOffset(middle)?;
+        // Always centred, whatever the spring makes of its size.
+        let centred = c.CreateExpressionAnimationWithExpression(h!(
+            "Vector2((width - shape.Size.X) / 2, top)"
+        ))?;
+        centred.SetReferenceParameter(h!("shape"), &shape)?;
+        centred.SetScalarParameter(h!("width"), size.X)?;
+        centred.SetScalarParameter(h!("top"), middle.Y)?;
+        shape.StartAnimation(h!("Offset"), &centred)?;
+        let sprite = c.CreateSpriteShapeWithGeometry(&shape)?;
+        sprite.SetFillBrush(&c.CreateColorBrushWithColor(rgba(0, 0, 0, 255))?)?;
+        sprite.SetStrokeBrush(&c.CreateColorBrushWithColor(white(26))?)?;
+        sprite.SetStrokeThickness(place.scale.round().max(1.0))?;
+        let pill = c.CreateShapeVisual()?;
+        pill.SetSize(size)?;
+        pill.Shapes()?.Append(&sprite)?;
+        root.Children()?.InsertAtTop(&pill)?;
+        let stage = c.CreateContainerVisual()?;
+        stage.SetSize(size)?;
+        stage.SetClip(&c.CreateGeometricClipWithGeometry(&shape)?)?;
+        root.Children()?.InsertAtTop(&stage)?;
+        overlay.set_root(&root)?;
+        let mut island = Self {
+            overlay,
+            place,
+            reading,
+            scene: Scene::Hidden,
+            shape,
+            stage,
+            content: None,
+            hits: Vec::new(),
+            ends: None,
+            update: None,
+        };
+        island.rest(gfx)?;
+        Ok(island)
+    }
+
+    pub fn hwnd(&self) -> windows::Win32::Foundation::HWND {
+        self.overlay.hwnd
+    }
+
+    /// Whether it must be made again for this place.
+    pub fn outgrown(&self, place: &Place) -> bool {
+        self.place.scale != place.scale
+    }
+
+    pub fn follow(&mut self, gfx: &Gfx, place: Place, reading: Reading) -> Result<()> {
+        if self.place != place {
+            self.place = place;
+            if !place.visible {
+                self.show(gfx, Scene::Hidden)?;
+            } else if matches!(self.scene, Scene::Hidden | Scene::Idle { .. }) {
+                self.rest(gfx)?;
+            } else {
+                self.fit();
+            }
+        }
+        if self.reading == reading {
+            return Ok(());
+        }
+        let before = std::mem::replace(&mut self.reading, reading);
+        if let Some(activity) = news(&before, &self.reading) {
+            self.tell(gfx, activity)?;
+        }
+        Ok(())
+    }
+
+    /// A new version is ready to be installed.
+    pub fn offer(&mut self, gfx: &Gfx, version: String) -> Result<()> {
+        self.update = Some(version.clone());
+        self.tell(gfx, Activity::Update(version))
+    }
+
+    fn tell(&mut self, gfx: &Gfx, activity: Activity) -> Result<()> {
+        // An open card is in use; it already shows the time and the battery.
+        if !self.place.visible || self.scene == Scene::Card {
+            return Ok(());
+        }
+        self.timer(BACK, (activity.seconds() * 1000.0) as u32);
+        self.show(gfx, Scene::Pill(activity))
+    }
+
+    /// Back to the small capsule, or out of the way.
+    fn rest(&mut self, gfx: &Gfx) -> Result<()> {
+        self.stop(BACK);
+        self.stop(LEAVE);
+        let scene = if self.place.visible && !self.place.taken {
+            Scene::Idle { hovered: false }
+        } else {
+            Scene::Hidden
+        };
+        self.show(gfx, scene)
+    }
+
+    fn size(&self) -> (f32, f32) {
+        match &self.scene {
+            Scene::Hidden | Scene::Idle { .. } if self.ends.is_some() => COUNTING,
+            Scene::Hidden | Scene::Idle { hovered: false } => IDLE,
+            Scene::Idle { hovered: true } => HOVERED,
+            Scene::Pill(activity) => (activity.width(), PILL_HEIGHT),
+            Scene::Card => CARD,
+        }
+    }
+
+    fn show(&mut self, gfx: &Gfx, scene: Scene) -> Result<()> {
+        if self.scene == scene {
+            return Ok(());
+        }
+        // The same activity with a new value changes in place.
+        let same = matches!(
+            (&self.scene, &scene),
+            (Scene::Pill(Activity::Volume(..)), Scene::Pill(Activity::Volume(..)))
+                | (Scene::Pill(Activity::Input(_)), Scene::Pill(Activity::Input(_)))
+        );
+        let hidden = self.scene == Scene::Hidden;
+        let before = self.size();
+        self.scene = scene;
+        let after = self.size();
+        if hidden && self.scene != Scene::Hidden {
+            // Grows out of nothing rather than from where it was left.
+            self.jump((IDLE.0 * 0.5, IDLE.1 * 0.8))?;
+        }
+        if after.0 * after.1 >= before.0 * before.1 || hidden {
+            self.stop(SHRINK);
+            self.fit();
+        } else {
+            self.timer(SHRINK, 620);
+        }
+        if self.scene == Scene::Hidden {
+            self.stop(SHRINK);
+            self.fit();
+            self.clear(gfx)?;
+            return Ok(());
+        }
+        if !same {
+            self.spring(after)?;
+        }
+        self.draw(gfx, !same)
+    }
+
+    fn jump(&self, (width, height): (f32, f32)) -> Result<()> {
+        for property in [
+            h!("Size.X"),
+            h!("Size.Y"),
+            h!("CornerRadius.X"),
+            h!("CornerRadius.Y"),
+        ] {
+            self.shape.StopAnimation(property)?;
+        }
+        let scale = self.place.scale;
+        self.shape
+            .SetSize(Vector2::new(width * scale, height * scale))?;
+        let radius = height * scale / 2.0;
+        self.shape.SetCornerRadius(Vector2::new(radius, radius))?;
+        Ok(())
+    }
+
+    fn spring(&self, (width, height): (f32, f32)) -> Result<()> {
+        if !system::animations_enabled() {
+            self.jump((width, height))?;
+            if self.scene == Scene::Card {
+                let radius = 32.0 * self.place.scale;
+                self.shape.SetCornerRadius(Vector2::new(radius, radius))?;
+            }
+            return Ok(());
+        }
+        let scale = self.place.scale;
+        let radius = if self.scene == Scene::Card { 32.0 } else { height / 2.0 };
+        let c = self.shape.Compositor()?;
+        let (x, y) = ((width * scale).round(), (height * scale).round());
+        let small = width * height < IDLE.0 * IDLE.1 * 1.2;
+        let curve = if small || matches!(self.scene, Scene::Idle { .. }) { SHRINKS } else { GROWS };
+        // The corners move as the height does: a pill stays a pill.
+        for (property, value) in [
+            (h!("Size.X"), x),
+            (h!("Size.Y"), y),
+            (h!("CornerRadius.X"), radius * scale),
+            (h!("CornerRadius.Y"), radius * scale),
+        ] {
+            self.shape
+                .StartAnimation(property, &curve.scalar_to(&c, value)?)?;
+        }
+        Ok(())
+    }
+
+    /// The window takes only the room the scene needs, and answers only over
+    /// the shape: everything beside it stays the menu bar's.
+    fn fit(&self) {
+        let hwnd = self.overlay.hwnd;
+        // SAFETY: Our own window.
+        unsafe {
+            if self.scene == Scene::Hidden {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                return;
+            }
+            let Place { bar, scale, taken, .. } = self.place;
+            let size = self.size();
+            let px = |value: f32| (value * scale).round() as i32;
+            let height = px(size.1 + TOP * 2.0);
+            let width = px(CANVAS);
+            // Half of the shape's width, over its bottom.
+            let answer = (isize::try_from(px(size.0) / 2).unwrap_or(0) << 16)
+                | isize::try_from(height).unwrap_or(0);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, answer);
+            let top = if taken { bar.bottom + px(2.0) } else { bar.top };
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                bar.left + (bar.right - bar.left - width) / 2,
+                top,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+
+    fn timer(&self, id: usize, milliseconds: u32) {
+        // SAFETY: A timer of our own window.
+        unsafe { SetTimer(Some(self.overlay.hwnd), id, milliseconds, None) };
+    }
+
+    fn stop(&self, id: usize) {
+        // SAFETY: A timer of our own window; none is harmless.
+        unsafe {
+            let _ = KillTimer(Some(self.overlay.hwnd), id);
+        }
+    }
+
+    fn clear(&mut self, _gfx: &Gfx) -> Result<()> {
+        self.hits.clear();
+        if let Some(content) = self.content.take() {
+            self.stage.Children()?.Remove(&content)?;
+            crate::weather::close_tree(&content);
+        }
+        Ok(())
+    }
+
+    fn draw(&mut self, gfx: &Gfx, fade: bool) -> Result<()> {
+        self.clear(gfx)?;
+        let scale = self.place.scale;
+        let size = self.size();
+        let content = gfx.compositor.CreateContainerVisual()?;
+        // Whole pixels, so text and glyphs stay sharp.
+        let left = ((CANVAS - size.0) * scale / 2.0).round();
+        content.SetOffset(Vector3::new(left, (TOP * scale).round(), 0.0))?;
+        content.SetSize(Vector2::new(size.0 * scale, size.1 * scale))?;
+        let pen = Pen {
+            gfx,
+            layers: content.Children()?,
+            scale,
+        };
+        match self.scene.clone() {
+            Scene::Hidden => {}
+            Scene::Idle { .. } => self.draw_idle(&pen, size)?,
+            Scene::Pill(activity) => draw_pill(&pen, &activity, size)?,
+            Scene::Card => self.draw_card(&pen, size)?,
+        }
+        self.stage.Children()?.InsertAtTop(&content)?;
+        if fade && system::animations_enabled() {
+            let c = &gfx.compositor;
+            let visual: Visual = content.cast()?;
+            visual.SetCenterPoint(Vector3::new(size.0 * scale / 2.0, size.1 * scale / 2.0, 0.0))?;
+            let appear = c.CreateScalarKeyFrameAnimation()?;
+            appear.InsertKeyFrame(0.0, 0.0)?;
+            appear.InsertKeyFrame(0.25, 0.0)?;
+            appear.InsertKeyFrame(1.0, 1.0)?;
+            appear.SetDuration(TimeSpan { Duration: 260 * 10_000 })?;
+            visual.StartAnimation(h!("Opacity"), &appear)?;
+            let grow = GROWS.vector(
+                c,
+                Vector3::new(0.86, 0.86, 1.0),
+                Vector3::new(1.0, 1.0, 1.0),
+            )?;
+            visual.StartAnimation(h!("Scale"), &grow)?;
+        }
+        self.content = Some(content);
+        Ok(())
+    }
+
+    fn draw_idle(&self, pen: &Pen, size: (f32, f32)) -> Result<()> {
+        let Some(ends) = self.ends else {
+            return Ok(());
+        };
+        let middle = pen.px(size.1 / 2.0);
+        pen.boxed(
+            (pen.px(10.0), middle - pen.px(4.0), pen.px(8.0), pen.px(8.0)),
+            pen.px(4.0),
+            ORANGE,
+            None,
+        )?;
+        let left = ends.saturating_duration_since(Instant::now());
+        let time = pen.text(&remaining(left), 12.0, true, size.0)?;
+        pen.put(&time, pen.px(size.0 - 11.0) - time.width, middle)?;
+        Ok(())
+    }
+
+    fn draw_card(&mut self, pen: &Pen, (width, _): (f32, f32)) -> Result<()> {
+        let px = |value: f32| pen.px(value);
+        let time = pen.text(&system::clock_time(false), 38.0, true, 200.0)?;
+        pen.put(&time, px(24.0), px(42.0))?;
+        let date = pen.text(&crate::menubar::long_date(), 12.5, false, 220.0)?;
+        pen.put(&date, px(25.0), px(74.0))?.SetOpacity(0.62)?;
+        if let Some(Battery { percent, charging, saver }) = system::battery() {
+            let icon = pen
+                .gfx
+                .battery_brush(percent, charging, saver, pen.scale, Ink::Light)?;
+            let label = pen.text(&format!("{percent}%"), 13.0, true, 60.0)?;
+            let right = px(width - 24.0);
+            pen.put(&icon, right - icon.width, px(40.0))?;
+            pen.put(&label, right - icon.width - px(7.0) - label.width, px(40.0))?;
+        }
+        // The focus timer: how many minutes, or what is left of them.
+        let (top, height) = (px(98.0), px(34.0));
+        let middle = top + height / 2.0;
+        badge(pen, px(24.0), middle, '\u{E916}', ORANGE)?;
+        if let Some(ends) = self.ends {
+            let left = ends.saturating_duration_since(Instant::now());
+            let label = pen.text(&remaining(left), 22.0, true, 160.0)?;
+            pen.put(&label, px(62.0), middle)?;
+            let stop = (px(width - 24.0) - px(72.0), top, px(72.0), height);
+            pen.boxed(stop, height / 2.0, rgba(255, 69, 58, 70), None)?;
+            let glyph = pen.gfx.glyph_brush(&[('\u{E71A}', 1.0)], pen.scale * 0.85, Ink::Light)?;
+            pen.put(&glyph, stop.0 + (stop.2 - glyph.width) / 2.0, middle)?;
+            self.hits.push((Hit::Stop, stop));
+            return Ok(());
+        }
+        let gap = px(8.0);
+        let start = px(62.0);
+        let side = ((px(width - 24.0) - start - gap * 3.0) / 4.0).floor();
+        for (index, minutes) in MINUTES.into_iter().enumerate() {
+            let area = (start + index as f32 * (side + gap), top, side, height);
+            pen.boxed(area, height / 2.0, white(30), None)?;
+            let label = pen.text(&format!("{minutes}:00"), 13.0, true, 80.0)?;
+            pen.put(&label, area.0 + (side - label.width) / 2.0, middle)?;
+            self.hits.push((Hit::Start(minutes), area));
+        }
+        Ok(())
+    }
+
+    pub fn handle(&mut self, gfx: &Gfx, event: Event) -> Result<Outcome> {
+        match event {
+            Event::Close => return Ok(Outcome::Gone),
+            Event::Timer(BACK) => {
+                self.stop(BACK);
+                self.rest(gfx)?;
+            }
+            Event::Timer(SHRINK) => {
+                self.stop(SHRINK);
+                self.fit();
+            }
+            Event::Timer(LEAVE) => {
+                self.stop(LEAVE);
+                if self.scene == Scene::Card {
+                    self.rest(gfx)?;
+                }
+            }
+            Event::Timer(SECOND) => self.second(gfx)?,
+            Event::Timer(_) | Event::Frame => {}
+            Event::Move(..) => {
+                self.stop(LEAVE);
+                if self.scene == (Scene::Idle { hovered: false }) {
+                    self.show(gfx, Scene::Idle { hovered: true })?;
+                }
+            }
+            Event::Leave => match self.scene {
+                Scene::Idle { .. } => self.show(gfx, Scene::Idle { hovered: false })?,
+                Scene::Card => self.timer(LEAVE, 500),
+                _ => {}
+            },
+            Event::Click(x, y) => return self.click(gfx, x, y),
+        }
+        Ok(Outcome::Stay)
+    }
+
+    fn click(&mut self, gfx: &Gfx, x: f32, y: f32) -> Result<Outcome> {
+        if matches!(self.scene, Scene::Pill(Activity::Update(_))) {
+            self.update = None;
+            self.rest(gfx)?;
+            return Ok(Outcome::Install);
+        }
+        if self.scene != Scene::Card {
+            self.stop(BACK);
+            self.show(gfx, Scene::Card)?;
+            return Ok(Outcome::Stay);
+        }
+        let scale = self.place.scale;
+        let left = ((CANVAS - CARD.0) * scale / 2.0).round();
+        let (x, y) = (x - left, y - (TOP * scale).round());
+        let hit = self.hits.iter().find(|(_, (l, t, w, h))| {
+            (*l..l + w).contains(&x) && (*t..t + h).contains(&y)
+        });
+        match hit.map(|(hit, _)| *hit) {
+            Some(Hit::Start(minutes)) => {
+                self.ends = Some(Instant::now() + Duration::from_secs(u64::from(minutes) * 60));
+                self.timer(SECOND, 1000);
+                self.draw(gfx, false)?;
+            }
+            Some(Hit::Stop) => {
+                self.ends = None;
+                self.stop(SECOND);
+                self.draw(gfx, false)?;
+            }
+            None => self.rest(gfx)?,
+        }
+        Ok(Outcome::Stay)
+    }
+
+    /// Only while the focus timer runs.
+    fn second(&mut self, gfx: &Gfx) -> Result<()> {
+        let Some(ends) = self.ends else {
+            self.stop(SECOND);
+            return Ok(());
+        };
+        if Instant::now() >= ends {
+            self.ends = None;
+            self.stop(SECOND);
+            // SAFETY: Plays the sound Windows has for notifications.
+            unsafe {
+                let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(
+                    windows::Win32::UI::WindowsAndMessaging::MB_ICONASTERISK,
+                );
+            }
+            if self.scene == Scene::Card {
+                self.scene = Scene::Idle { hovered: false };
+            }
+            return self.tell(gfx, Activity::TimerDone);
+        }
+        match self.scene {
+            Scene::Idle { .. } | Scene::Card => self.draw(gfx, false),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A white glyph on a round of color, as iOS marks each kind of activity.
+fn badge(pen: &Pen, left: f32, middle: f32, glyph: char, color: Color) -> Result<f32> {
+    let side = pen.px(26.0);
+    pen.boxed(
+        (left, (middle - side / 2.0).round(), side, side),
+        side / 2.0,
+        color,
+        None,
+    )?;
+    let label = pen
+        .gfx
+        .glyph_brush(&[(glyph, 1.0)], pen.scale * 0.9, Ink::Light)?;
+    pen.put(&label, left + (side - label.width) / 2.0, middle)?;
+    Ok(left + side)
+}
+
+fn draw_pill(pen: &Pen, activity: &Activity, (width, height): (f32, f32)) -> Result<()> {
+    let px = |value: f32| pen.px(value);
+    let middle = (px(height) / 2.0).round();
+    let (left, right) = (px(6.0), px(width - 16.0));
+    let labelled = |glyph, color, text: &str| -> Result<()> {
+        let end = badge(pen, left, middle, glyph, color)?;
+        let label = pen.text(text, 13.0, true, width - 48.0)?;
+        let room = right - end;
+        pen.put(&label, end + ((room - label.width) / 2.0).max(px(6.0)), middle)?;
+        Ok(())
+    };
+    let marked = |glyph, color, text: &str, on: bool| -> Result<()> {
+        let end = badge(pen, left, middle, glyph, color)?;
+        let label = pen.text(text, 13.0, true, width - 80.0)?;
+        pen.put(&label, end + px(10.0), middle)?;
+        let mark = if on { '\u{E73E}' } else { '\u{E711}' };
+        let mark = pen
+            .gfx
+            .glyph_brush(&[(mark, 1.0)], pen.scale * 0.78, Ink::Light)?;
+        pen.put(&mark, right - mark.width, middle)?;
+        Ok(())
+    };
+    match activity {
+        Activity::Volume(percent, muted) => {
+            let muted = *muted || *percent == 0;
+            let glyph = if muted { '\u{E74F}' } else { '\u{E767}' };
+            let end = badge(pen, left, middle, glyph, if muted { GREY } else { BLUE })?;
+            let label = pen.text(&percent.to_string(), 13.0, true, 40.0)?;
+            pen.put(&label, right - label.width, middle)?;
+            let from = end + px(12.0);
+            let track = right - px(36.0) - from;
+            let thick = px(6.0);
+            let top = (middle - thick / 2.0).round();
+            pen.boxed((from, top, track, thick), thick / 2.0, white(56), None)?;
+            let filled = (track * f32::from(*percent) / 100.0).round();
+            if !muted && filled >= 1.0 {
+                pen.boxed(
+                    (from, top, filled.max(thick), thick),
+                    thick / 2.0,
+                    white(255),
+                    None,
+                )?;
+            }
+            Ok(())
+        }
+        Activity::Charging(percent) => labelled('\u{E945}', GREEN, &format!("{percent}%")),
+        Activity::OnBattery(percent) => labelled('\u{E83F}', GREY, &format!("{percent}%")),
+        Activity::LowBattery(percent) => labelled('\u{E851}', RED, &format!("{percent}%")),
+        Activity::Online(true) => marked('\u{E701}', BLUE, "Wi-Fi", true),
+        Activity::Online(false) => marked('\u{E839}', BLUE, "Ethernet", true),
+        Activity::Offline => marked('\u{E701}', RED, "Wi-Fi", false),
+        Activity::Bluetooth(on) => {
+            marked('\u{E702}', if *on { BLUE } else { GREY }, "Bluetooth", *on)
+        }
+        Activity::Input(input) => labelled('\u{E765}', VIOLET, input),
+        Activity::TimerDone => labelled('\u{EA8F}', ORANGE, "0:00"),
+        Activity::Update(version) => {
+            let end = badge(pen, left, middle, '\u{E74A}', VIOLET)?;
+            let label = pen.text(&format!("Veluna {version}"), 13.0, true, 140.0)?;
+            pen.put(&label, end + px(10.0), middle)?;
+            let install = pen.text(crate::strings::install_now(), 12.0, true, 120.0)?;
+            let button = (
+                right + px(9.0) - install.width - px(26.0),
+                middle - px(13.0),
+                install.width + px(26.0),
+                px(26.0),
+            );
+            pen.boxed(button, px(13.0), BLUE, None)?;
+            pen.put(&install, button.0 + px(13.0), middle)?;
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reading() -> Reading {
+        Reading {
+            volume: Some((40, false)),
+            battery: Some((55, false)),
+            network: Some(true),
+            bluetooth: true,
+            input: Some("EN".into()),
+        }
+    }
+
+    #[test]
+    fn only_what_changed_is_told_and_the_charger_comes_first() {
+        let before = reading();
+        assert_eq!(news(&before, &before), None);
+        let mut now = reading();
+        now.volume = Some((42, false));
+        assert_eq!(news(&before, &now), Some(Activity::Volume(42, false)));
+        now.battery = Some((55, true));
+        assert_eq!(news(&before, &now), Some(Activity::Charging(55)));
+        let mut now = reading();
+        now.input = Some("RU".into());
+        assert_eq!(news(&before, &now), Some(Activity::Input("RU".into())));
+        now.network = None;
+        assert_eq!(news(&before, &now), Some(Activity::Offline));
+    }
+
+    #[test]
+    fn a_first_reading_and_a_slow_discharge_say_nothing() {
+        let mut now = reading();
+        now.input = None;
+        assert_eq!(news(&Reading { input: None, ..reading() }, &now), None);
+        let started = Reading { volume: None, ..reading() };
+        assert_eq!(news(&started, &reading()), None);
+        let mut drained = reading();
+        drained.battery = Some((54, false));
+        assert_eq!(news(&reading(), &drained), None);
+        let low = Reading { battery: Some((21, false)), ..reading() };
+        drained.battery = Some((20, false));
+        assert_eq!(news(&low, &drained), Some(Activity::LowBattery(20)));
+    }
+
+    #[test]
+    fn the_timer_reads_in_minutes_and_hours() {
+        assert_eq!(remaining(Duration::from_secs(300)), "5:00");
+        assert_eq!(remaining(Duration::from_millis(59_100)), "1:00");
+        assert_eq!(remaining(Duration::from_secs(3600)), "1:00:00");
+        assert_eq!(remaining(Duration::ZERO), "0:00");
+    }
+}
+
+#[cfg(test)]
+#[path = "live/tour.rs"]
+mod tour;

@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/dock", "apps/settings/src-tauri"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+authors = ["Mirkomil Noraliyev"]
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+windows = "0.62"
+windows-core = "0.62"
+windows-numerics = "0.3"
+veluna-config = { path = "crates/veluna-config" }
+veluna-core = { path = "crates/veluna-core" }
+veluna-search = { path = "crates/veluna-search" }
+veluna-shell = { path = "crates/veluna-shell" }
+
+[workspace.lints.clippy]
+perf = { level = "deny", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+# Un fallo cierra el proceso sin más: el guardián devuelve la barra de tareas.
+panic = "abort"

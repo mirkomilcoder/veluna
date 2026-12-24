@@ -1,0 +1,94 @@
+//! Opens and closes Veluna's control panel from the menu bar's icons and the
+//! dock's status card.
+
+use anyhow::Result;
+use veluna_core::frame::DockEdge;
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+
+use super::App;
+use crate::control_panel::{ControlPanel, Event, Page, Place, Side};
+
+/// The screen that shows `anchor`.
+fn screen_of(anchor: RECT) -> RECT {
+    let center = POINT {
+        x: (anchor.left + anchor.right) / 2,
+        y: (anchor.top + anchor.bottom) / 2,
+    };
+    veluna_shell::system::monitor_rects()
+        .into_iter()
+        .find(|screen| {
+            (screen.left..screen.right).contains(&center.x)
+                && (screen.top..screen.bottom).contains(&center.y)
+        })
+        .unwrap_or(anchor)
+}
+
+impl App {
+    /// A second click on the same icon closes the panel, and one on the other
+    /// icon changes its page.
+    pub(super) fn toggle_control_panel(
+        &mut self,
+        page: Page,
+        anchor: RECT,
+        dock: Option<DockEdge>,
+        scale: f32,
+    ) -> Result<()> {
+        if let Some(panel) = &mut self.control_panel {
+            if panel.page() == page {
+                self.close_control_panel();
+                return Ok(());
+            }
+            return panel.show_page(&self.gfx, page);
+        }
+        self.close_card_popups();
+        let place = Place {
+            anchor,
+            screen: screen_of(anchor),
+            side: dock.map_or(Side::Below, Side::Dock),
+            scale,
+        };
+        let media = self.menubar.as_ref().and_then(|bar| bar.media_watch());
+        match ControlPanel::open(&self.gfx, place, page, media) {
+            Ok(panel) => self.control_panel = Some(panel),
+            Err(error) => {
+                crate::recovery::graphics_error(&error);
+                veluna_shell::log::line(&format!("abrir el panel de control: {error:#}"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn close_control_panel(&mut self) {
+        if self.control_panel.take().is_some() {
+            let gfx = self.gfx.clone();
+            if let Some(bar) = &mut self.menubar {
+                let cleared = bar
+                    .bar_windows()
+                    .into_iter()
+                    .try_for_each(|window| {
+                        bar.with_bar(&gfx, window, |bar| bar.mark_control_panel(&gfx, None))
+                            .map(|_| ())
+                    });
+                if let Err(error) = cleared {
+                    veluna_shell::log::line(&format!("barra superior: {error:#}"));
+                }
+            }
+            self.queue_weather_graphics_trim();
+        }
+    }
+
+    pub(super) fn handle_control_panel_event(&mut self, hwnd: HWND, event: Event) -> Result<()> {
+        let Some(panel) = self
+            .control_panel
+            .as_mut()
+            .filter(|panel| panel.hwnd() == hwnd)
+        else {
+            return Ok(());
+        };
+        if panel.handle(&self.gfx, event)? {
+            self.close_control_panel();
+            self.hide_if_unused()?;
+        }
+        Ok(())
+    }
+}
