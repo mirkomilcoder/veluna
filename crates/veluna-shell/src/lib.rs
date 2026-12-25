@@ -45,6 +45,7 @@ pub mod system;
 pub mod taskband;
 pub mod taskbar;
 pub mod tiles;
+pub mod toasts;
 pub mod tracker;
 pub mod tray_icons;
 pub mod updates;

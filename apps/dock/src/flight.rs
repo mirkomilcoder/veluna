@@ -1194,6 +1194,9 @@ impl Flight {
         if self.restoring && self.created_at.elapsed() < FRONT_PASSES {
             self.expect_front(foreground);
         }
+        if self.restoring && tracker::is_passing(foreground) {
+            return true;
+        }
         activation_is_current(self.restoring, &self.fronts, self.hwnd, foreground)
     }
 

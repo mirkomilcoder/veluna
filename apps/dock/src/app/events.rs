@@ -142,6 +142,7 @@ pub(super) unsafe extern "system" fn on_win_event(
             launcher::follow_hidden_icons(hwnd);
             launcher::follow_panel(hwnd);
             launcher::handle_hidden_icons_tooltip(hwnd);
+            veluna_shell::toasts::appeared(hwnd);
             taskbar::hide_ghost_popup(hwnd);
             // An auto-hidden taskbar sliding in under the pointer (#230).
             if taskbar::is_exposed(hwnd) && !app_busy() {
@@ -179,6 +180,7 @@ pub(super) unsafe extern "system" fn on_win_event(
             launcher::follow_panel(hwnd);
             if event == EVENT_OBJECT_SHOW {
                 veluna_shell::osd::appeared(hwnd);
+                veluna_shell::toasts::appeared(hwnd);
             }
             launcher::handle_hidden_icons_tooltip(hwnd);
         }
@@ -206,6 +208,8 @@ pub(super) unsafe extern "system" fn on_win_event(
         }
         if child == 0 && event == EVENT_OBJECT_CLOAKED {
             launcher::search_hidden(hwnd);
+        } else if child == 0 {
+            veluna_shell::toasts::appeared(hwnd);
         }
         // Shows the windows of the virtual desktop in front, as the Windows
         // taskbar does. A desktop switch cloaks many windows at once; the

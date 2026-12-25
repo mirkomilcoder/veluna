@@ -460,34 +460,60 @@ pub fn foreground_window() -> isize {
     unsafe { GetForegroundWindow().0 as isize }
 }
 
-/// Recovers from a maximized Edge or Brave window covering the selected app
-/// after focus has already moved away from the browser.
-pub fn recover_browser_z_order(windows: &[TrackedWindow], foreground: isize) {
-    recover_browser_z_order_with(windows, foreground, foreground_window);
+/// Recovers from a maximized browser window covering the selected app after
+/// focus has already moved away from the browser: browsers can stay above
+/// everything after a full-screen video. `true` if one was in the way.
+pub fn recover_browser_z_order(windows: &[TrackedWindow], foreground: isize) -> bool {
+    recover_browser_z_order_with(windows, foreground, foreground_window)
+}
+
+/// Whether the front is only passing through a window nobody chose: the
+/// desktop, Windows' hidden taskbar, or a window that is not shown.
+#[must_use]
+pub fn is_passing(foreground: isize) -> bool {
+    let window = HWND(foreground as *mut _);
+    is_cloaked(window) || is_desktop(window)
+}
+
+/// The browsers that can stay above everything after a full-screen video.
+fn may_stay_on_top(app_id: &str) -> bool {
+    let program = crate::browser_profiles::program(app_id);
+    let name = program.as_deref().unwrap_or(app_id).to_ascii_lowercase();
+    [
+        "chrome.exe",
+        "msedge.exe",
+        "brave.exe",
+        "vivaldi.exe",
+        "chromium.exe",
+        "opera.exe",
+        "browser.exe",
+        "firefox.exe",
+    ]
+    .iter()
+    .any(|browser| name.rsplit(['\\', '/']).next() == Some(browser))
 }
 
 fn recover_browser_z_order_with(
     windows: &[TrackedWindow],
     foreground: isize,
     read_foreground: impl Fn() -> isize,
-) {
+) -> bool {
+    let mut found = false;
     let Some(active) = windows.iter().find(|window| window.hwnd == foreground) else {
-        return;
+        return found;
     };
     let topmost = |hwnd: isize| {
         // SAFETY: Read-only query. Closed windows fail the geometry check.
         unsafe { GetWindowLongW(HWND(hwnd as *mut _), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
     };
     let Some((active_rect, _)) = screen_rect(foreground).filter(|_| !topmost(foreground)) else {
-        return;
+        return found;
     };
     for window in windows {
         let browser = window.hwnd;
         if window.app_id == active.app_id
             || is_cloaked(HWND(browser as *mut _))
-            || !crate::browser_profiles::program(&window.app_id).is_some_and(|program| {
-                program.ends_with("\\msedge.exe") || program.ends_with("\\brave.exe")
-            })
+            || !may_stay_on_top(&window.app_id)
             || !topmost(browser)
         {
             continue;
@@ -511,7 +537,7 @@ fn recover_browser_z_order_with(
             .find(|peer| screen_rect(peer.hwnd).is_some_and(|(rect, _)| covers(browser_rect, rect)))
             .map_or(foreground, |peer| peer.hwnd);
         if read_foreground() != foreground {
-            return;
+            return found;
         }
         if topmost(after) || !topmost(browser) {
             continue;
@@ -529,7 +555,9 @@ fn recover_browser_z_order_with(
                 SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER,
             );
         }
+        found = true;
     }
+    found
 }
 
 /// `true` if `point` is on the minimize, maximize or close button of the
@@ -623,7 +651,9 @@ fn shell_text(id: u32) -> Option<String> {
         let library = LoadLibraryExW(
             w!("twinui.pcshell.dll"),
             None,
-            LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_SEARCH_SYSTEM32,
+            LOAD_LIBRARY_AS_DATAFILE
+                | LOAD_LIBRARY_AS_IMAGE_RESOURCE
+                | LOAD_LIBRARY_SEARCH_SYSTEM32,
         )
         .ok()?;
         let length = LoadStringW(

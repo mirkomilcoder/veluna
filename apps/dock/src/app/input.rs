@@ -453,6 +453,12 @@ impl App {
             } else {
                 Some(Outside::Minimize(vec![flight.hwnd]))
             }
+        } else if group_is_foreground(&windows, tracker::foreground_window())
+            && tracker::recover_browser_z_order(&self.windows, tracker::foreground_window())
+        {
+            // In front but out of sight under a browser: it shows now, and
+            // minimizing it would look as if the click did nothing.
+            None
         } else if group_is_foreground(&windows, tracker::foreground_window()) {
             match cycle_target(&windows, self.config.click_shows_windows) {
                 // Windows are ordered front to back, so raising the one at the

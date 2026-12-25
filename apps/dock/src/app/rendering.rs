@@ -744,6 +744,12 @@ impl App {
             return Ok(());
         };
         let visible = !self.fullscreen;
+        // Out of sight while it hides: notifications keep Windows' own place.
+        let out = visible && !(self.config.hides_automatically() && self.slide.target == 1.0);
+        veluna_shell::toasts::keep_clear(out.then_some(veluna_shell::toasts::Bar {
+            rect: stage.rest_zone,
+            upright: stage.frame.edge.is_vertical(),
+        }));
         // Preserve the expanded input area if the cursor is already over the
         // dock (for example, after launching an app with a dock click).
         let input_zone = if self.hovering || self.drag.is_some() {

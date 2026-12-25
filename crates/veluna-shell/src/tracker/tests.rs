@@ -341,6 +341,21 @@ fn fullscreen_geometry_should_follow_content_instead_of_maximized_style()
 #[ignore = "requires an interactive Windows desktop; only moves test windows"]
 fn blocking_browser_should_move_behind_both_windows_of_the_selected_app()
 -> windows::core::Result<()> {
+    blocking_browser("c:\\browser\\msedge.exe")?;
+    blocking_browser("c:\\program files\\google\\chrome\\application\\chrome.exe")
+}
+
+#[test]
+fn only_browsers_are_taken_down_from_above_everything() {
+    for browser in ["c:\\a\\chrome.exe", "c:\\a\\Browser.exe", "c:\\a\\opera.exe"] {
+        assert!(may_stay_on_top(browser), "{browser}");
+    }
+    for app in ["c:\\a\\vlc.exe", "c:\\chrome.exe\\player.exe", "Telegram", ""] {
+        assert!(!may_stay_on_top(app), "{app}");
+    }
+}
+
+fn blocking_browser(program: &str) -> windows::core::Result<()> {
     use windows::{
         Win32::UI::WindowsAndMessaging::{
             CreateWindowExW, DestroyWindow, GW_HWNDNEXT, HWND_TOP, SW_SHOWNOACTIVATE,
@@ -396,7 +411,7 @@ fn blocking_browser_should_move_behind_both_windows_of_the_selected_app()
         assert!(GetWindowLongW(browser.0, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0);
     }
     let windows = [
-        (&browser, "c:\\browser\\msedge.exe"),
+        (&browser, program),
         (&right, "terminal"),
         (&left, "terminal"),
     ]
@@ -406,14 +421,16 @@ fn blocking_browser_should_move_behind_both_windows_of_the_selected_app()
         minimized: false,
     });
     let foreground = right.0.0 as isize;
-    recover_browser_z_order_with(&windows, foreground, || left.0.0 as isize);
+    assert!(!recover_browser_z_order_with(&windows, foreground, || left.0.0 as isize));
     assert!(unsafe { GetWindowLongW(browser.0, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 });
-    recover_browser_z_order_with(&windows, foreground, || foreground);
+    assert!(recover_browser_z_order_with(&windows, foreground, || foreground));
     assert_eq!(unsafe { GetWindow(left.0, GW_HWNDNEXT)? }, browser.0);
     assert_eq!(
         unsafe { GetWindowLongW(browser.0, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 },
         0
     );
+    // Nothing is in the way any more: a click may minimize the app again.
+    assert!(!recover_browser_z_order_with(&windows, foreground, || foreground));
     Ok(())
 }
 

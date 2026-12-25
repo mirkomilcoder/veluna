@@ -451,6 +451,11 @@ pub fn open_start_menu_from(anchor: StartAnchor) {
     open_start_menu();
 }
 
+/// The window of Windows' pop-up notifications.
+pub(crate) fn is_notification_host(window: HWND) -> bool {
+    flyouts::is_notification_host(window)
+}
+
 /// Whether `window` is Start's own window, which Windows shows (uncloaks)
 /// when Start opens and hides (cloaks) when it closes.
 pub fn is_start_window(window: HWND) -> bool {
@@ -1841,7 +1846,20 @@ fn activate_with(windows: &[isize], request_focus: impl FnOnce(HWND) -> bool) {
 /// this request; synthetic mouse input must not force it back.
 unsafe fn bring_to_front(hwnd: HWND) -> bool {
     // SAFETY: Calls on another window; they fail without effect if it is gone.
-    unsafe { SetForegroundWindow(hwnd).as_bool() }
+    unsafe {
+        if SetForegroundWindow(hwnd).as_bool() {
+            return true;
+        }
+        // Windows lets the program behind the last input do it: a key that
+        // does nothing makes the dock that program, right after the click.
+        let front = crate::tracker::class_name(GetForegroundWindow());
+        crate::winkey::mask_chord();
+        let came = SetForegroundWindow(hwnd).as_bool();
+        crate::log::line(&format!(
+            "bring to front: refused while {front} was in front; second try: {came}"
+        ));
+        came
+    }
 }
 
 /// Stack peers beneath the confirmed foreground window, never above it.

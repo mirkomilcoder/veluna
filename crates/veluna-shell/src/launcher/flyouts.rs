@@ -69,6 +69,17 @@ pub(super) fn is_search_host(window: HWND) -> bool {
     shell_window(window, search_host)
 }
 
+/// The window of pop-up notifications, in ShellExperienceHost.
+pub(super) fn is_notification_host(window: HWND) -> bool {
+    shell_window(window, |class, image| {
+        class == "Windows.UI.Core.CoreWindow"
+            && Path::new(image)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case("ShellExperienceHost.exe"))
+    })
+}
+
 fn search_host(class: &str, image: &str) -> bool {
     class == "Windows.UI.Core.CoreWindow"
         && Path::new(image)
