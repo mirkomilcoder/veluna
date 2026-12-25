@@ -2,6 +2,7 @@
 //! `VELUNA_SHOTS=<folder> cargo test -p veluna live::tour -- --ignored`
 
 use super::*;
+use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GetTopWindow};
 use crate::control_panel::tour::{settle, shoot_area};
 
 #[test]
@@ -45,6 +46,37 @@ fn tour() -> Result<()> {
         settle(Duration::from_millis(550));
         shoot_area(area, &format!("o{}", index + 1))?;
     }
+    // The bar puts itself on top; the island comes back right in front of it.
+    let cover = Overlay::new(&gfx, w!("Veluna Bar"))?;
+    // Whichever of the two comes first from the top of all windows.
+    let (ours, bars) = (island.hwnd(), cover.hwnd);
+    let front = || {
+        let mut next = unsafe { GetTopWindow(None) }.ok();
+        while let Some(window) = next {
+            if window == ours || window == bars {
+                return Some(window);
+            }
+            next = unsafe { GetWindow(window, GW_HWNDNEXT) }.ok();
+        }
+        None
+    };
+    unsafe {
+        SetWindowPos(
+            cover.hwnd,
+            Some(HWND_TOPMOST),
+            bar.left,
+            bar.top,
+            bar.right - bar.left,
+            35,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )?;
+    }
+    settle(Duration::from_millis(60));
+    assert_eq!(front(), Some(bars));
+    island.stay_above(cover.hwnd);
+    settle(Duration::from_millis(60));
+    assert_eq!(front(), Some(ours));
+    drop(cover);
     // Only the button of the offer installs; the cross and the text do not.
     let (hit, (left, top, width, height)) = island.hits[0];
     assert_eq!(hit, Hit::Install);
@@ -59,7 +91,12 @@ fn tour() -> Result<()> {
     // Missed, it waits as a dot; a click on the resting island offers it again.
     island.offer(&gfx, "0.2.0".into())?;
     settle(Duration::from_millis(400));
+    // The keyboard speaks over it, and then it is back.
+    island.tell(&gfx, Activity::Input("RU".into()))?;
     island.handle(&gfx, Event::Timer(BACK))?;
+    assert_eq!(island.scene, Scene::Pill(Activity::Update("0.2.0".into())));
+    island.handle(&gfx, Event::Timer(BACK))?;
+    assert_eq!(island.scene, Scene::Idle { hovered: false });
     settle(Duration::from_millis(700));
     shoot_area(area, "o11-nuqta")?;
     island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;

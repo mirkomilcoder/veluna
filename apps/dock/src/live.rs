@@ -21,7 +21,7 @@ use windows::{
     Win32::{
         Foundation::RECT,
         UI::WindowsAndMessaging::{
-            GWLP_USERDATA, HWND_TOPMOST, KillTimer, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+            GW_HWNDPREV, GWLP_USERDATA, GetWindow, HWND_TOPMOST, KillTimer, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
             SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
         },
     },
@@ -208,6 +208,8 @@ pub struct LiveIsland {
     update: Option<String>,
     /// When it last had something to tell.
     told: Option<Instant>,
+    /// When it began the offer it has not finished yet.
+    offered: Option<Instant>,
 }
 
 impl LiveIsland {
@@ -256,6 +258,7 @@ impl LiveIsland {
             ends: None,
             update: None,
             told: None,
+            offered: None,
         };
         island.rest(gfx)?;
         Ok(island)
@@ -263,6 +266,36 @@ impl LiveIsland {
 
     pub fn hwnd(&self) -> windows::Win32::Foundation::HWND {
         self.overlay.hwnd
+    }
+
+    /// Keeps it in front of the menu bar, which puts itself on top whenever
+    /// it is placed and then took the clicks meant for the island. It stays
+    /// behind everything that is in front of the bar.
+    pub fn stay_above(&self, bar: windows::Win32::Foundation::HWND) {
+        if self.scene == Scene::Hidden {
+            return;
+        }
+        // SAFETY: Both are windows of this thread; the walk only reads.
+        unsafe {
+            let first = GetWindow(bar, GW_HWNDPREV).ok();
+            let mut above = first;
+            for _ in 0..64 {
+                match above {
+                    Some(window) if window == self.overlay.hwnd => return,
+                    Some(window) => above = GetWindow(window, GW_HWNDPREV).ok(),
+                    None => break,
+                }
+            }
+            let _ = SetWindowPos(
+                self.overlay.hwnd,
+                Some(first.unwrap_or(HWND_TOPMOST)),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+            );
+        }
     }
 
     /// Whether it must be made again for this place.
@@ -303,6 +336,9 @@ impl LiveIsland {
             return Ok(());
         }
         self.told = Some(Instant::now());
+        if matches!(activity, Activity::Update(_)) {
+            self.offered = self.told;
+        }
         self.timer(BACK, (activity.seconds() * 1000.0) as u32);
         self.show(gfx, Scene::Pill(activity))
     }
@@ -584,6 +620,13 @@ impl LiveIsland {
             Event::Close => return Ok(Outcome::Gone),
             Event::Timer(BACK) => {
                 self.stop(BACK);
+                // The keyboard or the volume spoke over the offer: once more.
+                if let (Some(offered), Some(version)) = (self.offered.take(), self.update.clone())
+                    && self.told != Some(offered)
+                {
+                    self.tell(gfx, Activity::Update(version))?;
+                    return Ok(Outcome::Stay);
+                }
                 self.rest(gfx)?;
             }
             Event::Timer(SHRINK) => {
@@ -633,6 +676,7 @@ impl LiveIsland {
             }
             let agreed = self.hit(x, y) == Some(Hit::Install);
             self.update = None;
+            self.offered = None;
             self.rest(gfx)?;
             // Anywhere but its button means later.
             if agreed {

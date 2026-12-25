@@ -25,6 +25,7 @@ impl App {
             return Ok(());
         };
         let gfx = self.gfx.clone();
+        let bar = self.menubar.as_ref().map(crate::menubar::MenuBar::window);
         if self.live.as_ref().is_some_and(|live| live.outgrown(&place)) {
             self.live = None;
         }
@@ -34,6 +35,9 @@ impl App {
                 live.follow(&gfx, place, reading)?;
                 if free && let Some(version) = crate::update::offer_due() {
                     live.offer(&gfx, version)?;
+                }
+                if let Some(bar) = bar {
+                    live.stay_above(bar);
                 }
                 Ok(())
             }
