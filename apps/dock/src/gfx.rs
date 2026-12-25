@@ -1164,6 +1164,91 @@ impl Gfx {
         self.draw_text_brush(text, scale, font_size, bold, ink, Some(max_width))
     }
 
+    /// Wrapped text of at most `lines` lines, `width` pixels wide; what does
+    /// not fit ends in an ellipsis.
+    pub fn text_block(
+        &self,
+        text: &str,
+        scale: f32,
+        font_size: f32,
+        ink: Ink,
+        width: f32,
+        lines: u32,
+    ) -> Result<LabelBrush> {
+        let width = width.floor().max(1.0);
+        let (layout, height) = self.block_layout(text, scale, font_size, width, lines)?;
+        let brush = self.draw(width as u32, height as u32, |dc| {
+            // SAFETY: The brush and layout live for the drawing call.
+            unsafe {
+                let ink = dc.CreateSolidColorBrush(&ink.color(), None)?;
+                dc.DrawTextLayout(
+                    Vector2 { X: 0.0, Y: 0.0 },
+                    &layout,
+                    &ink,
+                    D2D1_DRAW_TEXT_OPTIONS_NONE,
+                );
+            }
+            Ok(())
+        })?;
+        Ok(LabelBrush { brush, width, height })
+    }
+
+    /// How tall `text_block` makes the same text, in pixels.
+    pub fn text_block_height(
+        &self,
+        text: &str,
+        scale: f32,
+        font_size: f32,
+        width: f32,
+        lines: u32,
+    ) -> Result<f32> {
+        let width = width.floor().max(1.0);
+        Ok(self.block_layout(text, scale, font_size, width, lines)?.1)
+    }
+
+    fn block_layout(
+        &self,
+        text: &str,
+        scale: f32,
+        font_size: f32,
+        width: f32,
+        lines: u32,
+    ) -> Result<(IDWriteTextLayout, f32)> {
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        // SAFETY: Strings and structures passed to each call live for its duration.
+        unsafe {
+            let format = self.dwrite.CreateTextFormat(
+                text_font(),
+                None,
+                DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                font_size * scale,
+                w!(""),
+            )?;
+            set_text_direction(&format, text)?;
+            let layout = self
+                .dwrite
+                .CreateTextLayout(&utf16, &format, width, 16384.0)?;
+            let ellipsis = self.dwrite.CreateEllipsisTrimmingSign(&format)?;
+            layout.SetTrimming(
+                &DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    ..Default::default()
+                },
+                &ellipsis,
+            )?;
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            layout.GetMetrics(&mut metrics)?;
+            let mut height = metrics.height;
+            if metrics.lineCount > lines {
+                height = metrics.height / metrics.lineCount as f32 * lines as f32;
+                layout.SetMaxHeight(height + 0.5)?;
+            }
+            Ok((layout, height.ceil().max(1.0)))
+        }
+    }
+
     /// The width of a single line, in pixels.
     pub fn text_width(&self, text: &str, scale: f32, font_size: f32) -> Result<f32> {
         Ok(self.single_line_layout(text, scale, font_size)?.1.width)

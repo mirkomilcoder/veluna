@@ -17,7 +17,7 @@
 //! and volume changes arrive through separate notifications; nothing polls.
 
 mod clock;
-pub(crate) use clock::long_date;
+pub(crate) use clock::{date_in_words, long_date, today};
 pub(crate) mod controls;
 mod events;
 pub(crate) mod island;

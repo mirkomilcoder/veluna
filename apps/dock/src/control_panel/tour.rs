@@ -336,3 +336,75 @@ fn hidden_icons() -> Result<()> {
     settle(Duration::from_millis(300));
     shoot(&panel, "tray")
 }
+
+/// The calendar and the notifications, with made-up ones: nothing of the
+/// user's is shown, taken away or opened.
+#[test]
+#[ignore = "Shows a window"]
+fn notifications() -> Result<()> {
+    use veluna_shell::notices::{Notice, Open};
+    let _queue = prepare()?;
+    let gfx = Gfx::new()?;
+    let place = |anchor: RECT, side, room| Place {
+        anchor,
+        screen: RECT { left: 0, top: 0, right: 1920, bottom: 1080 },
+        side,
+        scale: 1.25,
+        size: notices::size(room),
+    };
+    let under = place(
+        RECT { left: 1780, top: 0, right: 1880, bottom: 35 },
+        Side::Below,
+        (1080.0 - 35.0) / 1.25 - 22.0,
+    );
+    let mut panel = ControlPanel::open(&gfx, under, Page::Notices, None, Vec::new())?;
+    let now = veluna_shell::app_badges::now_filetime();
+    let hour = 36_000_000_000;
+    let notice = |id: u32, app: &str, name: &str, title: &str, body: &str, at: i64| Notice {
+        id: u32::MAX - id,
+        app: app.into(),
+        name: name.into(),
+        title: title.into(),
+        body: body.into(),
+        at,
+        open: Open::App,
+    };
+    let list = vec![
+        notice(1, "Chrome", "web.telegram.org", "Aziza", "Ertaga soat 10 da uchrashamizmi?", now),
+        notice(2, "Microsoft.ScreenSketch_8wekyb3d8bbwe!App", "Qaychi", "Skrinshot nusxalandi", "Tahrirlash uchun shu yerni bosing", now - hour),
+        notice(3, "No.Such.App", "Juda ham uzun nomli bir dastur degan dastur", "Uzun sarlavha ham bir qatorga sig‘masa qisqarishi kerak bo‘ladi", "Birinchi qator juda uzun va keyingi qatorga o‘tadi, chunki matn kartochka eniga sig‘maydi.\nIkkinchi xatboshi ham bor va u ham uzun, shuning uchun to‘rt qatordan keyin uch nuqta bilan tugaydi, qolgani esa ko‘rinmaydi.", now - 30 * hour),
+        notice(4, "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "Kalkulyator", "Matnsiz bildirishnoma", "", now - 100 * hour),
+        notice(5, "Microsoft.WindowsStore_8wekyb3d8bbwe!App", "Do‘kon", "Yangilandi", "Ikki ilova yangilandi", now - 200 * hour),
+        notice(7, "No.Icon", "Yana biri", "Salom", "Bir\nIkki\nUch", now - 250 * hour),
+        notice(6, "Microsoft.WindowsStore_8wekyb3d8bbwe!App", "Do‘kon", "Oxirgi", "Eng pastdagi", now - 300 * hour),
+    ];
+    panel.set_notices(&gfx, list.clone())?;
+    panel.build(&gfx, Entrance::None)?;
+    settle(SECOND);
+    shoot(&panel, "notices")?;
+    assert!(!click(&mut panel, &gfx, &Act::Dismiss(u32::MAX - 2))?);
+    assert_eq!(panel.notices_shown(), 6);
+    assert!(!click(&mut panel, &gfx, &Act::Month(1))?);
+    let limit = panel.list.as_ref().map_or(0.0, List::limit);
+    assert!(limit > 0.0);
+    panel.scroll = limit;
+    panel.build(&gfx, Entrance::None)?;
+    settle(MOMENT);
+    shoot(&panel, "notices-scrolled")?;
+    assert!(!click(&mut panel, &gfx, &Act::Today)?);
+    panel.set_notices(&gfx, Vec::new())?;
+    panel.build(&gfx, Entrance::None)?;
+    settle(MOMENT);
+    shoot(&panel, "notices-empty")?;
+    drop(panel);
+    let over = place(
+        RECT { left: 1500, top: 980, right: 1560, bottom: 1060 },
+        Side::Dock(DockEdge::Bottom),
+        980.0 / 1.25 - 22.0,
+    );
+    let mut panel = ControlPanel::open(&gfx, over, Page::Notices, None, Vec::new())?;
+    panel.set_notices(&gfx, list[..2].to_vec())?;
+    panel.build(&gfx, Entrance::None)?;
+    settle(SECOND);
+    shoot(&panel, "notices-dock")
+}

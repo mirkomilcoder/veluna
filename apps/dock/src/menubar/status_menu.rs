@@ -64,6 +64,13 @@ impl MenuBar {
                 }
                 Action::Network => Page::Wifi,
                 Action::HiddenIcons if veluna_shell::tray_icons::readable() => Page::Tray,
+                Action::Notifications if veluna_shell::notices::readable() => Page::Notices,
+                // Unless the user chose an app for it.
+                Action::Clock
+                    if self.clock_target.is_none() && veluna_shell::notices::readable() =>
+                {
+                    Page::Notices
+                }
                 _ => return None,
             };
             (x >= *left && x < *right).then(|| {
@@ -79,6 +86,24 @@ impl MenuBar {
                 )
             })
         })
+    }
+
+    /// Where the notifications hang from: the bell, else the clock.
+    pub fn notices_anchor(&self) -> Option<(RECT, f32)> {
+        if !self.visible {
+            return None;
+        }
+        let place = |wanted| self.zones.iter().find(|(.., action)| *action == wanted);
+        let (left, right, _) =
+            place(Action::Notifications).or_else(|| place(Action::Clock))?;
+        Some((
+            RECT {
+                left: self.bounds.left + *left as i32,
+                right: self.bounds.left + *right as i32,
+                ..self.bounds
+            },
+            self.look.as_ref().map_or(1.0, |look| look.scale),
+        ))
     }
 
     /// Marks the icon under `x` as the one whose panel is open; `None` clears
@@ -99,6 +124,8 @@ impl MenuBar {
                     | Action::Power
                     | Action::Network
                     | Action::HiddenIcons
+                    | Action::Notifications
+                    | Action::Clock
             )
         };
         if self.held == held || held.is_none() && !self.held.is_some_and(ours) {

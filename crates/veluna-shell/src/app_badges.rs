@@ -202,7 +202,7 @@ impl Drop for Watch {
     }
 }
 
-fn database_path() -> Option<String> {
+pub(crate) fn database_path() -> Option<String> {
     let local = std::env::var("LOCALAPPDATA").ok()?;
     Some(format!(
         r"{local}\Microsoft\Windows\Notifications\wpndatabase.db"
@@ -281,13 +281,13 @@ impl Sqlite {
 }
 
 /// A read-only connection to the notification database.
-struct Database {
+pub(crate) struct Database {
     sqlite: Sqlite,
     connection: *mut c_void,
 }
 
 impl Database {
-    fn open(path: &str) -> Option<Self> {
+    pub(crate) fn open(path: &str) -> Option<Self> {
         let sqlite = Sqlite::load()?;
         let uri = CString::new(format!("file:{}?mode=ro", path.replace('\\', "/"))).ok()?;
         let mut connection = std::ptr::null_mut();
@@ -400,8 +400,57 @@ impl Database {
     }
 }
 
+/// A notification as Windows keeps it.
+pub(crate) struct ToastRow {
+    pub id: u32,
+    pub app: String,
+    /// The web site a browser speaks for; empty for the app's own.
+    pub sender: String,
+    pub payload: String,
+    pub at: i64,
+}
+
+impl Database {
+    /// The notifications in Notification Center, the newest first. For
+    /// Veluna's own list only (`notices`), while it is open.
+    pub(crate) fn notices(&self, most: usize) -> Option<Vec<ToastRow>> {
+        let now = now_filetime();
+        let sql = |sender: &str, join: &str| {
+            format!(
+                "SELECT n.Id, h.PrimaryId, {sender}, n.Payload, n.ArrivalTime FROM Notification n \
+                 JOIN NotificationHandler h ON h.RecordId = n.HandlerId {join} \
+                 WHERE n.Type = 'toast' AND (n.ExpiryTime = 0 OR n.ExpiryTime > {now}) \
+                 ORDER BY n.ArrivalTime DESC, n.Id DESC LIMIT {most}"
+            )
+        };
+        let mut rows = Vec::new();
+        let mut read = |sql: &str| {
+            self.query(sql, |database, statement| {
+                // SAFETY: Columns 0 and 4 of the current row.
+                let number = |column| unsafe { (database.sqlite.column_int64)(statement, column) };
+                if let Ok(id) = u32::try_from(number(0)) {
+                    rows.push(ToastRow {
+                        id,
+                        app: database.text(statement, 1),
+                        sender: database.text(statement, 2),
+                        payload: database.text(statement, 3),
+                        at: number(4),
+                    });
+                }
+            })
+        };
+        // Windows versions without the table of names still have the rest.
+        read(&sql(
+            "COALESCE(a.AssetValue, '')",
+            "LEFT JOIN HandlerAssets a ON a.HandlerId = h.RecordId AND a.AssetKey = 'DisplayName'",
+        ))
+        .or_else(|| read(&sql("''", "")))?;
+        Some(rows)
+    }
+}
+
 /// Current UTC time as a Windows FILETIME (100-ns ticks since 1601-01-01).
-fn now_filetime() -> i64 {
+pub fn now_filetime() -> i64 {
     const WINDOWS_EPOCH_OFFSET_SECS: u64 = 11_644_473_600;
     const TICKS_PER_SEC: u64 = 10_000_000;
     let Ok(since_unix) = SystemTime::now().duration_since(UNIX_EPOCH) else {

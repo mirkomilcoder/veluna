@@ -6,7 +6,7 @@ use veluna_core::frame::DockEdge;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 
 use super::App;
-use crate::control_panel::{ControlPanel, Event, FULL, Page, Place, Side, tray_size};
+use crate::control_panel::{ControlPanel, Event, FULL, Page, Place, Side, notices, tray_size};
 
 /// The screen that shows `anchor`.
 fn screen_of(anchor: RECT) -> RECT {
@@ -38,8 +38,8 @@ impl App {
                 self.close_control_panel();
                 return Ok(());
             }
-            // The hidden icons have a smaller panel of their own.
-            if page != Page::Tray && panel.page() != Page::Tray {
+            // The hidden icons and the notifications have panels of their own.
+            if !page.alone() && !panel.page().alone() {
                 return panel.show_page(&self.gfx, page);
             }
             self.close_control_panel();
@@ -49,13 +49,21 @@ impl App {
             _ => Vec::new(),
         };
         self.close_card_popups();
+        let screen = screen_of(anchor);
+        // What is left between what was clicked and the edge of the screen.
+        let room = match dock {
+            None => screen.bottom - anchor.bottom,
+            Some(DockEdge::Bottom) => anchor.top - screen.top,
+            Some(_) => screen.bottom - screen.top,
+        } as f32 / scale - 22.0;
         let place = Place {
             anchor,
-            screen: screen_of(anchor),
+            screen,
             side: dock.map_or(Side::Below, Side::Dock),
             scale,
             size: match page {
                 Page::Tray => tray_size(tray.len()),
+                Page::Notices => notices::size(room),
                 _ => FULL,
             },
         };
@@ -68,6 +76,38 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// Win+N: under the bell, or the clock, of the menu bar.
+    pub(super) fn toggle_notices(&mut self) -> Result<()> {
+        let anchor = self.menubar.as_ref().and_then(|bar| bar.notices_anchor());
+        match anchor.filter(|_| veluna_shell::notices::readable()) {
+            Some((anchor, scale)) => {
+                self.toggle_control_panel(Page::Notices, anchor, None, scale)?;
+                self.notices_seen()
+            }
+            None => {
+                veluna_shell::launcher::open_notifications();
+                Ok(())
+            }
+        }
+    }
+
+    /// The list is open: nothing in it is new any more.
+    pub(super) fn notices_seen(&mut self) -> Result<()> {
+        let open = |panel: &ControlPanel| panel.page() == Page::Notices;
+        if !self.control_panel.as_ref().is_some_and(open) {
+            return Ok(());
+        }
+        if let Some(badges) = &self.app_badges {
+            self.dock_status.saw(badges.toasts().latest_id);
+            self.refresh_dock_status_snapshot();
+        }
+        let gfx = self.gfx.clone();
+        match &mut self.menubar {
+            Some(bar) => bar.mark_notifications_seen(&gfx),
+            None => Ok(()),
+        }
     }
 
     pub(super) fn close_control_panel(&mut self) {

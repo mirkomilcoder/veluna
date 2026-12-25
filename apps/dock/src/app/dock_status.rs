@@ -67,6 +67,13 @@ pub(super) struct State {
     wheel_level: Option<(Instant, u8)>,
 }
 
+impl State {
+    /// Notifications up to `latest` have been looked at.
+    pub(super) fn saw(&mut self, latest: i64) {
+        self.notifications_seen = self.notifications_seen.max(latest);
+    }
+}
+
 fn cursor_pos() -> POINT {
     let mut point = POINT::default();
     // SAFETY: Plain read-only cursor query.
@@ -730,13 +737,14 @@ impl App {
                 StatusAction::Notifications => {
                     self.dock_status.volume_popup = None;
                     if let Some(badges) = &self.app_badges {
-                        self.dock_status.notifications_seen = self
-                            .dock_status
-                            .notifications_seen
-                            .max(badges.toasts().latest_id);
+                        self.dock_status.saw(badges.toasts().latest_id);
                         self.refresh_dock_status_snapshot();
                     }
-                    launcher::open_notifications_from(origin);
+                    if veluna_shell::notices::readable() {
+                        self.toggle_control_panel_from(cell, Page::Notices)?;
+                    } else {
+                        launcher::open_notifications_from(origin);
+                    }
                 }
                 StatusAction::Microphone => {
                     self.dock_status.volume_popup = None;

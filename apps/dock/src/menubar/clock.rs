@@ -60,13 +60,40 @@ pub(crate) fn long_date() -> String {
 }
 
 fn local_date_text(locale: Option<&str>, template: &'static str) -> Option<String> {
+    let (year, month, day) = today();
+    date_text(locale, template, year, month, day)
+}
+
+/// The year, the month and the day here.
+pub(crate) fn today() -> (i32, u32, u32) {
     // SAFETY: `GetLocalTime` returns the current local system time by value.
     let now = unsafe { GetLocalTime() };
-    let stamp = civil_date_to_winrt(
-        i32::from(now.wYear),
-        u32::from(now.wMonth),
-        u32::from(now.wDay),
-    )?;
+    (now.wYear.into(), now.wMonth.into(), now.wDay.into())
+}
+
+/// A date as `template` asks for it, in the language of `locale` or, without
+/// one, in the user's regional format.
+pub(crate) fn date_in_words(
+    locale: Option<&str>,
+    year: i32,
+    month: u32,
+    day: u32,
+    template: &'static str,
+) -> Option<String> {
+    match locale {
+        Some(_) => date_text(locale, template, year, month, day),
+        None => date_text(system::user_locale().as_deref(), template, year, month, day),
+    }
+}
+
+fn date_text(
+    locale: Option<&str>,
+    template: &'static str,
+    year: i32,
+    month: u32,
+    day: u32,
+) -> Option<String> {
+    let stamp = civil_date_to_winrt(year, month, day)?;
     DATE_FORMATTER.with(|slot| {
         let mut guard = slot.borrow_mut();
         let needs_rebuild = match guard.as_ref() {

@@ -392,6 +392,19 @@ impl App {
                         },
                     )
                     .is_ok() => {}
+                _ if veluna_shell::notices::readable() => {
+                    if let Some((edge, scale)) =
+                        self.site_stage().map(|stage| (stage.frame.edge, stage.scale))
+                    {
+                        self.toggle_control_panel(
+                            crate::control_panel::Page::Notices,
+                            r,
+                            Some(edge),
+                            scale,
+                        )?;
+                        self.notices_seen()?;
+                    }
+                }
                 _ => launcher::open_calendar(),
             }
             return Ok(None);

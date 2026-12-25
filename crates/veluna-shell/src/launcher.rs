@@ -550,6 +550,7 @@ pub fn open_sound_from(origin: Origin) {
 /// 10 keeps notifications in the Action Center, which is Win+A there.
 pub fn open_notifications() {
     if crate::system::is_windows_11() {
+        crate::switch_keys::let_through();
         tap(&[VK_LWIN, VK_N]);
     } else {
         tap(&[VK_LWIN, VK_A]);

@@ -262,6 +262,7 @@ impl App {
                 Ok(chosen.map(|hwnd| Outside::Activate(vec![hwnd])))
             }
             Command::Overview => self.toggle_overview(),
+            Command::Notices => self.toggle_notices().map(|()| None),
             Command::Key { key, shift } => {
                 if let Some(switcher) = &mut self.switcher {
                     let outcome = switcher.key(&gfx, key)?;

@@ -974,6 +974,18 @@ pub fn user_locale() -> Option<String> {
     Some(String::from_utf16_lossy(&name[..(len - 1) as usize]))
 }
 
+/// The day weeks start on here: 0 is Monday.
+#[must_use]
+pub fn first_weekday() -> u32 {
+    use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_RETURN_NUMBER};
+    let mut number = [0u16; 2];
+    // SAFETY: With this flag the buffer takes one 32-bit number: two units.
+    let read = unsafe {
+        GetLocaleInfoEx(None, LOCALE_IFIRSTDAYOFWEEK | LOCALE_RETURN_NUMBER, Some(&mut number))
+    };
+    if read == 0 { 0 } else { u32::from(number[0]) % 7 }
+}
+
 /// The date as `picture` lays it out and the time without seconds, now.
 fn now_text(picture: windows::core::PCWSTR) -> (String, String) {
     use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS};

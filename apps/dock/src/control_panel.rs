@@ -66,6 +66,8 @@ use crate::{
     },
 };
 
+pub mod notices;
+
 /// Everything the panel says: in Uzbek, in Russian, and in English for every
 /// other language.
 mod text {
@@ -116,6 +118,10 @@ mod text {
         CALCULATOR: "Kalkulyator", "Калькулятор", "Calculator";
         CAMERA: "Kamera", "Камера", "Camera";
         WIFI_SETTINGS: "Wi-Fi sozlamalari…", "Параметры Wi-Fi…", "Wi-Fi settings…";
+        NOTICES: "Bildirishnomalar", "Уведомления", "Notifications";
+        NO_NOTICES: "Yangi bildirishnoma yo‘q", "Новых уведомлений нет", "No new notifications";
+        CLEAR: "Tozalash", "Очистить", "Clear";
+        YESTERDAY: "Kecha", "Вчера", "Yesterday";
         NO_ICONS: "Yashirin ikonka yo‘q", "Нет скрытых значков", "No hidden icons";
     }
 }
@@ -166,6 +172,15 @@ pub enum Page {
     Wifi,
     /// The notification area's hidden icons.
     Tray,
+    /// The calendar and the notifications.
+    Notices,
+}
+
+impl Page {
+    /// Whether it has a panel of its own size, not the panel of controls.
+    pub fn alone(self) -> bool {
+        matches!(self, Self::Tray | Self::Notices)
+    }
 }
 
 /// Which way the panel opens from what was clicked.
@@ -262,6 +277,13 @@ enum Act {
     Reveal,
     Submit,
     Tray(usize),
+    /// The calendar, this many months on.
+    Month(i32),
+    Today,
+    Notice(u32),
+    Dismiss(u32),
+    ClearAll,
+    NoticeSettings,
 }
 
 struct Hit {
@@ -342,6 +364,7 @@ pub struct ControlPanel {
     tray: Vec<TrayIcon>,
     /// The hidden icon clicked once a moment ago.
     tray_clicked: Option<usize>,
+    notices: notices::Notices,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -481,7 +504,11 @@ impl ControlPanel {
             pending: None,
             tray,
             tray_clicked: None,
+            notices: notices::Notices::new(),
         };
+        if page == Page::Notices {
+            panel.load_notices(gfx)?;
+        }
         panel.build(gfx, Entrance::Open)?;
         let (bounds, _) = window_bounds(place);
         // SAFETY: Our own live window.
@@ -1056,6 +1083,10 @@ impl ControlPanel {
                 }
             }
             Act::Slide(_) => {}
+            Act::NoticeSettings => return Ok(self.leave("ms-settings:notifications")),
+            Act::Month(_) | Act::Today | Act::Notice(_) | Act::Dismiss(_) | Act::ClearAll => {
+                return self.act_notices(gfx, &act);
+            }
             Act::Tray(index) => {
                 let Some(icon) = self.tray.get(index) else {
                     return Ok(false);
@@ -1119,6 +1150,9 @@ impl ControlPanel {
         if self.page == Page::Tray {
             let (width, height) = self.place.size;
             return vec![(0.0, 0.0, width, height, 24.0)];
+        }
+        if self.page == Page::Notices {
+            return self.notice_tiles();
         }
         if self.page == Page::Wifi {
             return vec![(0.0, 0.0, WIDTH, HEIGHT, 32.0)];
@@ -1255,6 +1289,7 @@ impl ControlPanel {
             Page::Main => self.draw_main(&mut painter)?,
             Page::Wifi => self.draw_wifi(&mut painter)?,
             Page::Tray => self.draw_tray(&mut painter)?,
+            Page::Notices => self.draw_notices(&mut painter)?,
         }
         self.hits = painter.hits;
         self.content = Some(content);

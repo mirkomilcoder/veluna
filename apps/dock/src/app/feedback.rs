@@ -581,7 +581,10 @@ impl App {
         if let Some(bar) = &mut self.menubar {
             bar.set_notifications(&self.gfx, toasts)?;
         }
-        Ok(())
+        if let Some(panel) = &mut self.control_panel {
+            panel.notices_changed(&self.gfx)?;
+        }
+        self.notices_seen()
     }
 
     /// Starts or stops the break reminder's minute (see `break_tick`).

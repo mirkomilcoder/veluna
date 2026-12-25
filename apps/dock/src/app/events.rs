@@ -325,6 +325,7 @@ fn press_menu_bar(app: &mut App, window: isize, x: f32, y: f32) -> Result<Option
         {
             bar.with_bar(&gfx, window, |bar| bar.mark_control_panel(&gfx, Some(x)))?;
         }
+        app.notices_seen()?;
         return Ok(None);
     }
     app.close_control_panel();

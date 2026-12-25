@@ -194,6 +194,7 @@ fn run_dock(recovered: bool) -> Result<()> {
             ));
         }
     }
+    veluna_shell::folder_look::keep();
     // Keep the recovery channel alive through startup errors and final cleanup.
     let _recovery_event = guard::spawn(recovered)?;
     update::settle();

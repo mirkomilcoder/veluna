@@ -32,6 +32,7 @@ const TAB: u16 = 0x09;
 /// The key above Tab.
 const GRAVE: u16 = 0xC0;
 const SPACE: u16 = 0x20;
+const N: u16 = 0x4E;
 /// How long the dock may leave a key unanswered before Windows gets the next.
 const PATIENCE_MS: u64 = 1500;
 /// How long a held key's repeats are kept while the dock does not answer.
@@ -48,6 +49,8 @@ pub enum Command {
     Commit,
     /// Opens or closes the overview.
     Overview,
+    /// Opens or closes the notifications.
+    Notices,
     /// Any other key while the switcher or the overview is open.
     Key { key: u16, shift: bool },
 }
@@ -60,6 +63,7 @@ impl Command {
             Self::SameApp => (3, 0),
             Self::Commit => (4, 0),
             Self::Overview => (5, 0),
+            Self::Notices => (7, 0),
             Self::Key { key, shift } => (6, isize::from(key as i16) | isize::from(shift) << 16),
         }
     }
@@ -72,6 +76,7 @@ impl Command {
             3 => Self::SameApp,
             4 => Self::Commit,
             5 => Self::Overview,
+            7 => Self::Notices,
             6 => Self::Key {
                 key: (data & 0xffff) as u16,
                 shift: data >> 16 & 1 != 0,
@@ -236,6 +241,8 @@ impl Keys {
             Command::SameApp
         } else if key == TAB && held.win && !held.alt && !held.ctrl && !held.shift {
             Command::Overview
+        } else if key == N && held.win && !held.alt && !held.ctrl && !held.shift {
+            Command::Notices
         } else if self.switching && held.alt || overview && !held.win && !held.ctrl && !held.alt {
             Command::Key {
                 key,
@@ -252,7 +259,7 @@ impl Keys {
     /// more to do: Win+Tab held down opens the overview once, and nothing held
     /// down may spill over to Windows while the dock is `waiting` to answer.
     fn only_held(&self, key: u16, win: bool, waiting: bool) -> bool {
-        self.taken[usize::from(key) & 0xff] && (waiting || key == TAB && win)
+        self.taken[usize::from(key) & 0xff] && (waiting || (key == TAB || key == N) && win)
     }
 
     /// Whether to keep the release from Windows, and what it means.
@@ -319,7 +326,7 @@ fn take(key: u16, pressed: bool) -> bool {
         ctrl: down(VK_CONTROL),
         shift: down(VK_SHIFT),
     };
-    if key == TAB && held.win && now() < THROUGH.load(Ordering::Relaxed) {
+    if (key == TAB || key == N) && held.win && now() < THROUGH.load(Ordering::Relaxed) {
         return false;
     }
     let (command, first) = KEYS.with_borrow_mut(|keys| {
@@ -464,6 +471,10 @@ mod tests {
         assert_eq!(keys.release(TAB), (true, None));
         assert_eq!(keys.press(0x1B, NONE, false), None);
         assert!(keys.press(0x1B, NONE, true).is_some());
+        // Win+N is ours; Win+Shift+N is not, and neither is a plain N.
+        assert_eq!(keys.press(N, win, false), Some(Command::Notices));
+        assert_eq!(keys.press(N, Held { shift: true, ..win }, false), None);
+        assert_eq!(keys.press(N, NONE, false), None);
         // Win+L locks the PC even then.
         assert_eq!(keys.press(b'L'.into(), win, true), None);
     }
@@ -495,6 +506,7 @@ mod tests {
             Command::SameApp,
             Command::Commit,
             Command::Overview,
+            Command::Notices,
             Command::Key { key: 0xC0, shift: true },
             Command::Key { key: 0x1B, shift: false },
         ] {
