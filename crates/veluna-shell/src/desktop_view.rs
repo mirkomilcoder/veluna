@@ -80,6 +80,21 @@ pub enum Task {
     Paste,
     /// Windows' own menu.
     WindowsMenu((i32, i32)),
+    /// For the selected icons; the place is where a menu would open.
+    Items(ItemOrder, (i32, i32)),
+}
+
+/// What Explorer's own desktop does with its selected icons: it dims what is
+/// cut, renames in place and can undo it all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemOrder {
+    Cut,
+    Copy,
+    Rename,
+    Link,
+    Delete,
+    Properties,
+    WindowsMenu,
 }
 
 /// Asks Explorer, for a moment at most: a menu waits for the answer.
@@ -161,8 +176,14 @@ pub fn run(task: Task) {
 }
 
 /// Undocumented, and the same since Windows XP: what the desktop's own menu
-/// sends its view for "Paste" and "Refresh".
-const PASTE: usize = 0x7019;
+/// sends its view. `the_desktops_orders_do_what_they_say` tries them out.
+const LINK: usize = 0x7010;
+const DELETE: usize = 0x7011;
+const RENAME: usize = 0x7012;
+const PROPERTIES: usize = 0x7013;
+const CUT: usize = 0x7018;
+const COPY: usize = 0x7019;
+const PASTE: usize = 0x701A;
 const REFRESH: usize = 0x7103;
 
 fn perform(task: &Task) -> windows::core::Result<()> {
@@ -175,6 +196,17 @@ fn perform(task: &Task) -> windows::core::Result<()> {
     match task {
         Task::Paste => return order(PASTE),
         Task::Refresh => return order(REFRESH),
+        Task::Items(what, at) => {
+            return match what {
+                ItemOrder::Cut => order(CUT),
+                ItemOrder::Copy => order(COPY),
+                ItemOrder::Rename => order(RENAME),
+                ItemOrder::Link => order(LINK),
+                ItemOrder::Delete => order(DELETE),
+                ItemOrder::Properties => order(PROPERTIES),
+                ItemOrder::WindowsMenu => windows_menu(host, list, *at),
+            };
+        }
         _ => {}
     }
     let desktop = Desktop::open().ok_or_else(missing)?;
@@ -206,7 +238,7 @@ fn perform(task: &Task) -> windows::core::Result<()> {
                 let _ = view.SelectItem(-1, SVSI_DESELECTOTHERS.0 as u32);
                 windows_menu(host, list, *at)
             }
-            Task::Paste | Task::Refresh => Ok(()),
+            Task::Paste | Task::Refresh | Task::Items(..) => Ok(()),
         }
     }
 }

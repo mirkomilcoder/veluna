@@ -620,7 +620,7 @@ pub fn run() -> Result<()> {
     }
     // Out of the other programs before the dock is gone.
     crate::minimize_hook::set_enabled(false);
-    crate::desktop_menu::set_enabled(false);
+    crate::desktop_menu::set_enabled(false, HWND::default());
     // Start opened on another display goes back where Windows keeps it.
     veluna_shell::launcher::restore_start_menu();
     veluna_shell::osd::take_over(false);

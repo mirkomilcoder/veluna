@@ -83,6 +83,20 @@ pub(super) fn run_outside(outside: Outside) {
             page,
             point: (point.x, point.y),
         }),
+        Outside::FileMenu { gfx, look, menu: ready } => {
+            use crate::file_menu::{Choice, rows, run};
+            use veluna_shell::desktop_view::{self, Task};
+            let (items, choices) = rows(ready.rows.as_deref());
+            let at = ready.at;
+            let chosen = menu::show_at_pointer(&gfx, main_window(), &items, at, look);
+            match chosen.and_then(|command| choices.get(command as usize - 1)) {
+                Some(&Choice::Explorer(order)) => {
+                    desktop_view::run(Task::Items(order, (at.x, at.y)));
+                }
+                Some(&Choice::Run(id)) => run(id, at),
+                None => {}
+            }
+        }
         Outside::DesktopMenu { gfx, look, at } => {
             use crate::desktop_menu::{Choice, open_terminal, rows};
             use veluna_shell::desktop_view;

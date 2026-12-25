@@ -27,7 +27,7 @@
 
 use std::{
     ffi::c_void,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicI32, AtomicU32, Ordering},
 };
 
 use windows::{
@@ -35,15 +35,15 @@ use windows::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM},
         Graphics::Gdi::ScreenToClient,
         System::{LibraryLoader::GetModuleFileNameW, Threading::GetCurrentThreadId},
-        UI::Controls::{LVHITTESTINFO, LVIS_SELECTED, LVITEMW, LVM_HITTEST, LVM_SETITEMSTATE},
-        UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT},
+        UI::Controls::{LIST_VIEW_ITEM_STATE_FLAGS, LVHITTESTINFO, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_GETITEMSTATE, LVM_HITTEST, LVM_SETITEMSTATE},
+        UI::Input::KeyboardAndMouse::{GetKeyState, VK_RBUTTON, VK_SHIFT},
         UI::WindowsAndMessaging::{
             AllowSetForegroundWindow, CallNextHookEx, FindWindowW, GA_ROOT, GetAncestor,
-            GetClassNameW, GetParent, GetWindowThreadProcessId, HC_ACTION, HCBT_MINMAX,
+            GetClassNameW, GetParent, GetSystemMetrics, GetWindowThreadProcessId, HC_ACTION, HCBT_MINMAX,
             IsHungAppWindow, IsIconic, IsWindowVisible, MOUSEHOOKSTRUCT, PostMessageW,
-            RegisterWindowMessageW, SMTO_ABORTIFHUNG, SMTO_NORMAL, SW_FORCEMINIMIZE, SW_MINIMIZE,
+            RegisterWindowMessageW, SM_CXDRAG, SM_CYDRAG, SMTO_ABORTIFHUNG, SMTO_NORMAL, SW_FORCEMINIMIZE, SW_MINIMIZE,
             SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE, SendMessageTimeoutW, SendMessageW,
-            WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
+            WM_MOUSEMOVE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
         },
     },
     core::{BOOL, PCWSTR, w},
@@ -177,12 +177,26 @@ unsafe fn tell_dock(window: HWND) {
 /// The message a right-click on the desktop posts to the dock:
 /// `veluna::desktop_menu::MESSAGE`. `lParam` is the place on screen.
 const DESKTOP_MENU: PCWSTR = w!("Veluna.DesktopMenu");
-/// A right button went down on the empty desktop: its release is ours too.
-static PRESSED: AtomicBool = AtomicBool::new(false);
+/// `wParam` of that message: a click beside the icons, a click on one, and
+/// the button going down on one, so that its menu is read meanwhile.
+const EMPTY: usize = 0;
+const ICON: usize = 1;
+const ICON_DOWN: usize = 2;
+
+/// Where a right button went down that is ours until it comes up.
+static PRESSED: AtomicU32 = AtomicU32::new(NOT_OURS);
+const NOT_OURS: u32 = 0;
+const ON_EMPTY: u32 = 1;
+const ON_ICON: u32 = 2;
+/// The next press is one given back to Explorer.
+const GIVEN_BACK: u32 = 3;
+/// Where the button went down, on screen.
+static START: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
 
 /// The `WH_MOUSE` hook procedure of the thread the desktop's icons live on.
-/// A right-click on the empty desktop opens the dock's menu; on an icon, with
-/// Shift held or without the dock, it stays with Windows.
+/// A right-click on the desktop opens the dock's menu; with Shift held or
+/// without the dock it stays with Windows, and so does dragging an icon with
+/// the right button.
 ///
 /// # Safety
 ///
@@ -191,29 +205,61 @@ static PRESSED: AtomicBool = AtomicBool::new(false);
 pub unsafe extern "system" fn veluna_desktop_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     let message = w.0 as u32;
     if u32::try_from(code) == Ok(HC_ACTION)
-        && matches!(message, WM_RBUTTONDOWN | WM_RBUTTONDBLCLK | WM_RBUTTONUP)
+        && matches!(
+            message,
+            WM_MOUSEMOVE | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK | WM_RBUTTONUP
+        )
         && l.0 != 0
     {
         // SAFETY: For these messages `lParam` is a valid `MOUSEHOOKSTRUCT`.
         let mouse = unsafe { &*(l.0 as *const MOUSEHOOKSTRUCT) };
-        if message == WM_RBUTTONUP {
-            if PRESSED.swap(false, Ordering::Relaxed) {
+        if message == WM_MOUSEMOVE {
+            if PRESSED.load(Ordering::Relaxed) == ON_ICON {
+                // SAFETY: Window queries on this thread, and a posted message.
+                unsafe { give_back_a_drag(mouse.hwnd, mouse.pt) };
+            }
+        } else if message == WM_RBUTTONUP {
+            let on = match PRESSED.swap(NOT_OURS, Ordering::Relaxed) {
+                ON_EMPTY => Some(EMPTY),
+                ON_ICON => Some(ICON),
+                _ => None,
+            };
+            if let Some(on) = on {
                 // SAFETY: Looks the dock up and posts; both may fail harmlessly.
-                unsafe { ask_for_menu(mouse.pt) };
+                unsafe { ask_for_menu(on, mouse.pt) };
                 return LRESULT(1);
             }
+        } else if PRESSED.load(Ordering::Relaxed) == GIVEN_BACK {
+            PRESSED.store(NOT_OURS, Ordering::Relaxed);
         } else {
             // SAFETY: Window queries on this thread, which owns the desktop.
             // Shift asks for Windows' own menu.
-            let ours = unsafe {
-                GetKeyState(i32::from(VK_SHIFT.0)) >= 0
-                    && on_empty_desktop(mouse.hwnd, mouse.pt)
-                    && dock().is_some()
+            let place = unsafe {
+                (GetKeyState(i32::from(VK_SHIFT.0)) >= 0)
+                    .then(|| place_on_desktop(mouse.hwnd, mouse.pt))
+                    .flatten()
+                    .filter(|_| dock().is_some())
             };
-            PRESSED.store(ours, Ordering::Relaxed);
-            if ours {
-                // SAFETY: The desktop's own list, on its thread.
-                unsafe { select_nothing(mouse.hwnd) };
+            let on = match place {
+                None => NOT_OURS,
+                Some(Place::Empty) => ON_EMPTY,
+                Some(Place::Icon(_)) => ON_ICON,
+            };
+            START[0].store(mouse.pt.x, Ordering::Relaxed);
+            START[1].store(mouse.pt.y, Ordering::Relaxed);
+            PRESSED.store(on, Ordering::Relaxed);
+            // SAFETY: The desktop's own list, on its thread.
+            unsafe {
+                match place {
+                    Some(Place::Empty) => select_nothing(mouse.hwnd),
+                    Some(Place::Icon(index)) => {
+                        select_icon(mouse.hwnd, index);
+                        ask_for_menu(ICON_DOWN, mouse.pt);
+                    }
+                    None => {}
+                }
+            }
+            if place.is_some() {
                 return LRESULT(1);
             }
         }
@@ -227,6 +273,69 @@ unsafe fn dock() -> Option<HWND> {
     let dock = unsafe { FindWindowW(DOCK_WINDOW_CLASS, PCWSTR::null()) }.ok()?;
     // SAFETY: Read-only query. A dock that hangs leaves the click to Windows.
     (!unsafe { IsHungAppWindow(dock) }.as_bool()).then_some(dock)
+}
+
+/// The button moves on with an icon: Explorer gets the press after all, and
+/// drags it as it always did.
+unsafe fn give_back_a_drag(list: HWND, at: POINT) {
+    // SAFETY: Read-only queries, and a message for this thread's own list.
+    unsafe {
+        if GetKeyState(i32::from(VK_RBUTTON.0)) >= 0 {
+            // It came up over another window.
+            PRESSED.store(NOT_OURS, Ordering::Relaxed);
+            return;
+        }
+        let mut start = POINT {
+            x: START[0].load(Ordering::Relaxed),
+            y: START[1].load(Ordering::Relaxed),
+        };
+        if (at.x - start.x).abs() <= GetSystemMetrics(SM_CXDRAG)
+            && (at.y - start.y).abs() <= GetSystemMetrics(SM_CYDRAG)
+        {
+            return;
+        }
+        PRESSED.store(NOT_OURS, Ordering::Relaxed);
+        if is_class(list, w!("SysListView32")) && ScreenToClient(list, &mut start).as_bool() {
+            const RIGHT_BUTTON: usize = 2; // MK_RBUTTON
+            let place = (start.x & 0xFFFF) | (start.y & 0xFFFF) << 16;
+            PRESSED.store(GIVEN_BACK, Ordering::Relaxed);
+            let _ = PostMessageW(
+                Some(list),
+                WM_RBUTTONDOWN,
+                WPARAM(RIGHT_BUTTON),
+                LPARAM(place as isize),
+            );
+        }
+    }
+}
+
+/// A right-click on an icon that is not selected selects it alone; on one of
+/// several selected icons it means them all.
+unsafe fn select_icon(list: HWND, index: i32) {
+    // SAFETY: The list belongs to this thread and only reads the structure.
+    unsafe {
+        let selected = SendMessageW(
+            list,
+            LVM_GETITEMSTATE,
+            Some(WPARAM(index as usize)),
+            Some(LPARAM(LVIS_SELECTED.0 as isize)),
+        );
+        if selected.0 as u32 & LVIS_SELECTED.0 == 0 {
+            select_nothing(list);
+        }
+        let both = LIST_VIEW_ITEM_STATE_FLAGS(LVIS_SELECTED.0 | LVIS_FOCUSED.0);
+        let item = LVITEMW {
+            state: both,
+            stateMask: both,
+            ..Default::default()
+        };
+        SendMessageW(
+            list,
+            LVM_SETITEMSTATE,
+            Some(WPARAM(index as usize)),
+            Some(LPARAM(&raw const item as isize)),
+        );
+    }
 }
 
 /// A click beside the icons lets go of them, as it does without the hook.
@@ -249,20 +358,29 @@ unsafe fn select_nothing(list: HWND) {
     }
 }
 
-unsafe fn on_empty_desktop(window: HWND, at: POINT) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    Empty,
+    Icon(i32),
+}
+
+/// `None` where the desktop is not.
+unsafe fn place_on_desktop(window: HWND, at: POINT) -> Option<Place> {
     // SAFETY: Read-only queries; the hit test goes to a window of this
     // thread, so the structure it fills in is in its own memory.
     unsafe {
         if is_class(window, w!("SHELLDLL_DefView")) {
             // The icons are hidden.
-            return GetParent(window).is_ok_and(is_desktop);
+            return GetParent(window)
+                .is_ok_and(is_desktop)
+                .then_some(Place::Empty);
         }
         let on_desktop = is_class(window, w!("SysListView32"))
             && GetParent(window).is_ok_and(|host| {
                 is_class(host, w!("SHELLDLL_DefView")) && GetParent(host).is_ok_and(is_desktop)
             });
         if !on_desktop || GetWindowThreadProcessId(window, None) != GetCurrentThreadId() {
-            return false;
+            return None;
         }
         let mut hit = LVHITTESTINFO {
             pt: at,
@@ -270,15 +388,20 @@ unsafe fn on_empty_desktop(window: HWND, at: POINT) -> bool {
             ..Default::default()
         };
         if !ScreenToClient(window, &mut hit.pt).as_bool() {
-            return false;
+            return None;
         }
-        SendMessageW(
+        let index = SendMessageW(
             window,
             LVM_HITTEST,
             Some(WPARAM(0)),
             Some(LPARAM(&raw mut hit as isize)),
         )
-        .0 == -1
+        .0;
+        Some(if index < 0 {
+            Place::Empty
+        } else {
+            Place::Icon(index as i32)
+        })
     }
 }
 
@@ -296,7 +419,7 @@ fn is_class(window: HWND, class: PCWSTR) -> bool {
     }
 }
 
-unsafe fn ask_for_menu(at: POINT) {
+unsafe fn ask_for_menu(on: usize, at: POINT) {
     // SAFETY: Read-only queries, a right the click gave this program, and a
     // posted message.
     unsafe {
@@ -311,7 +434,7 @@ unsafe fn ask_for_menu(at: POINT) {
         let _ = PostMessageW(
             Some(dock),
             RegisterWindowMessageW(DESKTOP_MENU),
-            WPARAM(0),
+            WPARAM(on),
             LPARAM(place as isize),
         );
     }
@@ -323,7 +446,7 @@ mod tests {
 
     /// A desktop of this test's own, never shown and found by nobody else.
     #[test]
-    fn only_the_empty_part_of_the_desktop_opens_the_menu() {
+    fn the_desktop_and_its_icons_open_the_menu_and_folders_do_not() {
         use windows::Win32::{
             Foundation::RECT,
             Graphics::Gdi::ClientToScreen,
@@ -370,7 +493,8 @@ mod tests {
         // SAFETY: Every message goes to this thread's own windows.
         unsafe {
             InitCommonControls();
-            for (top, expected) in [(w!("WorkerW"), true), (w!("VelunaTestFolder"), false)] {
+            for (top, ours) in [(w!("WorkerW"), true), (w!("VelunaTestFolder"), false)] {
+                let expected = ours.then_some(Place::Empty);
                 let top = window(top, WS_POPUP, HWND_MESSAGE);
                 let host = window(w!("SHELLDLL_DefView"), WS_CHILD, top);
                 let list = window(w!("SysListView32"), WS_CHILD, host);
@@ -393,11 +517,31 @@ mod tests {
                     at
                 };
                 let middle = place((icon.left + icon.right) / 2, (icon.top + icon.bottom) / 2);
-                assert!(!on_empty_desktop(list, middle), "an icon keeps its menu");
-                assert_eq!(on_empty_desktop(list, place(390, 290)), expected);
-                assert_eq!(on_empty_desktop(host, place(390, 290)), expected);
-                assert!(!on_empty_desktop(top, place(390, 290)));
+                let icon = ours.then_some(Place::Icon(0));
+                assert_eq!(place_on_desktop(list, middle), icon);
+                assert_eq!(place_on_desktop(list, place(390, 290)), expected);
+                assert_eq!(place_on_desktop(host, place(390, 290)), expected);
+                assert_eq!(place_on_desktop(top, place(390, 290)), None);
+                let second = LVITEMW { iItem: 1, ..item };
+                send(LVM_INSERTITEMW, 0, LPARAM(&raw const second as isize));
+                let selected = |index| {
+                    let mask = LPARAM(LVIS_SELECTED.0 as isize);
+                    send(LVM_GETITEMSTATE, index, mask).0 != 0
+                };
+                // Several stay together, one alone lets go of the others.
+                send(LVM_SETITEMSTATE, usize::MAX, LPARAM(&raw const item as isize));
+                select_icon(list, 1);
+                assert!(selected(0) && selected(1));
                 select_nothing(list);
+                assert!(!selected(0) && !selected(1));
+                select_icon(list, 0);
+                assert!(selected(0) && !selected(1));
+                select_icon(list, 1);
+                assert!(!selected(0) && selected(1));
+                PRESSED.store(ON_ICON, Ordering::Relaxed);
+                // No button is down: nothing to give back.
+                give_back_a_drag(list, place(390, 290));
+                assert_eq!(PRESSED.swap(NOT_OURS, Ordering::Relaxed), NOT_OURS);
                 DestroyWindow(top).unwrap();
             }
         }

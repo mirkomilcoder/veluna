@@ -13,7 +13,7 @@ impl App {
     /// After every event: compares the bar's last readings, asks nothing.
     pub(super) fn sync_live(&mut self) -> Result<()> {
         self.wallpaper.keep(self.config.live_wallpaper);
-        crate::desktop_menu::set_enabled(self.config.desktop_menu);
+        crate::desktop_menu::set_enabled(self.config.desktop_menu, super::lifecycle::main_window());
         let seen = self
             .menubar
             .as_ref()

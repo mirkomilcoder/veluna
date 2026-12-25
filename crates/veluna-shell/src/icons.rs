@@ -438,6 +438,11 @@ fn premultiply(bgra: &mut [u8]) {
     }
 }
 
+/// The picture of a bitmap that stays its owner's.
+pub(crate) fn bitmap_image(bitmap: HBITMAP) -> Option<IconImage> {
+    read_pixels(&std::mem::ManuallyDrop::new(OwnedBitmap(bitmap)))
+}
+
 fn read_pixels(bitmap: &OwnedBitmap) -> Option<IconImage> {
     let (width, height, mut bgra) = read_bits(bitmap)?;
     // Legacy icons without an alpha channel have an alpha value of 0 for every pixel.

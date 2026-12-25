@@ -1023,6 +1023,17 @@ pub(super) unsafe extern "system" fn wndproc(
                 with_app_then("Alt+Tab", |app| app.switch_command(command));
             }
         }
+        crate::file_menu::READY => {
+            if let Some(menu) = crate::file_menu::take_ready() {
+                with_app_then("file menu", |app| {
+                    Ok(Some(Outside::FileMenu {
+                        gfx: app.gfx.clone(),
+                        look: crate::appearance::menu_bar(),
+                        menu,
+                    }))
+                });
+            }
+        }
         SPACES_READY => with_app("desktops", App::spaces_ready),
         START_FROM_KEY => with_app_then("Windows key", |app| {
             Ok(Some(Outside::OpenStart(app.pointer_start_anchor())))
@@ -1439,6 +1450,18 @@ pub(super) unsafe extern "system" fn wndproc(
                 x: i32::from((l.0 & 0xFFFF) as i16),
                 y: i32::from(((l.0 >> 16) & 0xFFFF) as i16),
             };
+            // 1 and 2: the button came up, or went down, on an icon.
+            match w.0 {
+                1 => {
+                    crate::file_menu::released(main_window(), at);
+                    return LRESULT(0);
+                }
+                2 => {
+                    crate::file_menu::pressed(main_window());
+                    return LRESULT(0);
+                }
+                _ => {}
+            }
             with_app_then("desktop menu", |app| {
                 Ok(Some(Outside::DesktopMenu {
                     gfx: app.gfx.clone(),

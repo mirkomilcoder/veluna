@@ -2,8 +2,8 @@
 //!
 //! `veluna_hook.dll` runs on the one thread of Explorer the desktop lives on,
 //! and asks for the menu here (`veluna_desktop_proc`); nothing watches the
-//! mouse anywhere else. Icons, and a right-click with Shift, keep Windows'
-//! menu, which is also the last row of this one.
+//! mouse anywhere else. Icons have a menu of their own (`file_menu`). A
+//! right-click with Shift keeps Windows' menu, which is also the last row.
 
 use std::{
     cell::RefCell,
@@ -56,7 +56,7 @@ thread_local! {
 
 /// Called after every event: takes the desktop's right-click, or gives it
 /// back. A new Explorer has a new desktop, which is taken again.
-pub fn set_enabled(on: bool) {
+pub fn set_enabled(on: bool, dock: HWND) {
     WATCH.with_borrow_mut(|watch| {
         // SAFETY: Read-only query.
         let lives = |hook: &Hook| unsafe { IsWindow(Some(hook.list)) }.as_bool();
@@ -79,6 +79,7 @@ pub fn set_enabled(on: bool) {
         watch.hook = install();
         if watch.hook.is_some() {
             veluna_shell::log::line("desktop menu: ready");
+            crate::file_menu::start(dock);
         }
     });
 }

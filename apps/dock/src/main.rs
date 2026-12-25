@@ -56,6 +56,7 @@ mod recovery;
 mod scene;
 mod search_worker;
 mod shelf;
+mod file_menu;
 mod shell_work;
 mod strings;
 mod switcher;
@@ -145,6 +146,7 @@ fn main() -> Result<()> {
         [accessories::FLAG, visibility] => accessories::worker_main(Some(visibility)),
         [accessories::USB_FLAG] => accessories::usb_worker_main(),
         [shell_work::FLAG] => shell_work::worker_main(),
+        [file_menu::FLAG] => file_menu::worker_main(),
         [veluna_search::FLAG, dock] => {
             Ok(veluna_search::run(dock.parse().context("invalid pid")?)?)
         }

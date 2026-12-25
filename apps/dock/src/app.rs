@@ -579,6 +579,12 @@ pub(crate) enum Outside {
     },
     /// Starts an OLE drag out of a folder stack (issue #176).
     DragFile(String),
+    /// The menu of a right-click on desktop icons.
+    FileMenu {
+        gfx: Gfx,
+        look: crate::appearance::Look,
+        menu: crate::file_menu::Ready,
+    },
     /// The menu of a right-click on the empty desktop.
     DesktopMenu {
         gfx: Gfx,

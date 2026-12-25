@@ -96,6 +96,8 @@ pub struct Entry {
     command: Option<u32>,
     label: String,
     glyph: Option<char>,
+    /// A program's own picture, in place of the glyph.
+    picture: Option<IconImage>,
     checked: bool,
     enabled: bool,
     items: Vec<MenuItem>,
@@ -107,6 +109,7 @@ impl Entry {
             command: Some(command),
             label: label.into(),
             glyph: Some(glyph),
+            picture: None,
             checked: false,
             enabled: true,
             items: Vec::new(),
@@ -119,6 +122,7 @@ impl Entry {
             command: Some(command),
             label: label.into(),
             glyph: None,
+            picture: None,
             checked,
             enabled: true,
             items: Vec::new(),
@@ -130,10 +134,20 @@ impl Entry {
             command: None,
             label: label.into(),
             glyph: Some(glyph),
+            picture: None,
             checked: false,
             enabled: true,
             items,
         }
+    }
+
+    #[must_use]
+    pub fn picture(mut self, picture: Option<IconImage>) -> Self {
+        if picture.is_some() {
+            self.glyph = None;
+        }
+        self.picture = picture;
+        self
     }
 
     #[must_use]
@@ -183,7 +197,7 @@ impl MenuItem {
                 label: &entry.label,
                 checked: entry.checked,
                 enabled: entry.enabled,
-                icon: None,
+                icon: entry.picture.as_ref(),
                 glyph: entry.glyph,
                 items: &entry.items,
             }),
@@ -1807,6 +1821,78 @@ mod tests {
             let _ = DestroyWindow(owner);
         }
         result
+    }
+
+    /// `VELUNA_SHOTS=<folder> cargo test -p veluna icon_tour -- --ignored`
+    #[test]
+    #[ignore = "Shows an icon's menu on this screen"]
+    fn icon_tour() -> Result<()> {
+        use crate::control_panel::tour::{settle, shoot_area};
+        let _queue = crate::overlay::test_queue()?;
+        // SAFETY: Test-only, for the life of the thread.
+        let _ = unsafe {
+            windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+            )
+        };
+        let gfx = Gfx::new()?;
+        let folder = veluna_shell::desktop_view::folder().unwrap_or_default();
+        let link = std::fs::read_dir(folder)?
+            .filter_map(|file| Some(file.ok()?.path()))
+            .find(|path| path.extension().is_some_and(|ending| ending == "lnk"))
+            .ok_or_else(|| anyhow::anyhow!("no shortcut on the desktop"))?;
+        let read = veluna_shell::file_menu::Menu::of_path(&link)
+            .ok_or_else(|| anyhow::anyhow!("no menu"))?
+            .rows();
+        for (index, (language, light, read)) in [
+            (veluna_config::Language::Uz, false, Some(&read)),
+            (veluna_config::Language::Ru, true, Some(&read)),
+            (veluna_config::Language::Uz, false, None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            crate::strings::set_language(language);
+            let (items, _) = crate::file_menu::rows(read.map(Vec::as_slice));
+            let look = Look {
+                material: crate::appearance::Material::Standard,
+                light,
+                glass: crate::appearance::Glass::Blurred,
+            };
+            let at = POINT { x: 500, y: 200 };
+            let owner = create_window(w!("VelunaMenu"), true)?;
+            let corner = Placement::Corner;
+            let mut popup = Popup::open(&gfx, owner, &items, at, look, corner, Some(at), false)?;
+            settle(Duration::from_millis(500));
+            let opens: Vec<usize> = (0..items.len())
+                .filter(|&row| items[row].parts().is_some_and(|it| !it.items.is_empty()))
+                .collect();
+            for (nth, row) in opens.iter().copied().chain([usize::MAX]).enumerate() {
+                if row != usize::MAX {
+                    popup.close_child();
+                    popup.set_hot(Some(row));
+                    popup.open_child(row);
+                } else if !opens.is_empty() {
+                    break;
+                }
+                settle(Duration::from_millis(400));
+                let area = RECT {
+                    left: 400,
+                    top: 60,
+                    right: 1500,
+                    bottom: 1060,
+                };
+                shoot_area(area, &format!("belgi{index}-{nth}"))?;
+            }
+            popup.close_child();
+            popup.close();
+            // SAFETY: A window of this test.
+            unsafe {
+                let _ = DestroyWindow(owner);
+            }
+        }
+        Ok(())
     }
 
     /// `VELUNA_SHOTS=<folder> cargo test -p veluna desktop_tour -- --ignored`

@@ -13,6 +13,7 @@ pub mod desktops;
 pub mod dock_link;
 pub mod end_task;
 pub mod file_manager;
+pub mod file_menu;
 pub mod files;
 pub mod fit;
 pub mod folder;
