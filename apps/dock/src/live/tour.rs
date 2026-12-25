@@ -23,7 +23,16 @@ fn tour() -> Result<()> {
         top: screen.top,
         bottom: screen.top + (190.0 * scale) as i32,
     };
-    let place = Place { bar, scale, visible: true, taken: false };
+    let place = Place {
+        bar,
+        scale,
+        visible: true,
+        taken: false,
+        align: 0.5,
+        at: middle,
+        notch: false,
+        hover_opens: false,
+    };
     let mut island = LiveIsland::new(&gfx, place, Reading::default())?;
     settle(Duration::from_millis(900));
     shoot_area(area, "o0-bosh")?;
@@ -77,35 +86,30 @@ fn tour() -> Result<()> {
     settle(Duration::from_millis(60));
     assert_eq!(front(), Some(ours));
     drop(cover);
-    // Only the button of the offer installs; the cross and the text do not.
-    let (hit, (left, top, width, height)) = island.hits[0];
-    assert_eq!(hit, Hit::Install);
-    let from = ((CANVAS - island.size().0) * scale / 2.0).round();
-    let y = TOP * scale + top + height / 2.0;
-    assert_eq!(island.hit(from + left + width / 2.0, y), Some(Hit::Install));
-    assert_eq!(island.hit(from + left - 20.0 * scale, y), None);
-    assert!(matches!(
-        island.handle(&gfx, Event::Click(from + left - 20.0 * scale, y))?,
-        Outcome::Stay
-    ));
-    // Missed, it waits as a dot; a click on the resting island offers it again.
-    island.offer(&gfx, "0.2.0".into())?;
-    settle(Duration::from_millis(400));
-    // The keyboard speaks over it, and then it is back.
+    // An offer stays: over the volume, and however long it is left alone.
+    island.offer(&gfx, Some("0.2.0".into()))?;
+    settle(Duration::from_millis(600));
+    let offer = Scene::Pill(Activity::Update("0.2.0".into()));
+    assert_eq!(island.scene, offer);
+    shoot_area(area, "o11-taklif")?;
     island.tell(&gfx, Activity::Input("RU".into()))?;
     island.handle(&gfx, Event::Timer(BACK))?;
-    assert_eq!(island.scene, Scene::Pill(Activity::Update("0.2.0".into())));
-    island.handle(&gfx, Event::Timer(BACK))?;
+    assert_eq!(island.scene, offer);
+    settle(Duration::from_millis(600));
+    // Its button installs, its cross closes it for good.
+    let from = ((CANVAS - island.size().0) * scale / 2.0).round();
+    let middle = |area: (f32, f32, f32, f32)| {
+        (from + area.0 + area.2 / 2.0, TOP * scale + area.1 + area.3 / 2.0)
+    };
+    let [(Hit::Install, install), (Hit::Later, later)] = island.hits[..] else {
+        anyhow::bail!("the offer has no buttons");
+    };
+    let (x, y) = middle(install);
+    assert_eq!(island.handle(&gfx, Event::Click(x, y))?, Outcome::Install);
+    let (x, y) = middle(later);
+    assert_eq!(island.handle(&gfx, Event::Click(x, y))?, Outcome::Stay);
     assert_eq!(island.scene, Scene::Idle { hovered: false });
-    settle(Duration::from_millis(700));
-    shoot_area(area, "o11-nuqta")?;
-    island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;
-    assert_eq!(island.scene, Scene::Pill(Activity::Update("0.2.0".into())));
-    settle(Duration::from_millis(550));
-    assert!(matches!(
-        island.handle(&gfx, Event::Click(from + left + width / 2.0, y))?,
-        Outcome::Install
-    ));
+    assert_eq!(island.offered(), None);
     island.rest(&gfx)?;
     settle(Duration::from_millis(500));
     island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;
@@ -119,5 +123,23 @@ fn tour() -> Result<()> {
     island.rest(&gfx)?;
     settle(Duration::from_millis(900));
     shoot_area(area, "p3-sanoq")?;
+    // A notch, then at both ends; a card opened there stays on the screen.
+    for (name, align, at) in [("orta", 0.5, place.at), ("chap", 0.0, area.left), ("ong", 1.0, area.right)] {
+        let place = Place { align, at, notch: true, hover_opens: true, ..place };
+        island.follow(&gfx, place, Reading::default())?;
+        island.rest(&gfx)?;
+        settle(Duration::from_millis(700));
+        shoot_area(area, &format!("q1-{name}"))?;
+        island.tell(&gfx, Activity::Volume(64, false))?;
+        settle(Duration::from_millis(700));
+        shoot_area(area, &format!("q2-{name}"))?;
+        island.rest(&gfx)?;
+        island.handle(&gfx, Event::Move(0.0, 0.0))?;
+        settle(Duration::from_millis(400));
+        island.handle(&gfx, Event::Timer(OPEN))?;
+        settle(Duration::from_millis(700));
+        assert_eq!(island.scene, Scene::Card, "resting on it opens it");
+        shoot_area(area, &format!("q3-{name}"))?;
+    }
     Ok(())
 }

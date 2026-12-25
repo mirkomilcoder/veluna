@@ -1892,7 +1892,7 @@ test("distance from windows shows only in always-visible mode and stays compleme
   }
 });
 
-test("sliders render the tactile pill track, ticks, vertical handle, and safe edge ratios", async () => {
+test("sliders render the rail, its fill, the knob, and safe edge ratios", async () => {
   // Minimum, middle, maximum, and degenerate (min === max) slider states.
   const view = fixture("dock", { dockEdgeGap: 0, iconSize: 112, magnification: true, magnifiedSize: 112, dockWindowGap: 32 });
   const cleanup = await view.mount();
@@ -1900,7 +1900,6 @@ test("sliders render the tactile pill track, ticks, vertical handle, and safe ed
     const html = renderToStaticMarkup(view.body());
     assert.ok(html.includes('class="slider-track"'));
     assert.ok(html.includes('class="slider-fill"'));
-    assert.ok(html.includes('class="slider-ticks"'));
     assert.ok(html.includes('class="slider-handle"'));
     assert.ok(html.includes('data-edge="min"'), "minimum value marks min edge cleanly");
     assert.ok(html.includes('data-edge="max"'), "maximum value marks max edge cleanly");

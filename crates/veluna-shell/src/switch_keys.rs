@@ -18,10 +18,10 @@ use windows::Win32::{
     System::{SystemInformation::GetTickCount64, Threading::GetCurrentThreadId},
     UI::{
         Input::KeyboardAndMouse::{
-            GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+            GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
         },
         WindowsAndMessaging::{
-            CallNextHookEx, GetMessageW, HC_ACTION, IsWindowVisible, KBDLLHOOKSTRUCT, MSG,
+            CallNextHookEx, GetMessageW, HC_ACTION, IsWindowVisible, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
             PM_NOREMOVE, PeekMessageW, PostMessageW, PostThreadMessageW, SetWindowsHookExW,
             UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN, WM_TIMER,
         },
@@ -32,8 +32,10 @@ const TAB: u16 = 0x09;
 /// The key above Tab.
 const GRAVE: u16 = 0xC0;
 const SPACE: u16 = 0x20;
-/// How long the dock may leave a key unanswered before Windows gets it.
-const PATIENCE_MS: u64 = 700;
+/// How long the dock may leave a key unanswered before Windows gets the next.
+const PATIENCE_MS: u64 = 1500;
+/// How long a held key's repeats are kept while the dock does not answer.
+const HOLD_MS: u64 = 5000;
 const LET_THROUGH_MS: u64 = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +88,8 @@ static OVERVIEW: AtomicIsize = AtomicIsize::new(0);
 static UNSEEN: AtomicU64 = AtomicU64::new(0);
 /// Until when Win+Tab belongs to Windows.
 static THROUGH: AtomicU64 = AtomicU64::new(0);
+/// Until when an Esc of our own is meant for Windows.
+static ESCAPE_THROUGH: AtomicU64 = AtomicU64::new(0);
 
 fn now() -> u64 {
     // SAFETY: Reads a counter.
@@ -105,6 +109,12 @@ pub fn set_overview(window: Option<HWND>) {
 /// Leaves the next Win+Tab to Windows (its Task View).
 pub fn let_through() {
     THROUGH.store(now() + LET_THROUGH_MS, Ordering::Relaxed);
+}
+
+/// The next Esc sent by Veluna closes something of Windows', and is no key for
+/// the open overview.
+pub fn let_escape_through() {
+    ESCAPE_THROUGH.store(now() + LET_THROUGH_MS, Ordering::Relaxed);
 }
 
 /// Whether Windows' own Task View was asked for on purpose just now.
@@ -238,6 +248,13 @@ impl Keys {
         Some(command)
     }
 
+    /// Whether a press only repeats one that was already taken, with nothing
+    /// more to do: Win+Tab held down opens the overview once, and nothing held
+    /// down may spill over to Windows while the dock is `waiting` to answer.
+    fn only_held(&self, key: u16, win: bool, waiting: bool) -> bool {
+        self.taken[usize::from(key) & 0xff] && (waiting || key == TAB && win)
+    }
+
     /// Whether to keep the release from Windows, and what it means.
     fn release(&mut self, key: u16) -> (bool, Option<Command>) {
         if matches!(key, 0x12 | 0xA4 | 0xA5) && std::mem::take(&mut self.switching) {
@@ -260,9 +277,13 @@ fn overview_open() -> bool {
 unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         // SAFETY: For this hook, lparam points at the key's details.
-        let key = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) }.vkCode as u16;
+        let details = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        let key = details.vkCode as u16;
+        let ours = key == VK_ESCAPE.0
+            && details.flags.contains(LLKHF_INJECTED)
+            && now() < ESCAPE_THROUGH.load(Ordering::Relaxed);
         let pressed = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-        if take(key, pressed) {
+        if !ours && take(key, pressed) {
             return LRESULT(1);
         }
     }
@@ -283,13 +304,18 @@ fn take(key: u16, pressed: bool) -> bool {
         return keep;
     }
     let unseen = UNSEEN.load(Ordering::Relaxed);
-    if unseen != 0 && now().saturating_sub(unseen) > PATIENCE_MS {
+    let waited = if unseen == 0 { 0 } else { now().saturating_sub(unseen) };
+    let win = down(VK_LWIN) || down(VK_RWIN);
+    if waited < HOLD_MS && KEYS.with_borrow(|keys| keys.only_held(key, win, waited > 0)) {
+        return true;
+    }
+    if waited > PATIENCE_MS {
         KEYS.with_borrow_mut(|keys| keys.switching = false);
         return false;
     }
     let held = Held {
         alt: down(VK_MENU),
-        win: down(VK_LWIN) || down(VK_RWIN),
+        win,
         ctrl: down(VK_CONTROL),
         shift: down(VK_SHIFT),
     };
@@ -440,6 +466,25 @@ mod tests {
         assert!(keys.press(0x1B, NONE, true).is_some());
         // Win+L locks the PC even then.
         assert_eq!(keys.press(b'L'.into(), win, true), None);
+    }
+
+    #[test]
+    fn a_held_key_does_its_work_once() {
+        let mut keys = Keys::default();
+        let win = Held {
+            alt: false,
+            win: true,
+            ..ALT
+        };
+        assert!(!keys.only_held(TAB, true, false));
+        keys.press(TAB, win, false);
+        assert!(keys.only_held(TAB, true, false));
+        keys.release(TAB);
+        assert!(!keys.only_held(TAB, true, false));
+        // Alt+Tab held down goes on through the apps, unless the dock is busy.
+        keys.press(TAB, ALT, false);
+        assert!(!keys.only_held(TAB, false, false));
+        assert!(keys.only_held(TAB, false, true));
     }
 
     #[test]

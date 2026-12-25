@@ -43,23 +43,24 @@ use windows::{
             HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{
                 MAPVK_VK_TO_CHAR, MapVirtualKeyW, ReleaseCapture, SetCapture, VK_DOWN, VK_END,
-                VK_ESCAPE, VK_HOME, VK_RETURN, VK_SPACE, VK_UP,
+                VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
             },
             WindowsAndMessaging::{
                 AppendMenuW, CS_DROPSHADOW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
                 DestroyMenu, DestroyWindow, DispatchMessageW, GetForegroundWindow, GetMessageW,
-                IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-                MSG, PostMessageW, PostQuitMessage, RegisterClassW, SPI_GETHIGHCONTRAST,
-                SPI_GETSCREENREADER, SW_SHOWNA, SWP_NOACTIVATE,
-                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetCursor, SetForegroundWindow, SetTimer,
-                SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_CENTERALIGN,
-                TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON,
-                TPM_TOPALIGN, TPM_VCENTERALIGN, TRACK_POPUP_MENU_FLAGS, TrackPopupMenuEx,
-                TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE, WM_CAPTURECHANGED,
-                WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEMOVE,
-                WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETTINGCHANGE,
-                WM_SYSKEYDOWN, WM_THEMECHANGED, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSW,
-                WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                HMENU, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED,
+                MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage,
+                RegisterClassW, SPI_GETHIGHCONTRAST, SPI_GETSCREENREADER, SW_SHOWNA,
+                SWP_NOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetCursor,
+                SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, SystemParametersInfoW,
+                TPM_BOTTOMALIGN, TPM_CENTERALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
+                TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TPM_TOPALIGN, TPM_VCENTERALIGN,
+                TRACK_POPUP_MENU_FLAGS, TrackPopupMenuEx, TranslateMessage, WA_INACTIVE,
+                WM_ACTIVATE, WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN,
+                WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+                WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_THEMECHANGED, WM_TIMER,
+                WM_XBUTTONDOWN, WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -83,12 +84,120 @@ pub enum MenuItem {
         /// Shown before the label in the drawn menu, as jump list entries.
         icon: Option<IconImage>,
     },
+    /// A row with a drawn glyph, and maybe a menu of its own beside it.
+    Entry(Entry),
     /// The title of a section, such as a jump list's "Recent". Not selectable.
     Header(String),
     Separator,
 }
 
+pub struct Entry {
+    /// `None` for a row that only opens `items`.
+    command: Option<u32>,
+    label: String,
+    glyph: Option<char>,
+    checked: bool,
+    enabled: bool,
+    items: Vec<MenuItem>,
+}
+
+impl Entry {
+    pub fn action(command: u32, glyph: char, label: impl Into<String>) -> Self {
+        Self {
+            command: Some(command),
+            label: label.into(),
+            glyph: Some(glyph),
+            checked: false,
+            enabled: true,
+            items: Vec::new(),
+        }
+    }
+
+    /// One of several choices, marked when it is the current one.
+    pub fn choice(command: u32, label: impl Into<String>, checked: bool) -> Self {
+        Self {
+            command: Some(command),
+            label: label.into(),
+            glyph: None,
+            checked,
+            enabled: true,
+            items: Vec::new(),
+        }
+    }
+
+    pub fn submenu(glyph: char, label: impl Into<String>, items: Vec<MenuItem>) -> Self {
+        Self {
+            command: None,
+            label: label.into(),
+            glyph: Some(glyph),
+            checked: false,
+            enabled: true,
+            items,
+        }
+    }
+
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+}
+
+impl From<Entry> for MenuItem {
+    fn from(entry: Entry) -> Self {
+        Self::Entry(entry)
+    }
+}
+
+/// What a selectable row shows and does, whichever kind of item it is.
+struct Parts<'a> {
+    command: Option<u32>,
+    label: &'a str,
+    checked: bool,
+    enabled: bool,
+    icon: Option<&'a IconImage>,
+    glyph: Option<char>,
+    items: &'a [MenuItem],
+}
+
 impl MenuItem {
+    fn parts(&self) -> Option<Parts<'_>> {
+        match self {
+            Self::Action {
+                command,
+                label,
+                checked,
+                enabled,
+                icon,
+            } => Some(Parts {
+                command: Some(*command),
+                label,
+                checked: *checked,
+                enabled: *enabled,
+                icon: icon.as_ref(),
+                glyph: None,
+                items: &[],
+            }),
+            Self::Entry(entry) => Some(Parts {
+                command: entry.command,
+                label: &entry.label,
+                checked: entry.checked,
+                enabled: entry.enabled,
+                icon: None,
+                glyph: entry.glyph,
+                items: &entry.items,
+            }),
+            Self::Header(_) | Self::Separator => None,
+        }
+    }
+
+    /// Its command, whether it is marked, its label and its own menu.
+    #[cfg(test)]
+    pub fn outline(&self) -> Option<(Option<u32>, bool, &str, &[MenuItem])> {
+        let parts = self.parts()?;
+        Some((parts.command, parts.checked, parts.label, parts.items))
+    }
+
     pub fn action(command: u32, label: impl Into<String>) -> Self {
         Self::Action {
             command,
@@ -147,6 +256,17 @@ pub fn show_springing(
     )
 }
 
+/// The menu of a right-click at `at`, springing out of the pointer.
+pub fn show_at_pointer(
+    gfx: &Gfx,
+    owner: HWND,
+    items: &[MenuItem],
+    at: POINT,
+    look: Look,
+) -> Option<u32> {
+    show_at(gfx, owner, items, at, look, Placement::Corner, Some(at))
+}
+
 /// Where a menu opens from its anchor point: above it, centred (an icon on
 /// a bottom dock), below it, or beside it, centred vertically (an icon on a
 /// side dock: to its right on a left dock, to its left on a right one).
@@ -156,6 +276,12 @@ pub enum Placement {
     Below,
     Right,
     Left,
+    /// From its top left corner, as the menu of a right-click: to the other
+    /// side of the pointer where the screen ends.
+    Corner,
+    /// A menu of a row, right of its menu, or left of this place where the
+    /// screen ends.
+    Beside(i32),
 }
 
 impl Placement {
@@ -167,13 +293,35 @@ impl Placement {
             Self::Below => TPM_CENTERALIGN | TPM_TOPALIGN,
             Self::Right => TPM_LEFTALIGN | TPM_VCENTERALIGN,
             Self::Left => TPM_RIGHTALIGN | TPM_VCENTERALIGN,
+            Self::Corner | Self::Beside(_) => TPM_LEFTALIGN | TPM_TOPALIGN,
         }
     }
 
     /// Top-left corner of a `w` x `h` menu placed from `anchor`, before
     /// keeping it on screen.
-    fn corner(self, anchor: POINT, w: i32, h: i32) -> (i32, i32) {
+    fn corner(self, anchor: POINT, w: i32, h: i32, limit: POINT) -> (i32, i32) {
+        let fits = |from: i32, length: i32, limit: i32| from + length <= limit;
         match self {
+            Self::Corner => (
+                if fits(anchor.x, w, limit.x) {
+                    anchor.x
+                } else {
+                    anchor.x - w
+                },
+                if fits(anchor.y, h, limit.y) {
+                    anchor.y
+                } else {
+                    anchor.y - h
+                },
+            ),
+            Self::Beside(left) => (
+                if fits(anchor.x, w, limit.x) {
+                    anchor.x
+                } else {
+                    left - w
+                },
+                anchor.y,
+            ),
             Self::Above => (anchor.x - w / 2, anchor.y - h),
             Self::Below => (anchor.x - w / 2, anchor.y),
             Self::Right => (anchor.x, anchor.y - h / 2),
@@ -194,7 +342,7 @@ fn show_at(
     if needs_native_menu() {
         return show_native(owner, items, anchor, !look.light, placement);
     }
-    match Popup::open(gfx, owner, items, anchor, look, placement, origin) {
+    match Popup::open(gfx, owner, items, anchor, look, placement, origin, false) {
         Ok(popup) => popup.run(),
         Err(error) => {
             eprintln!("veluna: menu: {error:#}");
@@ -260,6 +408,13 @@ const ARM_DELAY: Duration = Duration::from_millis(300);
 const FOCUS_TIMER: usize = 1;
 /// The end of a springing menu's fold.
 const FOLD_TIMER: usize = 2;
+/// Opens or closes the menu of a row once the pointer has settled on it.
+const CHILD_TIMER: usize = 3;
+/// How far a row's menu lies over the menu it belongs to.
+const OVERLAP: f32 = 4.0;
+/// The arrow of a row that opens a menu, and its room.
+const ARROW_MARK: char = '\u{E76C}';
+const ARROW: f32 = 16.0;
 /// A springing menu draws its own corners and shadow, which need room around
 /// it to move and fall.
 const SPRING_PAD: f32 = 20.0;
@@ -275,7 +430,7 @@ const CHECK_MARK: char = '\u{E73E}';
 static DISMISSED: AtomicBool = AtomicBool::new(false);
 
 struct Row {
-    /// `None` for a separator.
+    /// `None` for a separator and for a row that opens a menu.
     command: Option<u32>,
     enabled: bool,
     mnemonic: Option<char>,
@@ -286,7 +441,18 @@ struct Row {
     selected: Option<Visual>,
 }
 
-struct Popup {
+struct Popup<'a> {
+    gfx: Gfx,
+    look: Look,
+    /// One for each of `rows`.
+    items: &'a [MenuItem],
+    /// The open menu of a row, with the row's index. This one keeps the
+    /// mouse and the keys, and passes on what is meant for that one.
+    child: Option<(usize, Box<Popup<'a>>)>,
+    /// The keys move in the child.
+    keys_in_child: bool,
+    /// The window's corner on screen.
+    corner: POINT,
     hwnd: HWND,
     owner: HWND,
     _target: DesktopWindowTarget,
@@ -305,15 +471,17 @@ struct Popup {
     spring: Option<ContainerVisual>,
 }
 
-impl Popup {
+impl<'a> Popup<'a> {
+    #[allow(clippy::too_many_arguments)]
     fn open(
         gfx: &Gfx,
         owner: HWND,
-        items: &[MenuItem],
+        items: &'a [MenuItem],
         anchor: POINT,
         look: Look,
         placement: Placement,
         origin: Option<POINT>,
+        child: bool,
     ) -> Result<Self> {
         let c = &gfx.compositor;
         let dark = !look.light;
@@ -343,13 +511,15 @@ impl Popup {
                 }
                 _ => None,
             });
-            labels.push(match item {
-                MenuItem::Separator | MenuItem::Header(_) => None,
-                MenuItem::Action { label, .. } => {
+            labels.push(match item.parts() {
+                None => None,
+                Some(Parts { label, items, .. }) => {
                     let (text, _) = strip_mnemonic(label);
                     let normal = gfx.text_brush_sized(&text, scale, FONT, false, ink)?;
                     let selected = gfx.text_brush_sized(&text, scale, FONT, false, Ink::Light)?;
-                    text_width = text_width.max(normal.width);
+                    // Room for the arrow of a row that opens a menu.
+                    let arrow = if items.is_empty() { 0.0 } else { px(ARROW) };
+                    text_width = text_width.max(normal.width + arrow);
                     Some(Label { normal, selected })
                 }
             });
@@ -357,7 +527,8 @@ impl Popup {
         // Room for icons only when some row has one.
         let has_icons = items
             .iter()
-            .any(|item| matches!(item, MenuItem::Action { icon: Some(_), .. }));
+            .filter_map(MenuItem::parts)
+            .any(|parts| parts.icon.is_some() || parts.glyph.is_some());
         let text_left = px(if has_icons { ICON_TEXT_LEFT } else { TEXT_LEFT });
         let width = (text_width + text_left + px(TEXT_RIGHT)).max(px(MIN_WIDTH));
         let mut height = px(PAD_Y) * 2.0;
@@ -365,7 +536,7 @@ impl Popup {
             height += px(match item {
                 MenuItem::Separator => SEPARATOR,
                 MenuItem::Header(_) => HEADER,
-                MenuItem::Action { .. } => ROW,
+                MenuItem::Action { .. } | MenuItem::Entry(_) => ROW,
             });
         }
 
@@ -418,15 +589,17 @@ impl Popup {
         let mut rows = Vec::with_capacity(items.len());
         let mut top = px(PAD_Y);
         for ((item, label), header) in items.iter().zip(labels).zip(headers) {
-            match (item, label) {
+            match (item.parts(), label) {
                 (
-                    MenuItem::Action {
+                    Some(Parts {
                         command,
                         label,
                         checked,
                         enabled,
                         icon,
-                    },
+                        glyph,
+                        items: below,
+                    }),
                     Some(brushes),
                 ) => {
                     let row_height = px(ROW);
@@ -441,7 +614,7 @@ impl Popup {
                             brush.width,
                             brush.height,
                         )?;
-                        group.SetOpacity(if *enabled { 1.0 } else { 0.35 })?;
+                        group.SetOpacity(if enabled { 1.0 } else { 0.35 })?;
                         layers.InsertAtTop(&group)?;
                         Ok(group.cast()?)
                     };
@@ -475,7 +648,28 @@ impl Popup {
                             )?;
                         }
                     }
-                    if *checked {
+                    let mut signs = Vec::new();
+                    if let Some(glyph) = glyph {
+                        signs.push((glyph, 0.95, px(INSET) + px(ICON_LEFT) + px(ICON) / 2.0));
+                    }
+                    if !below.is_empty() {
+                        signs.push((ARROW_MARK, 0.62, width - px(INSET) - px(11.0)));
+                    }
+                    for (sign, size, middle) in signs {
+                        for (visual, sign_ink) in [(&normal, ink), (&selected, Ink::Light)] {
+                            let brush = gfx.glyph_brush(&[(sign, 1.0)], scale * size, sign_ink)?;
+                            let group: ContainerVisual = visual.cast()?;
+                            add_sprite(
+                                &group.Children()?,
+                                brush.brush.cast()?,
+                                (middle - brush.width / 2.0).round(),
+                                top + ((row_height - brush.height) / 2.0).round(),
+                                brush.width,
+                                brush.height,
+                            )?;
+                        }
+                    }
+                    if checked {
                         for (visual, mark_ink) in [(&normal, ink), (&selected, Ink::Light)] {
                             let mark =
                                 gfx.glyph_brush(&[(CHECK_MARK, 1.0)], scale * 0.75, mark_ink)?;
@@ -491,8 +685,8 @@ impl Popup {
                         }
                     }
                     rows.push(Row {
-                        command: Some(*command),
-                        enabled: *enabled,
+                        command,
+                        enabled,
                         mnemonic: strip_mnemonic(label).1,
                         top,
                         height: row_height,
@@ -501,7 +695,7 @@ impl Popup {
                     });
                     top += row_height;
                 }
-                (MenuItem::Header(_), _) => {
+                (None, _) if matches!(item, MenuItem::Header(_)) => {
                     let row_height = px(HEADER);
                     if let Some(brush) = header {
                         let group = c.CreateContainerVisual()?;
@@ -567,7 +761,11 @@ impl Popup {
         let screen: RECT = monitor.rcMonitor;
         let (w, h) = (width as i32, height as i32);
         let margin = px(MARGIN) as i32;
-        let (left, top) = placement.corner(anchor, w, h);
+        let limit = POINT {
+            x: screen.right - margin,
+            y: screen.bottom - margin,
+        };
+        let (left, top) = placement.corner(anchor, w, h, limit);
         let left = left.clamp(
             screen.left + margin,
             (screen.right - margin - w).max(screen.left + margin),
@@ -611,20 +809,30 @@ impl Popup {
         };
         target.SetRoot(&root)?;
 
-        DISMISSED.store(false, Ordering::Relaxed);
+        if !child {
+            DISMISSED.store(false, Ordering::Relaxed);
+        }
         // SAFETY: Our own window; the previous foreground is restored on close.
         let previous = unsafe {
             let previous = GetForegroundWindow();
-            SetWindowPos(hwnd, None, left, top, w, h, SWP_NOACTIVATE)?;
+            SetWindowPos(hwnd, Some(HWND_TOPMOST), left, top, w, h, SWP_NOACTIVATE)?;
             let _ = ShowWindow(hwnd, SW_SHOWNA);
-            // In front with the focus, so keys reach it and clicks elsewhere
-            // close it, as the native menu does.
-            let _ = SetForegroundWindow(hwnd);
-            SetCapture(hwnd);
-            SetTimer(Some(hwnd), FOCUS_TIMER, 250, None);
+            if !child {
+                // In front with the focus, so keys reach it and clicks elsewhere
+                // close it, as the native menu does.
+                let _ = SetForegroundWindow(hwnd);
+                SetCapture(hwnd);
+                SetTimer(Some(hwnd), FOCUS_TIMER, 250, None);
+            }
             previous
         };
         Ok(Self {
+            gfx: gfx.clone(),
+            look,
+            items,
+            child: None,
+            keys_in_child: false,
+            corner: POINT { x: left, y: top },
             hwnd,
             owner,
             _target: target,
@@ -676,9 +884,114 @@ impl Popup {
                 }
             }
         }
+        self.close_child();
         self.fold();
         self.close();
         chosen
+    }
+
+    /// Opens the menu of a row beside it.
+    fn open_child(&mut self, index: usize) {
+        if self.child.as_ref().is_some_and(|(open, _)| *open == index) {
+            return;
+        }
+        self.close_child();
+        let items = self.items;
+        let Some(parts) = items.get(index).and_then(MenuItem::parts) else {
+            return;
+        };
+        if parts.items.is_empty() {
+            return;
+        }
+        // The first row beside this one, and the two a little over each other.
+        let over = (OVERLAP * self.scale).round();
+        let pad = self.pad as i32;
+        let left = self.corner.x + pad + over as i32;
+        let top = self.corner.y + pad + (self.rows[index].top - PAD_Y * self.scale).round() as i32;
+        let anchor = POINT {
+            x: self.corner.x + pad + (self.width - over) as i32,
+            y: top,
+        };
+        let origin = POINT {
+            x: anchor.x,
+            y: top + (ROW * self.scale / 2.0) as i32,
+        };
+        let opened = Popup::open(
+            &self.gfx,
+            self.owner,
+            parts.items,
+            anchor,
+            self.look,
+            Placement::Beside(left),
+            Some(origin),
+            true,
+        );
+        match opened {
+            Ok(child) => self.child = Some((index, Box::new(child))),
+            Err(error) => veluna_shell::log::line(&format!("menu: {error:#}")),
+        }
+    }
+
+    fn close_child(&mut self) {
+        self.keys_in_child = false;
+        // SAFETY: A timer and a window of ours, the window destroyed once.
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), CHILD_TIMER);
+            if let Some((_, child)) = self.child.take() {
+                let _ = DestroyWindow(child.hwnd);
+            }
+        }
+    }
+
+    /// The place in the open child of a place in this menu.
+    fn in_child(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        let (_, child) = self.child.as_ref()?;
+        let x = x + self.pad + (self.corner.x - child.corner.x) as f32 - child.pad;
+        let y = y + self.pad + (self.corner.y - child.corner.y) as f32 - child.pad;
+        child.inside(x, y).then_some((x, y))
+    }
+
+    fn pointer_moved(&mut self, x: f32, y: f32) {
+        let within = self.in_child(x, y);
+        if let Some((index, child)) = &mut self.child {
+            let hot = within.and_then(|(x, y)| child.row_at(x, y));
+            if within.is_some() || !self.keys_in_child {
+                child.set_hot(hot);
+            }
+            if within.is_some() {
+                let index = *index;
+                self.keys_in_child = true;
+                self.set_hot(Some(index));
+                // SAFETY: A timer of ours.
+                let _ = unsafe { KillTimer(Some(self.hwnd), CHILD_TIMER) };
+                return;
+            }
+        }
+        let hot = self.row_at(x, y);
+        if hot.is_none() && (self.inside(x, y) || self.child.is_some()) {
+            return;
+        }
+        if hot != self.hot {
+            self.keys_in_child = false;
+            self.set_hot(hot);
+            // Time to reach the open menu across the rows between.
+            let wait = if self.child.is_some() { 240 } else { 70 };
+            // SAFETY: A timer on our own window.
+            unsafe { SetTimer(Some(self.hwnd), CHILD_TIMER, wait, None) };
+        }
+    }
+
+    /// What a click or Enter on a row does.
+    fn choose(&mut self, index: usize) -> Handled {
+        let opens = self.items[index]
+            .parts()
+            .is_some_and(|parts| !parts.items.is_empty());
+        if opens {
+            self.set_hot(Some(index));
+            self.open_child(index);
+            return Handled::Yes;
+        }
+        Handled::Close(self.rows[index].command)
     }
 
     /// A springing menu goes back where it came from before it leaves.
@@ -732,18 +1045,29 @@ impl Popup {
                 }
                 Handled::Yes
             }
-            WM_MOUSEMOVE if own => {
-                let hot = self.row_at(x, y);
-                if hot.is_some() || !self.inside(x, y) {
-                    self.set_hot(hot);
+            WM_TIMER if own && msg.wParam.0 == CHILD_TIMER => {
+                // SAFETY: A timer of ours.
+                let _ = unsafe { KillTimer(Some(self.hwnd), CHILD_TIMER) };
+                match self.hot {
+                    Some(index) => {
+                        if self.child.as_ref().is_some_and(|(open, _)| *open != index) {
+                            self.close_child();
+                        }
+                        self.open_child(index);
+                    }
+                    None => self.close_child(),
                 }
+                Handled::Yes
+            }
+            WM_MOUSEMOVE if own => {
+                self.pointer_moved(x, y);
                 if self.opened.elapsed() > ARM_DELAY {
                     self.armed = true;
                 }
                 Handled::Yes
             }
             WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN if own => {
-                if !self.inside(x, y) {
+                if !self.inside(x, y) && self.in_child(x, y).is_none() {
                     return Handled::Close(None);
                 }
                 self.armed = true;
@@ -753,8 +1077,14 @@ impl Popup {
                 if !self.armed && self.opened.elapsed() < ARM_DELAY {
                     return Handled::Yes;
                 }
+                if let Some((x, y)) = self.in_child(x, y) {
+                    let child = self.child.as_ref().map(|(_, child)| child);
+                    return child
+                        .and_then(|child| Some(child.rows[child.row_at(x, y)?].command))
+                        .map_or(Handled::Yes, Handled::Close);
+                }
                 match self.row_at(x, y) {
-                    Some(index) => Handled::Close(self.rows[index].command),
+                    Some(index) => self.choose(index),
                     None => Handled::Yes,
                 }
             }
@@ -766,10 +1096,34 @@ impl Popup {
     }
 
     fn key(&mut self, key: u16) -> Handled {
+        if self.keys_in_child
+            && let Some((_, child)) = &mut self.child
+        {
+            if key == VK_ESCAPE.0 || key == VK_LEFT.0 {
+                self.close_child();
+                return Handled::Yes;
+            }
+            return child.key(key);
+        }
         match key {
+            k if k == VK_RIGHT.0 => {
+                if let Some(index) = self.hot {
+                    self.open_child(index);
+                }
+                self.enter_child();
+                Handled::Yes
+            }
+            k if k == VK_LEFT.0 => {
+                self.close_child();
+                Handled::Yes
+            }
             k if k == VK_ESCAPE.0 => Handled::Close(None),
             k if k == VK_RETURN.0 || k == VK_SPACE.0 => match self.hot {
-                Some(index) => Handled::Close(self.rows[index].command),
+                Some(index) => {
+                    let handled = self.choose(index);
+                    self.enter_child();
+                    handled
+                }
                 None => Handled::Yes,
             },
             k if k == VK_DOWN.0 => {
@@ -807,7 +1161,11 @@ impl Popup {
                     .map(|(index, _)| index)
                     .collect();
                 match matches.as_slice() {
-                    [only] => Handled::Close(self.rows[*only].command),
+                    [only] => {
+                        let handled = self.choose(*only);
+                        self.enter_child();
+                        handled
+                    }
                     [] => Handled::Yes,
                     many => {
                         let next = many
@@ -823,8 +1181,17 @@ impl Popup {
         }
     }
 
+    /// The keys go on in the open child, from its first row.
+    fn enter_child(&mut self) {
+        if let Some((_, child)) = &mut self.child {
+            self.keys_in_child = true;
+            child.step(1);
+        }
+    }
+
     /// Moves the selection to the next enabled item, wrapping around.
     fn step(&mut self, by: isize) {
+        self.close_child();
         let count = self.rows.len() as isize;
         let mut index = self
             .hot
@@ -1135,6 +1502,45 @@ fn add_sprite(
 
 /* ---------------------------------------------------------- Native menu */
 
+/// The same rows as a menu of Windows. It destroys the menus inside it.
+fn native_menu(items: &[MenuItem]) -> Option<HMENU> {
+    // SAFETY: A new menu; strings live through each call.
+    unsafe {
+        let menu = CreatePopupMenu().ok()?;
+        for item in items {
+            let _ = match item.parts() {
+                Some(parts) => {
+                    let mut flags = MF_STRING;
+                    if parts.checked {
+                        flags |= MF_CHECKED;
+                    }
+                    if !parts.enabled {
+                        flags |= MF_GRAYED;
+                    }
+                    let mut id = parts.command.unwrap_or(0) as usize;
+                    if !parts.items.is_empty()
+                        && let Some(below) = native_menu(parts.items)
+                    {
+                        flags |= MF_POPUP;
+                        id = below.0 as usize;
+                    }
+                    AppendMenuW(menu, flags, id, &HSTRING::from(parts.label))
+                }
+                None => match item {
+                    MenuItem::Header(title) => AppendMenuW(
+                        menu,
+                        MF_STRING | MF_GRAYED,
+                        0,
+                        &HSTRING::from(title.replace('&', "&&")),
+                    ),
+                    _ => AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()),
+                },
+            };
+        }
+        Some(menu)
+    }
+}
+
 fn show_native(
     owner: HWND,
     items: &[MenuItem],
@@ -1145,39 +1551,7 @@ fn show_native(
     apply_theme(dark);
     // SAFETY: The menu is destroyed before returning, and strings live through each call.
     unsafe {
-        let menu = CreatePopupMenu().ok()?;
-        for item in items {
-            let _ = match item {
-                MenuItem::Separator => AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()),
-                MenuItem::Header(title) => AppendMenuW(
-                    menu,
-                    MF_STRING | MF_GRAYED,
-                    0,
-                    &HSTRING::from(title.replace('&', "&&")),
-                ),
-                MenuItem::Action {
-                    command,
-                    label,
-                    checked,
-                    enabled,
-                    ..
-                } => {
-                    let mut flags = MF_STRING;
-                    if *checked {
-                        flags |= MF_CHECKED;
-                    }
-                    if !*enabled {
-                        flags |= MF_GRAYED;
-                    }
-                    AppendMenuW(
-                        menu,
-                        flags,
-                        *command as usize,
-                        &HSTRING::from(label.as_str()),
-                    )
-                }
-            };
-        }
+        let menu = native_menu(items)?;
 
         // Without making the window foreground, TrackPopupMenu does not dismiss
         // the menu when the user clicks outside it.
@@ -1387,13 +1761,14 @@ mod tests {
         let result = (|| -> Result<()> {
             let anchor = POINT { x: 600, y: 60 };
             let previous = unsafe { GetForegroundWindow() };
+            let items = [
+                MenuItem::action(1, "Español"),
+                MenuItem::action(2, "English"),
+            ];
             let popup = Popup::open(
                 &gfx,
                 owner,
-                &[
-                    MenuItem::action(1, "Español"),
-                    MenuItem::action(2, "English"),
-                ],
+                &items,
                 anchor,
                 Look {
                     material: crate::appearance::Material::Standard,
@@ -1402,6 +1777,7 @@ mod tests {
                 },
                 Placement::Below,
                 None,
+                false,
             )?;
             let mut bounds = RECT::default();
             unsafe {
@@ -1431,6 +1807,103 @@ mod tests {
             let _ = DestroyWindow(owner);
         }
         result
+    }
+
+    /// `VELUNA_SHOTS=<folder> cargo test -p veluna desktop_tour -- --ignored`
+    #[test]
+    #[ignore = "Shows the desktop's menu on this screen"]
+    fn desktop_tour() -> Result<()> {
+        use crate::control_panel::tour::{settle, shoot_area};
+        let _queue = crate::overlay::test_queue()?;
+        let gfx = Gfx::new()?;
+        let screen = veluna_shell::system::primary_monitor()
+            .ok_or_else(|| anyhow::anyhow!("no screen"))?
+            .screen;
+        let state = veluna_shell::desktop_view::state();
+        for (index, (language, light, x, y)) in [
+            (veluna_config::Language::Uz, false, 700, 300),
+            (
+                veluna_config::Language::Ru,
+                false,
+                screen.right - 120,
+                screen.bottom - 200,
+            ),
+            (veluna_config::Language::En, true, 700, 300),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            crate::strings::set_language(language);
+            let at = POINT { x, y };
+            let (items, _) = crate::desktop_menu::rows(state, false, at);
+            let look = Look {
+                material: crate::appearance::Material::Standard,
+                light,
+                glass: crate::appearance::Glass::Blurred,
+            };
+            let owner = create_window(w!("VelunaMenu"), true)?;
+            let mut popup = Popup::open(
+                &gfx,
+                owner,
+                &items,
+                at,
+                look,
+                Placement::Corner,
+                Some(at),
+                false,
+            )?;
+            let area = RECT {
+                left: x - 520,
+                top: y - 420,
+                right: x + 520,
+                bottom: y + 480,
+            };
+            let area = RECT {
+                left: area.left.max(0),
+                top: area.top.max(0),
+                right: area.right.min(screen.right),
+                bottom: area.bottom.min(screen.bottom),
+            };
+            settle(Duration::from_millis(500));
+            // The pointer settles on "Sort by", then goes into its menu.
+            let sort = &popup.rows[4];
+            let (x, y) = (40.0, sort.top + sort.height / 2.0);
+            popup.pointer_moved(x, y);
+            assert_eq!(popup.hot, Some(4));
+            popup.open_child(4);
+            settle(Duration::from_millis(500));
+            let (dx, dy) = {
+                let (_, child) = popup.child.as_ref().expect("a menu beside the row");
+                assert!(child.corner.x + child.pad as i32 >= screen.left);
+                assert!(
+                    child.corner.x + (child.pad + child.width) as i32 <= screen.right,
+                    "off the screen"
+                );
+                (
+                    (child.corner.x - popup.corner.x) as f32 + child.pad - popup.pad,
+                    (child.corner.y - popup.corner.y) as f32 + child.pad - popup.pad,
+                )
+            };
+            popup.pointer_moved(dx + 30.0, dy + 40.0);
+            assert_eq!(popup.hot, Some(4));
+            assert_eq!(
+                popup.child.as_ref().and_then(|(_, child)| child.hot),
+                Some(1)
+            );
+            settle(Duration::from_millis(150));
+            shoot_area(area, &format!("menyu{index}"))?;
+            // Back with the keys: Left closes it, Right opens it again.
+            assert!(matches!(popup.key(VK_LEFT.0), Handled::Yes));
+            assert!(popup.child.is_none());
+            assert!(matches!(popup.key(VK_RIGHT.0), Handled::Yes));
+            assert!(popup.keys_in_child);
+            assert!(matches!(popup.key(VK_RETURN.0), Handled::Close(Some(_))));
+            popup.close_child();
+            popup.close();
+            // SAFETY: The test's own window.
+            unsafe { DestroyWindow(owner)? };
+        }
+        Ok(())
     }
 
     #[test]

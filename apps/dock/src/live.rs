@@ -44,10 +44,15 @@ const BACK: usize = 1;
 const SHRINK: usize = 2;
 const SECOND: usize = 3;
 const LEAVE: usize = 4;
+const OPEN: usize = 5;
+/// How long the pointer rests on the island before it opens by itself.
+const OPEN_MS: u32 = 350;
 
 /// The window's logical width; the shapes are centred in it.
 const CANVAS: f32 = 420.0;
 const TOP: f32 = 4.0;
+/// A notch hangs from the edge of the screen: this much of it is above.
+const ABOVE: f32 = 40.0;
 const IDLE: (f32, f32) = (78.0, 20.0);
 const HOVERED: (f32, f32) = (92.0, 22.0);
 const COUNTING: (f32, f32) = (94.0, 21.0);
@@ -75,6 +80,8 @@ pub struct Reading {
     pub network: Option<bool>,
     pub bluetooth: bool,
     pub input: Option<String>,
+    /// How often the user has changed it (`keyboard::Language`).
+    pub input_switches: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,7 +105,6 @@ impl Activity {
             Self::Input(_) => 1.1,
             Self::Volume(..) => 1.6,
             Self::TimerDone => 8.0,
-            Self::Update(_) => 20.0,
             Self::LowBattery(_) => 5.0,
             _ => 2.6,
         }
@@ -108,7 +114,7 @@ impl Activity {
         match self {
             Self::Volume(..) => 250.0,
             Self::Input(_) => 116.0,
-            Self::Update(_) => 336.0,
+            Self::Update(_) => 344.0,
             Self::Online(_) | Self::Offline | Self::Bluetooth(_) => 184.0,
             _ => 164.0,
         }
@@ -140,10 +146,11 @@ fn news(before: &Reading, now: &Reading) -> Option<Activity> {
     if now.bluetooth != before.bluetooth {
         return Some(Activity::Bluetooth(now.bluetooth));
     }
-    match (&before.input, &now.input) {
-        (Some(was), Some(input)) if was != input => Some(Activity::Input(input.clone())),
-        _ => None,
+    // Another window may come with a language of its own: that is no news.
+    if now.input_switches == before.input_switches {
+        return None;
     }
+    now.input.clone().map(Activity::Input)
 }
 
 /// `m:ss`, or `h:mm:ss` from an hour on, rounded up to the second.
@@ -171,6 +178,8 @@ enum Hit {
     Stop,
     /// Install the version offered.
     Install,
+    /// Close the offer until the next start.
+    Later,
 }
 
 /// Where the bar is, and whether the island may show there.
@@ -182,6 +191,30 @@ pub struct Place {
     /// The song's or the AI plan's notch is in the middle: activities show
     /// under it and an idle island gives way to it.
     pub taken: bool,
+    /// Where it stands along the bar: its left end (`align` 0), its middle
+    /// (0.5) or its right end (1) is at `at`, and it grows away from there.
+    pub align: f32,
+    pub at: i32,
+    /// Hangs from the edge of the screen instead of floating in the bar.
+    pub notch: bool,
+    /// Opens when the pointer rests on it.
+    pub hover_opens: bool,
+}
+
+impl Place {
+    /// Under the song's island it floats, whichever its style.
+    fn hangs(&self) -> bool {
+        self.notch && !self.taken
+    }
+
+    fn top(&self) -> f32 {
+        if self.hangs() { 0.0 } else { TOP }
+    }
+
+    /// How far a shape `width` wide is from the left of the canvas, in pixels.
+    fn left(&self, width: f32) -> f32 {
+        ((CANVAS - width) * self.scale * self.align).round()
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -204,12 +237,10 @@ pub struct LiveIsland {
     hits: Vec<(Hit, (f32, f32, f32, f32))>,
     /// When the running focus timer ends.
     ends: Option<Instant>,
-    /// Waits as a dot in the resting island until it is answered.
+    /// Stays in the resting island until it is answered.
     update: Option<String>,
     /// When it last had something to tell.
     told: Option<Instant>,
-    /// When it began the offer it has not finished yet.
-    offered: Option<Instant>,
 }
 
 impl LiveIsland {
@@ -223,16 +254,6 @@ impl LiveIsland {
         let root = c.CreateContainerVisual()?;
         root.SetSize(size)?;
         let shape = c.CreateRoundedRectangleGeometry()?;
-        let middle = Vector2::new((size.X / 2.0).round(), (TOP * place.scale).round());
-        shape.SetOffset(middle)?;
-        // Always centred, whatever the spring makes of its size.
-        let centred = c.CreateExpressionAnimationWithExpression(h!(
-            "Vector2((width - shape.Size.X) / 2, top)"
-        ))?;
-        centred.SetReferenceParameter(h!("shape"), &shape)?;
-        centred.SetScalarParameter(h!("width"), size.X)?;
-        centred.SetScalarParameter(h!("top"), middle.Y)?;
-        shape.StartAnimation(h!("Offset"), &centred)?;
         let sprite = c.CreateSpriteShapeWithGeometry(&shape)?;
         sprite.SetFillBrush(&c.CreateColorBrushWithColor(rgba(0, 0, 0, 255))?)?;
         sprite.SetStrokeBrush(&c.CreateColorBrushWithColor(white(26))?)?;
@@ -258,10 +279,25 @@ impl LiveIsland {
             ends: None,
             update: None,
             told: None,
-            offered: None,
         };
+        island.attach()?;
         island.rest(gfx)?;
         Ok(island)
+    }
+
+    /// Ties the shape to its place, whatever the spring makes of its size.
+    fn attach(&self) -> Result<()> {
+        let place = &self.place;
+        let tied = self.shape.Compositor()?.CreateExpressionAnimationWithExpression(h!(
+            "Vector2((width - shape.Size.X) * align, top)"
+        ))?;
+        let above = if place.hangs() { ABOVE } else { 0.0 };
+        tied.SetReferenceParameter(h!("shape"), &self.shape)?;
+        tied.SetScalarParameter(h!("width"), (CANVAS * place.scale).round())?;
+        tied.SetScalarParameter(h!("align"), place.align)?;
+        tied.SetScalarParameter(h!("top"), ((place.top() - above) * place.scale).round())?;
+        self.shape.StartAnimation(h!("Offset"), &tied)?;
+        Ok(())
     }
 
     pub fn hwnd(&self) -> windows::Win32::Foundation::HWND {
@@ -305,7 +341,15 @@ impl LiveIsland {
 
     pub fn follow(&mut self, gfx: &Gfx, place: Place, reading: Reading) -> Result<()> {
         if self.place != place {
+            let moved = (self.place.hangs(), self.place.align) != (place.hangs(), place.align);
             self.place = place;
+            if moved {
+                self.attach()?;
+                self.jump(self.size())?;
+                if self.scene != Scene::Hidden {
+                    self.draw(gfx, false)?;
+                }
+            }
             if !place.visible {
                 self.show(gfx, Scene::Hidden)?;
             } else if matches!(self.scene, Scene::Hidden | Scene::Idle { .. }) {
@@ -324,10 +368,22 @@ impl LiveIsland {
         Ok(())
     }
 
-    /// A new version is ready to be installed.
-    pub fn offer(&mut self, gfx: &Gfx, version: String) -> Result<()> {
-        self.update = Some(version.clone());
-        self.tell(gfx, Activity::Update(version))
+    /// The version it offers now.
+    pub fn offered(&self) -> Option<&str> {
+        self.update.as_deref()
+    }
+
+    /// A new version is ready to be installed, or none is any more.
+    pub fn offer(&mut self, gfx: &Gfx, version: Option<String>) -> Result<()> {
+        self.update = version;
+        // Whatever it is showing now comes to its end first.
+        if matches!(
+            self.scene,
+            Scene::Hidden | Scene::Idle { .. } | Scene::Pill(Activity::Update(_))
+        ) {
+            self.rest(gfx)?;
+        }
+        Ok(())
     }
 
     fn tell(&mut self, gfx: &Gfx, activity: Activity) -> Result<()> {
@@ -336,18 +392,22 @@ impl LiveIsland {
             return Ok(());
         }
         self.told = Some(Instant::now());
-        if matches!(activity, Activity::Update(_)) {
-            self.offered = self.told;
-        }
         self.timer(BACK, (activity.seconds() * 1000.0) as u32);
         self.show(gfx, Scene::Pill(activity))
     }
 
-    /// Back to the small capsule, or out of the way.
+    /// Back to the small capsule, or out of the way. An offer stays until it
+    /// is answered; only a running timer goes before it.
     fn rest(&mut self, gfx: &Gfx) -> Result<()> {
         self.stop(BACK);
         self.stop(LEAVE);
-        let scene = if self.place.visible && !self.place.taken {
+        let offer = self.update.clone().filter(|_| self.ends.is_none());
+        let scene = if let Some(version) = offer.filter(|_| self.place.visible) {
+            if !matches!(self.scene, Scene::Pill(Activity::Update(_))) {
+                self.told = Some(Instant::now());
+            }
+            Scene::Pill(Activity::Update(version))
+        } else if self.place.visible && !self.place.taken {
             Scene::Idle { hovered: false }
         } else {
             Scene::Hidden
@@ -356,10 +416,18 @@ impl LiveIsland {
     }
 
     fn size(&self) -> (f32, f32) {
+        // At rest a notch is as tall as the bar it hangs in.
+        let bar = (self.place.bar.bottom - self.place.bar.top) as f32 / self.place.scale;
+        let resting = |(width, height): (f32, f32)| {
+            (width, if self.place.hangs() { height.max(bar) } else { height })
+        };
         match &self.scene {
-            Scene::Hidden | Scene::Idle { .. } if self.ends.is_some() => COUNTING,
-            Scene::Hidden | Scene::Idle { hovered: false } => IDLE,
-            Scene::Idle { hovered: true } => HOVERED,
+            Scene::Hidden | Scene::Idle { .. } if self.ends.is_some() => resting(COUNTING),
+            Scene::Hidden | Scene::Idle { hovered: false } => resting(IDLE),
+            Scene::Idle { hovered: true } => {
+                let (width, height) = resting(HOVERED);
+                (width, if self.place.hangs() { height + 3.0 } else { height })
+            }
             Scene::Pill(activity) => (activity.width(), PILL_HEIGHT),
             Scene::Card => CARD,
         }
@@ -411,26 +479,31 @@ impl LiveIsland {
             self.shape.StopAnimation(property)?;
         }
         let scale = self.place.scale;
+        let tall = height + if self.place.hangs() { ABOVE } else { 0.0 };
         self.shape
-            .SetSize(Vector2::new(width * scale, height * scale))?;
-        let radius = height * scale / 2.0;
+            .SetSize(Vector2::new(width * scale, tall * scale))?;
+        let radius = self.radius(height) * scale;
         self.shape.SetCornerRadius(Vector2::new(radius, radius))?;
         Ok(())
     }
 
+    fn radius(&self, height: f32) -> f32 {
+        match self.scene {
+            Scene::Card => 32.0,
+            _ if self.place.hangs() => (height * 0.42).min(16.0),
+            _ => height / 2.0,
+        }
+    }
+
     fn spring(&self, (width, height): (f32, f32)) -> Result<()> {
         if !system::animations_enabled() {
-            self.jump((width, height))?;
-            if self.scene == Scene::Card {
-                let radius = 32.0 * self.place.scale;
-                self.shape.SetCornerRadius(Vector2::new(radius, radius))?;
-            }
-            return Ok(());
+            return self.jump((width, height));
         }
         let scale = self.place.scale;
-        let radius = if self.scene == Scene::Card { 32.0 } else { height / 2.0 };
+        let radius = self.radius(height);
+        let tall = height + if self.place.hangs() { ABOVE } else { 0.0 };
         let c = self.shape.Compositor()?;
-        let (x, y) = ((width * scale).round(), (height * scale).round());
+        let (x, y) = ((width * scale).round(), (tall * scale).round());
         let small = width * height < IDLE.0 * IDLE.1 * 1.2;
         let curve = if small || matches!(self.scene, Scene::Idle { .. }) { SHRINKS } else { GROWS };
         // The corners move as the height does: a pill stays a pill.
@@ -456,20 +529,20 @@ impl LiveIsland {
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 return;
             }
-            let Place { bar, scale, taken, .. } = self.place;
+            let Place { bar, scale, taken, align, at, .. } = self.place;
             let size = self.size();
             let px = |value: f32| (value * scale).round() as i32;
             let height = px(size.1 + TOP * 2.0);
             let width = px(CANVAS);
-            // Half of the shape's width, over its bottom.
-            let answer = (isize::try_from(px(size.0) / 2).unwrap_or(0) << 16)
-                | isize::try_from(height).unwrap_or(0);
+            // Only the shape answers, over its whole height.
+            let left = self.place.left(size.0) as i32;
+            let answer = crate::overlay::answering(left, left + px(size.0), height);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, answer);
             let top = if taken { bar.bottom + px(2.0) } else { bar.top };
             let _ = SetWindowPos(
                 hwnd,
                 Some(HWND_TOPMOST),
-                bar.left + (bar.right - bar.left - width) / 2,
+                at - (width as f32 * align).round() as i32,
                 top,
                 width,
                 height,
@@ -505,8 +578,8 @@ impl LiveIsland {
         let size = self.size();
         let content = gfx.compositor.CreateContainerVisual()?;
         // Whole pixels, so text and glyphs stay sharp.
-        let left = ((CANVAS - size.0) * scale / 2.0).round();
-        content.SetOffset(Vector3::new(left, (TOP * scale).round(), 0.0))?;
+        let left = self.place.left(size.0);
+        content.SetOffset(Vector3::new(left, (self.place.top() * scale).round(), 0.0))?;
         content.SetSize(Vector2::new(size.0 * scale, size.1 * scale))?;
         let pen = Pen {
             gfx,
@@ -517,9 +590,7 @@ impl LiveIsland {
             Scene::Hidden => {}
             Scene::Idle { .. } => self.draw_idle(&pen, size)?,
             Scene::Pill(activity) => {
-                if let Some(button) = draw_pill(&pen, &activity, size)? {
-                    self.hits.push((Hit::Install, button));
-                }
+                self.hits = draw_pill(&pen, &activity, size)?;
             }
             Scene::Card => self.draw_card(&pen, size)?,
         }
@@ -548,16 +619,6 @@ impl LiveIsland {
     fn draw_idle(&self, pen: &Pen, size: (f32, f32)) -> Result<()> {
         let middle = pen.px(size.1 / 2.0);
         let Some(ends) = self.ends else {
-            if self.update.is_some() {
-                // A new version still waits; a click offers it again.
-                let side = pen.px(7.0).round();
-                pen.boxed(
-                    (pen.px(size.0 - 12.0) - side, (middle - side / 2.0).round(), side, side),
-                    side / 2.0,
-                    VIOLET,
-                    None,
-                )?;
-            }
             return Ok(());
         };
         pen.boxed(
@@ -620,13 +681,6 @@ impl LiveIsland {
             Event::Close => return Ok(Outcome::Gone),
             Event::Timer(BACK) => {
                 self.stop(BACK);
-                // The keyboard or the volume spoke over the offer: once more.
-                if let (Some(offered), Some(version)) = (self.offered.take(), self.update.clone())
-                    && self.told != Some(offered)
-                {
-                    self.tell(gfx, Activity::Update(version))?;
-                    return Ok(Outcome::Stay);
-                }
                 self.rest(gfx)?;
             }
             Event::Timer(SHRINK) => {
@@ -639,16 +693,28 @@ impl LiveIsland {
                     self.rest(gfx)?;
                 }
             }
+            Event::Timer(OPEN) => {
+                self.stop(OPEN);
+                if self.scene == (Scene::Idle { hovered: true }) {
+                    self.show(gfx, Scene::Card)?;
+                }
+            }
             Event::Timer(SECOND) => self.second(gfx)?,
             Event::Timer(_) | Event::Frame => {}
             Event::Move(..) => {
                 self.stop(LEAVE);
                 if self.scene == (Scene::Idle { hovered: false }) {
                     self.show(gfx, Scene::Idle { hovered: true })?;
+                    if self.place.hover_opens {
+                        self.timer(OPEN, OPEN_MS);
+                    }
                 }
             }
             Event::Leave => match self.scene {
-                Scene::Idle { .. } => self.show(gfx, Scene::Idle { hovered: false })?,
+                Scene::Idle { .. } => {
+                    self.stop(OPEN);
+                    self.show(gfx, Scene::Idle { hovered: false })?;
+                }
                 Scene::Card => self.timer(LEAVE, 500),
                 _ => {}
             },
@@ -660,8 +726,8 @@ impl LiveIsland {
     /// What is at a place of the window in what it shows now.
     fn hit(&self, x: f32, y: f32) -> Option<Hit> {
         let scale = self.place.scale;
-        let left = ((CANVAS - self.size().0) * scale / 2.0).round();
-        let (x, y) = (x - left, y - (TOP * scale).round());
+        let left = self.place.left(self.size().0);
+        let (x, y) = (x - left, y - (self.place.top() * scale).round());
         self.hits
             .iter()
             .find(|(_, (l, t, w, h))| (*l..l + w).contains(&x) && (*t..t + h).contains(&y))
@@ -674,23 +740,16 @@ impl LiveIsland {
             if self.told.is_some_and(|told| told.elapsed() < Duration::from_millis(500)) {
                 return Ok(Outcome::Stay);
             }
-            let agreed = self.hit(x, y) == Some(Hit::Install);
-            self.update = None;
-            self.offered = None;
-            self.rest(gfx)?;
-            // Anywhere but its button means later.
-            if agreed {
-                return Ok(Outcome::Install);
+            match self.hit(x, y) {
+                Some(Hit::Install) => return Ok(Outcome::Install),
+                Some(Hit::Later) => {
+                    crate::update::later();
+                    self.offer(gfx, None)?;
+                    return Ok(Outcome::Stay);
+                }
+                // Beside them the island opens as it always does.
+                _ => {}
             }
-            crate::update::later();
-            return Ok(Outcome::Stay);
-        }
-        if matches!(self.scene, Scene::Idle { .. })
-            && self.ends.is_none()
-            && let Some(version) = self.update.clone()
-        {
-            self.tell(gfx, Activity::Update(version))?;
-            return Ok(Outcome::Stay);
         }
         if self.scene != Scene::Card {
             self.stop(BACK);
@@ -698,7 +757,7 @@ impl LiveIsland {
             return Ok(Outcome::Stay);
         }
         match self.hit(x, y) {
-            Some(Hit::Install) => {}
+            Some(Hit::Install | Hit::Later) => {}
             Some(Hit::Start(minutes)) => {
                 self.ends = Some(Instant::now() + Duration::from_secs(u64::from(minutes) * 60));
                 self.timer(SECOND, 1000);
@@ -757,12 +816,12 @@ fn badge(pen: &Pen, left: f32, middle: f32, glyph: char, color: Color) -> Result
     Ok(left + side)
 }
 
-/// Where its button is, if it has one: left, top, width and height.
+/// Where its buttons are, if it has any: left, top, width and height.
 fn draw_pill(
     pen: &Pen,
     activity: &Activity,
     (width, height): (f32, f32),
-) -> Result<Option<(f32, f32, f32, f32)>> {
+) -> Result<Vec<(Hit, (f32, f32, f32, f32))>> {
     let px = |value: f32| pen.px(value);
     let middle = (px(height) / 2.0).round();
     let (left, right) = (px(6.0), px(width - 16.0));
@@ -823,23 +882,26 @@ fn draw_pill(
             let label = pen.text(&format!("Veluna {version}"), 13.0, true, 140.0)?;
             pen.put(&label, end + px(10.0), middle)?;
             let install = pen.text(crate::strings::install_now(), 12.0, true, 120.0)?;
+            // Later, at the very end.
+            let side = px(26.0);
+            let close = (right + px(10.0) - side, middle - side / 2.0, side, side);
+            pen.boxed(close, side / 2.0, white(36), None)?;
+            let cross = pen
+                .gfx
+                .glyph_brush(&[('\u{E711}', 0.62)], pen.scale * 0.8, Ink::Light)?;
+            pen.put(&cross, close.0 + (side - cross.width) / 2.0, middle)?;
             let button = (
-                right + px(9.0) - install.width - px(26.0),
+                close.0 - px(7.0) - install.width - px(26.0),
                 middle - px(13.0),
                 install.width + px(26.0),
                 px(26.0),
             );
             pen.boxed(button, px(13.0), BLUE, None)?;
             pen.put(&install, button.0 + px(13.0), middle)?;
-            // Later.
-            let cross = pen
-                .gfx
-                .glyph_brush(&[('\u{E711}', 0.7)], pen.scale * 0.8, Ink::Light)?;
-            pen.put(&cross, button.0 - px(14.0) - cross.width, middle)?;
-            return Ok(Some(button));
+            return Ok(vec![(Hit::Install, button), (Hit::Later, close)]);
         }
     }
-    .map(|()| None)
+    .map(|()| Vec::new())
 }
 
 #[cfg(test)]
@@ -853,6 +915,7 @@ mod tests {
             network: Some(true),
             bluetooth: true,
             input: Some("EN".into()),
+            input_switches: 0,
         }
     }
 
@@ -867,6 +930,8 @@ mod tests {
         assert_eq!(news(&before, &now), Some(Activity::Charging(55)));
         let mut now = reading();
         now.input = Some("RU".into());
+        assert_eq!(news(&before, &now), None, "only another window's language");
+        now.input_switches = 1;
         assert_eq!(news(&before, &now), Some(Activity::Input("RU".into())));
         now.network = None;
         assert_eq!(news(&before, &now), Some(Activity::Offline));

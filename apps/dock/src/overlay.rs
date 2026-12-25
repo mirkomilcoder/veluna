@@ -42,6 +42,13 @@ use crate::{
 const FRAME: u32 = WM_APP + 1;
 const MOUSE_LEAVE: u32 = 0x02A3;
 
+/// For `GWLP_USERDATA`: only what is between `left` and `right`, down to
+/// `height`, takes the mouse; the rest of the window lets it through.
+pub fn answering(left: i32, right: i32, height: i32) -> isize {
+    let part = |value: i32| value.clamp(0, 0xFFFF) as isize;
+    (part(left) << 32) | (part(right) << 16) | part(height)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     Move(f32, f32),
@@ -139,15 +146,16 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_ERASEBKGND => return LRESULT(1),
         WM_NCHITTEST => {
-            // Half the width and the height that answer, from the middle of
-            // the window; zero for a window that answers everywhere.
+            // The part that answers (`answering`); zero for a window that
+            // answers everywhere.
             // SAFETY: Our own window.
             let answer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
             let mut area = RECT::default();
             if answer != 0 && unsafe { GetWindowRect(hwnd, &mut area) }.is_ok() {
                 let (x, y) = ((l.0 & 0xFFFF) as i16 as i32, (l.0 >> 16) as i16 as i32);
-                let (half, height) = ((answer >> 16) as i32, (answer & 0xFFFF) as i32);
-                if (x - (area.left + area.right) / 2).abs() > half || y >= area.top + height {
+                let part = |shift: u32| ((answer >> shift) & 0xFFFF) as i32;
+                let (left, right) = (area.left + part(32), area.left + part(16));
+                if x < left || x >= right || y >= area.top + part(0) {
                     return LRESULT(HTTRANSPARENT as isize);
                 }
             }

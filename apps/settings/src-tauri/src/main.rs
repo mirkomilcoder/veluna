@@ -11,12 +11,12 @@ mod weather;
 mod weather_cities;
 mod weather_locality;
 
-use std::{env, io, path::PathBuf, process::Command, sync::Mutex, time::Duration};
+use std::{env, io, path::PathBuf, process::Command};
 
 use veluna_config::Config;
 use veluna_shell::{autostart, dock_link, launcher};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder};
 
 /// The dock is installed next to this app.
 fn dock_exe() -> io::Result<PathBuf> {
@@ -47,6 +47,64 @@ fn log_frontend_error(context: String, message: String) {
         one_line(&context, 80),
         one_line(&message, 400)
     ));
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateStatus {
+    state: Option<&'static str>,
+    version: String,
+    checked_at: u64,
+}
+
+/// What the dock noted about its last look for an update. One that has been
+/// installed since is the newest, not one that waits.
+#[tauri::command]
+fn update_status() -> UpdateStatus {
+    use veluna_shell::updates::{self, State};
+    let own = env!("CARGO_PKG_VERSION");
+    match updates::state() {
+        Some((State::Ready, version, checked_at)) if !updates::newer(&version, own) => {
+            UpdateStatus {
+                state: Some(State::Newest.name()),
+                version: own.to_owned(),
+                checked_at,
+            }
+        }
+        // Nothing looks for ten minutes: the dock was closed in the middle.
+        Some((State::Looking, _, asked_at)) if updates::seconds_since(asked_at) > 600 => {
+            UpdateStatus {
+                state: None,
+                version: String::new(),
+                checked_at: 0,
+            }
+        }
+        Some((state, version, checked_at)) => UpdateStatus {
+            state: Some(state.name()),
+            version,
+            checked_at,
+        },
+        None => UpdateStatus {
+            state: None,
+            version: String::new(),
+            checked_at: 0,
+        },
+    }
+}
+
+/// Has the running dock look for an update, or install the one that is ready.
+#[tauri::command]
+fn ask_update(install: bool) -> Result<(), String> {
+    let what = if install {
+        dock_link::UPDATE_INSTALL
+    } else {
+        dock_link::UPDATE_LOOK
+    };
+    if dock_link::ask_update(what) {
+        Ok(())
+    } else {
+        Err("no dock".to_owned())
+    }
 }
 
 /// The defaults live in `veluna-config`; the window asks for them to reset.
@@ -356,6 +414,8 @@ fn main() {
             log_frontend_error,
             navigation::settings_target,
             default_config,
+            update_status,
+            ask_update,
             set_config,
             get_autostart,
             set_autostart,

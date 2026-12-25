@@ -13,6 +13,7 @@ impl App {
     /// After every event: compares the bar's last readings, asks nothing.
     pub(super) fn sync_live(&mut self) -> Result<()> {
         self.wallpaper.keep(self.config.live_wallpaper);
+        crate::desktop_menu::set_enabled(self.config.desktop_menu);
         let seen = self
             .menubar
             .as_ref()
@@ -33,7 +34,7 @@ impl App {
         match &mut self.live {
             Some(live) => {
                 live.follow(&gfx, place, reading)?;
-                if free && let Some(version) = crate::update::offer_due() {
+                if free && let Some(version) = crate::update::offer(live.offered()) {
                     live.offer(&gfx, version)?;
                 }
                 if let Some(bar) = bar {

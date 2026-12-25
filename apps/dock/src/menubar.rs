@@ -323,6 +323,19 @@ pub struct MenuBarWidgets {
     pub shelf: bool,
 }
 
+impl MenuBarWidgets {
+    /// Which end of its place the live island keeps: 0 left, 1 right. Left to
+    /// itself a notch hangs in the middle and a bubble floats by the icons,
+    /// as the song's does.
+    fn live_align(&self) -> f32 {
+        match (self.island_position, self.island_style) {
+            (IslandPosition::Left, _) => 0.0,
+            (IslandPosition::Right, _) | (IslandPosition::Auto, IslandStyle::Bubble) => 1.0,
+            _ => 0.5,
+        }
+    }
+}
+
 impl Default for MenuBarWidgets {
     fn default() -> Self {
         Self {
@@ -1030,6 +1043,8 @@ pub struct MenuBar {
     window_color: Option<[u8; 3]>,
     visual_height: i32,
     triggers_span: Span,
+    /// Where the live island (`crate::live`) stands, or the song's it goes under.
+    live_span: Span,
     /// The AI capsules apart from the island; empty without them.
     usage_span: Span,
     /// The shelf's capsule beside the island; empty while it holds nothing.
@@ -1084,6 +1099,8 @@ pub struct MenuBar {
     /// The display of the window in front, when known: the app name is
     /// dimmed on the bars of the other displays.
     active_display: Option<RECT>,
+    /// The language typed with, the same in every window.
+    language: veluna_shell::keyboard::Language,
     /// Tracks whether `INPUT_TIMER` is currently armed on this window.
     input_timer_active: bool,
     /// Active Windows toast notifications and the newest id seen by clicking the bell.

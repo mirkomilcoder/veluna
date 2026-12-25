@@ -8,6 +8,7 @@ pub mod browser_profiles;
 mod command_line;
 mod control_panel;
 pub mod desktop_icons;
+pub mod desktop_view;
 pub mod desktops;
 pub mod dock_link;
 pub mod end_task;

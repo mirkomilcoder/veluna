@@ -68,6 +68,8 @@
   "magnificationHint": "Icons grow as the pointer passes over them.",
   "windowSwitcher": "Veluna window switcher",
   "windowSwitcherHint": "Alt+Tab and Win+Tab open Veluna's own switcher and overview",
+  "desktopMenu": "Desktop menu",
+  "desktopMenuHint": "A right-click on the empty desktop opens Veluna's menu. Hold Shift for the Windows menu.",
   "magnifiedSize": "Magnified size",
   "dockPosition": "Screen position",
   "dockPositionLeft": "Left",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "Living",
   "wallpaperLivingHint": "Veluna's silk ribbon moves slowly behind your icons. It rests while a window covers the desktop and in energy saver.",
   "checkUpdates": "Check for updates automatically",
-  "checkUpdatesHint": "Looks on GitHub once a day and offers the new version. Nothing installs until you agree, and if a version fails, the previous one comes back."
+  "checkUpdatesHint": "Looks on GitHub once a day and offers the new version. Nothing installs until you agree, and if a version fails, the previous one comes back.",
+  "settingsFind": "Search settings",
+  "settingsFindNone": "No setting with that name",
+  "updateArrived": "An update is here",
+  "updateReady": "Veluna {version} is ready.",
+  "updateInstall": "Install",
+  "updateInstallHint": "Veluna closes and opens again in the new version. If it does not start, the old one comes back.",
+  "updateNow": "Check now",
+  "updateLooking": "Checking…",
+  "updateNewest": "You have the newest version.",
+  "updateFailed": "Could not check. Look at your internet connection and try again.",
+  "updateNoDock": "Veluna is not running. Open it first.",
+  "updateLastLook": "Last checked: {time}",
+  "groupIcons": "Icons"
 }

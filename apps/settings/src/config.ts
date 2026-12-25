@@ -203,6 +203,7 @@ export interface Config {
   menuBarIslandStyle: IslandStyle;
   /** Veluna's own Alt+Tab and Win+Tab; off leaves them to Windows. */
   windowSwitcher?: boolean;
+  desktopMenu?: boolean;
   /** Expand the music or AI usage island automatically on pointer hover. */
   menuBarIslandHoverExpand?: boolean;
   /** A bell at the right end of the menu bar that opens the notification center. */
@@ -436,7 +437,17 @@ export const setWallpaperSlideshow = async (enabled: boolean, intervalMinutes: n
   wallpaperSelectionRequest = undefined;
   return state;
 };
-export const installUpdate = () => invoke<void>("install_update");
+
+export interface UpdateStatus {
+  /** What the dock's last look came to; null before the first one. */
+  state: "looking" | "newest" | "ready" | "failed" | null;
+  version: string;
+  /** Unix seconds; 0 if never. */
+  checkedAt: number;
+}
+export const updateStatus = () => invoke<UpdateStatus>("update_status");
+/** Has the dock look for an update, or install the one that is ready. */
+export const askUpdate = (install: boolean) => invoke<void>("ask_update", { install });
 
 export interface SearchStatus {
   running: boolean;

@@ -68,6 +68,8 @@
   "magnificationHint": "마우스 포인터를 올리면 아이콘이 커집니다.",
   "windowSwitcher": "Veluna 창 전환기",
   "windowSwitcherHint": "Alt+Tab과 Win+Tab이 Veluna의 전환기와 개요를 엽니다",
+  "desktopMenu": "바탕 화면 메뉴",
+  "desktopMenuHint": "바탕 화면의 빈 곳을 마우스 오른쪽 버튼으로 클릭하면 Veluna 메뉴가 열립니다. Shift를 누르면 Windows 메뉴가 열립니다.",
   "magnifiedSize": "확대 크기",
   "dockPosition": "화면 위치",
   "dockPositionLeft": "왼쪽",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "움직임",
   "wallpaperLivingHint": "Veluna의 비단 리본이 아이콘 뒤에서 천천히 움직입니다. 창이 바탕 화면을 가리거나 절전 모드일 때는 멈춥니다.",
   "checkUpdates": "자동으로 업데이트 확인",
-  "checkUpdatesHint": "하루에 한 번 GitHub를 확인해 새 버전을 제안합니다. 동의 없이는 설치되지 않으며, 새 버전에 문제가 있으면 이전 버전으로 돌아갑니다."
+  "checkUpdatesHint": "하루에 한 번 GitHub를 확인해 새 버전을 제안합니다. 동의 없이는 설치되지 않으며, 새 버전에 문제가 있으면 이전 버전으로 돌아갑니다.",
+  "settingsFind": "설정 검색",
+  "settingsFindNone": "해당 이름의 설정이 없습니다",
+  "updateArrived": "업데이트가 도착했습니다",
+  "updateReady": "Veluna {version} 준비 완료.",
+  "updateInstall": "설치",
+  "updateInstallHint": "Veluna가 닫힌 뒤 새 버전으로 다시 열립니다. 시작되지 않으면 이전 버전으로 돌아갑니다.",
+  "updateNow": "지금 확인",
+  "updateLooking": "확인 중…",
+  "updateNewest": "최신 버전입니다.",
+  "updateFailed": "확인하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
+  "updateNoDock": "Veluna가 실행 중이 아닙니다. 먼저 여세요.",
+  "updateLastLook": "마지막 확인: {time}",
+  "groupIcons": "아이콘"
 }

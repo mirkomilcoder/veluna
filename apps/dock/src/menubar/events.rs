@@ -715,6 +715,7 @@ impl MenuBar {
             usage.refresh(false);
         }
         let appearance = appearance::menu_bar();
+        self.language.look();
         let input = system::input_language();
         let tint = self.window_color.filter(|_| self.widgets.window_tint);
         let shown = self.visible && (!self.auto_hide || self.revealed);
@@ -836,6 +837,7 @@ impl MenuBar {
         let Some(look) = &self.look else {
             return self.refresh(gfx);
         };
+        self.language.look();
         let input = system::input_language();
         if input == look.input {
             return Ok(());

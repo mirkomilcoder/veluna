@@ -53,12 +53,14 @@ import {
   IslandPreview, MascotPreview, MenuIconPreview, MonitorTilePreview, MusicTilePreview, MusicVisualizerPreview, NotificationsTilePreview, PlayerStylePreview, SettingIcon,
   SpeedPreview, ThemePreview, UsageGaugePreview, UsageTilePreview, IconStylePreview, TintSwatches,
 } from "./visuals";
+import { type Found, Jumps, findSettings, showSetting } from "./find";
 import { type SectionId, SectionIcon } from "./icons";
 import { SearchSection } from "./SearchSection";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { OwnWallpapers } from "./OwnWallpapers";
 import velunaWallpaper from "./assets/wallpapers/desktop-01.jpg";
 import { DockQuoteRows, QuotesCard } from "./QuotesCard";
+import { UpdateRow, UpdateTile } from "./Updates";
 import { WeatherSettings } from "./WeatherSettings";
 import veluna from "./assets/veluna.png";
 import { type Texts, LANGUAGE_OPTIONS, resolveLanguage, textsFor } from "./i18n";
@@ -77,6 +79,9 @@ export function App() {
   const [section, setSection] = useState<SectionId>("dock");
   const [weatherTarget, setWeatherTarget] = useState(0);
   const [quotesTarget, setQuotesTarget] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [found, setFound] = useState<Found | null>(null);
+  const page = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [version, setVersion] = useState("");
   const [confirmingReset, setConfirmingReset] = useState(false);
@@ -235,6 +240,13 @@ export function App() {
       }
     }
   }, [!!config, section, weatherTarget]);
+
+  // The page of a found setting has to be there before it can be shown.
+  useEffect(() => {
+    if (!found || !page.current) return;
+    showSetting(page.current, found.name);
+    setFound(null);
+  }, [found]);
 
   // Shows the change at once and saves the latest value shortly after, so a
   // slider drag does not write the file on every pixel.
@@ -410,6 +422,11 @@ export function App() {
     preview: <ThemePreview appearance={theme} wallpaper={wallpaper} />,
   }));
   const appWindow = getCurrentWindow();
+  const results = findSettings(t, typed);
+  const openFound = (result: Found) => {
+    setSection(result.section);
+    setFound(result);
+  };
   const wallpaperApplied = (image: string | null) => {
     wallpaperRevision.current += 1;
     setWallpaper(image);
@@ -467,8 +484,37 @@ export function App() {
         </button>
       </div>
       <aside className="sidebar" data-tauri-drag-region>
+        <div className="find">
+          <svg className="find-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+            <circle cx="6.8" cy="6.8" r="4.3" /><path d="m10.2 10.2 3.3 3.3" />
+          </svg>
+          <input
+            type="search"
+            value={typed}
+            placeholder={t.settingsFind}
+            aria-label={t.settingsFind}
+            spellCheck={false}
+            onChange={(event) => setTyped(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setTyped("");
+              if (event.key === "Enter" && results[0]) openFound(results[0]);
+            }}
+          />
+          {typed ? (
+            <button type="button" className="find-clear" aria-label={t.close} onClick={() => setTyped("")}>
+              <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" /></svg>
+            </button>
+          ) : null}
+        </div>
         <nav>
-          {SECTIONS.map((id) => (
+          {typed.trim() ? (
+            results.length ? results.map((result) => (
+              <button type="button" className="nav-item find-result" key={`${result.section} ${result.name}`} onClick={() => openFound(result)}>
+                <SectionIcon section={result.section} />
+                <span>{result.name}<small>{sectionTitle(t, result.section)}</small></span>
+              </button>
+            )) : <p className="find-none">{t.settingsFindNone}</p>
+          ) : SECTIONS.map((id) => (
             <NavItem
               key={id}
               section={id}
@@ -480,6 +526,7 @@ export function App() {
           ))}
         </nav>
         <footer className="sidebar-footer">
+          <UpdateTile t={t} />
           <div className="author">
             <img src={veluna} alt="" width={30} height={30} />
             <span><strong>Mirkomil Noraliyev</strong><span>{t.createdBy}</span></span>
@@ -490,9 +537,11 @@ export function App() {
 
       <main className="content">
         <header className="content-title" data-tauri-drag-region>
-          <span key={section}>{sectionTitle(t, section)}</span>
+          <SectionIcon section={section} size={30} />
+          <span>{sectionTitle(t, section)}</span>
         </header>
-        <div className="content-body" key={section}>
+        <Jumps key={`jumps-${section}`} page={page} />
+        <div className="content-body" key={section} ref={page}>
           {section === "appearance" ? (
             <>
               <Card>
@@ -524,7 +573,7 @@ export function App() {
                   />
                 </SubRow>
                 {config.menuBar ? (
-                  <Row icon={<SettingIcon name="menu" />} label={t.menuBarWindowTint} hint={t.menuBarWindowTintHint}>
+                  <Row icon={<SettingIcon name="tint" />} label={t.menuBarWindowTint} hint={t.menuBarWindowTintHint}>
                     <Toggle
                       label={t.menuBarWindowTint}
                       checked={config.menuBarWindowTint ?? false}
@@ -643,6 +692,8 @@ export function App() {
                   ]}
                   onChange={(dockDensity) => update({ dockDensity })}
                 />
+              </Card>
+              <Card title={t.groupIcons}>
                 <VisualChoices<IconStyle>
                   label={t.iconStyle}
                   columns={2}
@@ -764,11 +815,18 @@ export function App() {
                     onChange={(dockAutoHideSpeed) => update({ dockAutoHideSpeed })}
                   />
                 </SubRow>
-                <Row icon={<SettingIcon name="magnification" />} label={t.windowSwitcher} hint={t.windowSwitcherHint}>
+                <Row icon={<SettingIcon name="switcher" />} label={t.windowSwitcher} hint={t.windowSwitcherHint}>
                   <Toggle
                     label={t.windowSwitcher}
                     checked={config.windowSwitcher ?? true}
                     onChange={(windowSwitcher) => update({ windowSwitcher })}
+                  />
+                </Row>
+                <Row icon={<SettingIcon name="contextMenu" />} label={t.desktopMenu} hint={t.desktopMenuHint}>
+                  <Toggle
+                    label={t.desktopMenu}
+                    checked={config.desktopMenu ?? true}
+                    onChange={(desktopMenu) => update({ desktopMenu })}
                   />
                 </Row>
                 <Row icon={<SettingIcon name="bounce" />} label={t.bounceOnOpen}>
@@ -987,7 +1045,7 @@ export function App() {
                   columns={4}
                 >
                   <FeatureTile key="start" label={t.showStart} preview={<DockItemPreview item="start" />} checked={config.showStart ?? true} onChange={(showStart) => update({ showStart })} />
-                  <FeatureTile key="explorer" label={t.pinExplorer} hint={t.pinExplorerHint} preview={<DockItemPreview item="explorer" />} checked={config.pinExplorer ?? true} onChange={(pinExplorer) => update({ pinExplorer })} />
+                  <FeatureTile key="explorer" label={t.pinExplorer} hint={t.pinExplorerHint} preview={<DockItemPreview item={(config.explorerIcon ?? "finder") === "finder" ? "finder" : "explorer"} />} checked={config.pinExplorer ?? true} onChange={(pinExplorer) => update({ pinExplorer })} />
                   <FeatureTile key="downloads" label={t.showDownloads} preview={<DockItemPreview item="downloads" />} checked={config.showDownloads ?? true} onChange={(showDownloads) => update({ showDownloads })} />
                   <FeatureTile key="trash" label={t.showTrash} preview={<DockItemPreview item="trash" />} checked={config.showTrash ?? true} onChange={(showTrash) => update({ showTrash })} />
                 </FeatureTiles>
@@ -1075,7 +1133,7 @@ export function App() {
             </>
           ) : section === "menubar" ? (
             <>
-              <Card>
+              <Card title={t.groupBehavior}>
                 <Row icon={<SettingIcon name="menu" />} label={t.menuBarShow} hint={t.menuBarHint}>
                   <Toggle
                     label={t.menuBarShow}
@@ -1499,7 +1557,7 @@ export function App() {
                 </Row>
               </Card>
               <Card>
-                <Row icon={<SettingIcon name="star" />} label={version ? `Veluna ${version}` : "Veluna"} hint={`${t.createdBy} Mirkomil Noraliyev`}>
+                <Row icon={<img src={veluna} alt="" width={20} height={20} />} label={version ? `Veluna ${version}` : "Veluna"} hint={`${t.createdBy} Mirkomil Noraliyev`}>
                   {null}
                 </Row>
                 <Row icon={<SettingIcon name="updates" />} label={t.checkUpdates} hint={t.checkUpdatesHint}>
@@ -1509,6 +1567,7 @@ export function App() {
                     onChange={(checkUpdates) => update({ checkUpdates })}
                   />
                 </Row>
+                <UpdateRow t={t} locale={language} />
               </Card>
               <Card>
                 <Row
@@ -1522,7 +1581,7 @@ export function App() {
                   </button>
                 </Row>
                 <Row
-                  icon={<SettingIcon name="clipboard" />}
+                  icon={<SettingIcon name="importing" />}
                   label={t.importSettings}
                   hint={importState === "done" ? t.importSettingsDone
                     : importState === "empty" ? t.importSettingsEmpty
@@ -1676,26 +1735,20 @@ interface NavItemProps {
   section: SectionId;
   active: boolean;
   onSelect: () => void;
-  /** Accessible text of a red badge, as macOS shows for a pending update. */
-  badge?: string;
   children: string;
 }
 
-function NavItem({ section, active, onSelect, badge, children }: NavItemProps) {
+function NavItem({ section, active, onSelect, children }: NavItemProps) {
   return (
     <button
       type="button"
       className="nav-item"
+      data-group={section === "menubar" || section === "system" || undefined}
       aria-current={active ? "page" : undefined}
       onClick={onSelect}
     >
       <SectionIcon section={section} />
       {children}
-      {badge ? (
-        <span className="nav-badge" role="img" aria-label={badge}>
-          1
-        </span>
-      ) : null}
     </button>
   );
 }

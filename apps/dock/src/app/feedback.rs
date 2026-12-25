@@ -90,6 +90,55 @@ fn entry_progress(
     crate::overlays::progress_for(hwnds.into_iter())
 }
 
+/// The number in a title such as "Telegram (2587)" or "(3) Inbox".
+fn title_count(title: &str) -> Option<u32> {
+    title.split('(').skip(1).find_map(|rest| {
+        let number = &rest[..rest.find(')')?];
+        (!number.is_empty() && number.len() < 9 && number.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| number.parse().ok())
+            .flatten()
+            .filter(|&count| count > 0)
+    })
+}
+
+/// Whether an overlay icon is a red badge, as apps draw their unread count.
+fn is_red_badge(image: &veluna_shell::icons::IconImage) -> bool {
+    let (mut red, mut solid) = (0, 0);
+    for pixel in image.bgra.chunks_exact(4).filter(|pixel| pixel[3] > 200) {
+        solid += 1;
+        let (b, g, r) = (i32::from(pixel[0]), i32::from(pixel[1]), i32::from(pixel[2]));
+        red += i32::from(r > 150 && r - g.max(b) > 70);
+    }
+    solid > 0 && red * 5 > solid * 2
+}
+
+/// The unread count behind an app's own red badge, from the title of one of
+/// its windows: apps draw the badge 16 pixels small, which is a blur on a
+/// dock icon, so the dock draws the number itself.
+fn overlay_count(
+    windows: &[TrackedWindow],
+    entry: &Entry,
+    image: &veluna_shell::icons::IconImage,
+) -> Option<veluna_shell::app_badges::Badge> {
+    if !is_red_badge(image) {
+        return None;
+    }
+    let id = entry.id.as_deref()?;
+    let hwnds: Vec<isize> = match entry.role {
+        Role::App => windows
+            .iter()
+            .filter(|window| window.app_id == id)
+            .map(|window| window.hwnd)
+            .collect(),
+        Role::Window => window_of(id).into_iter().collect(),
+        _ => return None,
+    };
+    hwnds
+        .into_iter()
+        .find_map(|hwnd| title_count(&tracker::title(hwnd)))
+        .map(veluna_shell::app_badges::Badge::Count)
+}
+
 /// The badge an entry's app keeps in Windows' notification platform, if
 /// any (issue #74): for a group, its first app that has one.
 fn entry_badge(
@@ -652,10 +701,20 @@ impl App {
         let shown = self.attention_enabled;
         crate::overlays::retain(|hwnd| self.windows.iter().any(|window| window.hwnd == hwnd));
         // An app's own overlay says more than the attention dot: it replaces it.
-        let native_overlays: Vec<_> = self
+        let mut native_overlays: Vec<_> = self
             .entries
             .iter()
             .map(|entry| shown.then(|| entry_overlay(&self.windows, entry)).flatten())
+            .collect();
+        let own_counts: Vec<_> = self
+            .entries
+            .iter()
+            .zip(&mut native_overlays)
+            .map(|(entry, overlay)| {
+                let count = overlay_count(&self.windows, entry, overlay.as_deref()?)?;
+                *overlay = None;
+                Some(count)
+            })
             .collect();
         // Profile identity is independent of Windows' notification-badge
         // preference. Groups retain their original, already badged tile icons.
@@ -677,10 +736,13 @@ impl App {
             .entries
             .iter()
             .zip(&native_overlays)
-            .map(|(entry, overlay)| {
-                (shown && overlay.is_none())
-                    .then(|| entry_badge(&self.badge_counts, entry))
-                    .flatten()
+            .zip(own_counts)
+            .map(|((entry, overlay), own)| {
+                own.or_else(|| {
+                    (shown && overlay.is_none())
+                        .then(|| entry_badge(&self.badge_counts, entry))
+                        .flatten()
+                })
             })
             .collect();
         if let Some(stage) = &mut self.stage {
@@ -742,6 +804,29 @@ impl App {
 
 #[cfg(test)]
 mod attention_tests {
+    #[test]
+    fn an_unread_count_is_read_from_the_title() {
+        for (title, count) in [
+            ("Telegram (2587)", Some(2587)),
+            ("(3) Inbox - Mail", Some(3)),
+            ("Report (draft) (12)", Some(12)),
+            ("Report (draft)", None),
+            ("Chat (0)", None),
+            ("Unfinished (12", None),
+            ("Telegram", None),
+        ] {
+            assert_eq!(super::title_count(title), count, "{title}");
+        }
+        let disc = |b, g, r| veluna_shell::icons::IconImage {
+            width: 2,
+            height: 1,
+            bgra: vec![b, g, r, 255, 255, 255, 255, 255],
+        };
+        assert!(super::is_red_badge(&disc(58, 69, 240)));
+        assert!(!super::is_red_badge(&disc(150, 150, 150)), "muted chats");
+        assert!(!super::is_red_badge(&disc(80, 200, 60)), "a status");
+    }
+
     use super::super::{HSHELL_FLASH, window_id};
     use super::*;
     use veluna_core::layout::ItemKind;

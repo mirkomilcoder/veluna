@@ -306,55 +306,30 @@ impl Visuals {
     }
 }
 
-/// Veluna's folder, for File Explorer: 256 pixels, the largest the Dock draws
-/// an icon at. Already cut to a tile's shape, for a Dock without tiles.
-/// Decoded once, from the program itself.
+/// Veluna's folder, for File Explorer.
 pub fn finder_icon() -> Option<&'static IconImage> {
-    static FINDER: std::sync::OnceLock<Option<IconImage>> = std::sync::OnceLock::new();
-    FINDER
-        .get_or_init(|| {
-            let art = finder_art()?;
-            let glyph = crate::tiles::Glyph::measure(art)?;
-            let light = crate::tiles::Style::Light;
-            Some(crate::tiles::compose(art, &glyph, art.width, None, light))
-        })
-        .as_ref()
-}
-
-/// The same folder as a full square, which a Dock with tiles cuts itself.
-pub fn finder_art() -> Option<&'static IconImage> {
     system_art("explorer.exe", "")
 }
 
-/// Veluna's own pictures for what Windows draws in its own style: folders,
-/// the terminal, the recycle bin, screenshots and Excel. Full squares, which
-/// the Dock cuts to its tile's shape.
+/// Veluna's own pictures for the folder, the downloads and the recycle bin:
+/// 256 pixels, the largest the Dock draws an icon at, decoded once from the
+/// program itself. Apps always keep their own icons.
 pub fn system_art(id: &str, variant: &str) -> Option<&'static IconImage> {
-    static ART: [std::sync::OnceLock<Option<IconImage>>; 7] =
-        [const { std::sync::OnceLock::new() }; 7];
+    static ART: [std::sync::OnceLock<Option<IconImage>>; 4] =
+        [const { std::sync::OnceLock::new() }; 4];
     let id = id.to_lowercase();
     let program = id.rsplit(['\\', '/']).next().unwrap_or_default();
     let (at, bytes): (usize, &[u8]) = if id == veluna_shell::recycle_bin::PARSING_NAME.to_lowercase()
     {
         if variant == veluna_shell::recycle_bin::FULL {
-            (5, include_bytes!("../../../assets/icons/savat-tola.png"))
+            (2, include_bytes!("../../../assets/icons/savat-tola.png"))
         } else {
-            (4, include_bytes!("../../../assets/icons/savat-bosh.png"))
+            (1, include_bytes!("../../../assets/icons/savat-bosh.png"))
         }
     } else {
         match program {
             "explorer.exe" => (0, include_bytes!("../../../assets/icons/papka.png")),
-            "cmd.exe" | "powershell.exe" | "pwsh.exe" | "windowsterminal.exe" => {
-                (1, include_bytes!("../../../assets/icons/terminal.png"))
-            }
-            "downloads" => (6, include_bytes!("../../../assets/icons/yuklama.png")),
-            "xlicons.exe" => (3, include_bytes!("../../../assets/icons/jadval.png")),
-            _ if id.starts_with("microsoft.screensketch_") => {
-                (2, include_bytes!("../../../assets/icons/kamera.png"))
-            }
-            _ if id.starts_with("microsoft.windowsterminal_") => {
-                (1, include_bytes!("../../../assets/icons/terminal.png"))
-            }
+            "downloads" => (3, include_bytes!("../../../assets/icons/yuklama.png")),
             _ => return None,
         }
     };

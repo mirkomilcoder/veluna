@@ -439,14 +439,20 @@ impl App {
             && self.show_windows_on_click(&id)
         {
             None
-        } else if self
+        } else if let Some(flight) = self
             .flights
-            .iter()
-            .any(|flight| !flight.is_settling() && windows.contains(&flight.hwnd))
+            .iter_mut()
+            .find(|flight| windows.contains(&flight.hwnd))
         {
-            // Ignore rapid repeated clicks while this window's genie flight is
-            // still in motion so it does not abort mid-air and flash.
-            None
+            // Clicked again while the window flies: it turns around where it
+            // is, as on macOS. Just landed, it is in front even if Windows
+            // does not say so yet, and goes back into the dock.
+            if flight.turn_back(&self.gfx) {
+                self.last_frame = std::time::Instant::now();
+                None
+            } else {
+                Some(Outside::Minimize(vec![flight.hwnd]))
+            }
         } else if group_is_foreground(&windows, tracker::foreground_window()) {
             match cycle_target(&windows, self.config.click_shows_windows) {
                 // Windows are ordered front to back, so raising the one at the

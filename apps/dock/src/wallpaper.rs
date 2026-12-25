@@ -35,9 +35,7 @@ use windows::{
         System::{
             LibraryLoader::GetModuleHandleW,
             Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
-            Threading::{
-                CREATE_NO_WINDOW, IDLE_PRIORITY_CLASS, OpenProcess, PROCESS_SYNCHRONIZE,
-            },
+            Threading::{CREATE_NO_WINDOW, IDLE_PRIORITY_CLASS, OpenProcess, PROCESS_SYNCHRONIZE},
         },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
@@ -49,7 +47,9 @@ use windows::{
 
 pub const FLAG: &str = "--wallpaper";
 const SHADER: &[u8] = include_bytes!("wallpaper/lenta.hlsl");
-const SAMPLES: u32 = 4;
+/// One: the shader softens the edges itself. Four samples took two and a half
+/// times as long on a laptop's graphics.
+const SAMPLES: u32 = 1;
 /// `Present` says so when nothing of it reaches a screen.
 const DXGI_STATUS_OCCLUDED: windows::core::HRESULT = windows::core::HRESULT(0x087A_0001);
 /// Frames a second it moves at, or a little more: as many as a usual screen
@@ -108,8 +108,20 @@ const NIGHT: [(f32, Rgb); 4] = [
 const RIBBONS: [Ribbon; 4] = [
     Ribbon {
         edges: [
-            &[(-0.1, 0.62), (0.2, 0.70), (0.5, 0.98), (0.8, 0.86), (1.1, 0.40)],
-            &[(-0.1, 0.98), (0.2, 1.05), (0.5, 1.28), (0.85, 1.16), (1.1, 0.78)],
+            &[
+                (-0.1, 0.62),
+                (0.2, 0.70),
+                (0.5, 0.98),
+                (0.8, 0.86),
+                (1.1, 0.40),
+            ],
+            &[
+                (-0.1, 0.98),
+                (0.2, 1.05),
+                (0.5, 1.28),
+                (0.85, 1.16),
+                (1.1, 0.78),
+            ],
         ],
         ramp: DEEP,
         turn: 1.6,
@@ -136,8 +148,20 @@ const RIBBONS: [Ribbon; 4] = [
     },
     Ribbon {
         edges: [
-            &[(0.50, 0.80), (0.57, 0.68), (0.68, 0.40), (0.80, 0.12), (1.10, -0.14)],
-            &[(0.62, 0.88), (0.72, 0.72), (0.83, 0.48), (0.93, 0.26), (1.12, 0.02)],
+            &[
+                (0.50, 0.80),
+                (0.57, 0.68),
+                (0.68, 0.40),
+                (0.80, 0.12),
+                (1.10, -0.14),
+            ],
+            &[
+                (0.62, 0.88),
+                (0.72, 0.72),
+                (0.83, 0.48),
+                (0.93, 0.26),
+                (1.12, 0.02),
+            ],
         ],
         ramp: SEA,
         turn: 1.5,
@@ -151,12 +175,24 @@ const RIBBONS: [Ribbon; 4] = [
     Ribbon {
         edges: [
             &[
-                (-0.12, -0.06), (0.14, -0.05), (0.29, 0.18), (0.42, 0.50),
-                (0.55, 0.68), (0.73, 0.55), (0.90, 0.24), (1.12, -0.20),
+                (-0.12, -0.06),
+                (0.14, -0.05),
+                (0.29, 0.18),
+                (0.42, 0.50),
+                (0.55, 0.68),
+                (0.73, 0.55),
+                (0.90, 0.24),
+                (1.12, -0.20),
             ],
             &[
-                (-0.12, 0.24), (0.05, 0.25), (0.17, 0.46), (0.29, 0.80),
-                (0.52, 1.06), (0.77, 0.78), (0.945, 0.36), (1.13, -0.12),
+                (-0.12, 0.24),
+                (0.05, 0.25),
+                (0.17, 0.46),
+                (0.29, 0.80),
+                (0.52, 1.06),
+                (0.77, 0.78),
+                (0.945, 0.36),
+                (1.13, -0.12),
             ],
         ],
         ramp: NIGHT,
@@ -238,7 +274,7 @@ struct Painter {
     context: ID3D11DeviceContext,
     swap: IDXGISwapChain1,
     device: ID3D11Device,
-    canvas: ID3D11Texture2D,
+    canvas: Option<ID3D11Texture2D>,
     view: ID3D11RenderTargetView,
     constants: ID3D11Buffer,
     sheet: ID3D11VertexShader,
@@ -287,7 +323,7 @@ fn code(blob: &ID3DBlob) -> &[u8] {
 }
 
 impl Painter {
-    fn new(window: HWND, size: (u32, u32)) -> Result<Self> {
+    fn new(window: HWND, size: (u32, u32), samples: u32) -> Result<Self> {
         // SAFETY: Plain Direct3D set up on one thread; every description and
         // buffer outlives its call.
         unsafe {
@@ -318,7 +354,10 @@ impl Painter {
                     Width: size.0,
                     Height: size.1,
                     Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
                     BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
                     BufferCount: 2,
                     Scaling: DXGI_SCALING_STRETCH,
@@ -328,7 +367,7 @@ impl Painter {
                 None,
                 None,
             )?;
-            // Drawn with four samples for smooth edges, then resolved.
+            // Drawn with more samples than the screen has, then resolved.
             let mut canvas = None;
             device.CreateTexture2D(
                 &D3D11_TEXTURE2D_DESC {
@@ -337,7 +376,10 @@ impl Painter {
                     MipLevels: 1,
                     ArraySize: 1,
                     Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: SAMPLES, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: samples,
+                        Quality: 0,
+                    },
                     Usage: D3D11_USAGE_DEFAULT,
                     BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
                     ..Default::default()
@@ -345,9 +387,16 @@ impl Painter {
                 None,
                 Some(&mut canvas),
             )?;
-            let canvas = canvas.context("no canvas")?;
+            // One sample needs no resolving: straight onto the screen's buffer.
+            let canvas = if samples > 1 { canvas } else { None };
             let mut view = None;
-            device.CreateRenderTargetView(&canvas, None, Some(&mut view))?;
+            match &canvas {
+                Some(canvas) => device.CreateRenderTargetView(canvas, None, Some(&mut view))?,
+                None => {
+                    let buffer: ID3D11Texture2D = swap.GetBuffer(0)?;
+                    device.CreateRenderTargetView(&buffer, None, Some(&mut view))?;
+                }
+            }
             let mut constants = None;
             device.CreateBuffer(
                 &D3D11_BUFFER_DESC {
@@ -361,12 +410,20 @@ impl Painter {
             )?;
             let vertex = |entry| -> Result<ID3D11VertexShader> {
                 let mut shader = None;
-                device.CreateVertexShader(code(&compile(entry, s!("vs_4_0"))?), None, Some(&mut shader))?;
+                device.CreateVertexShader(
+                    code(&compile(entry, s!("vs_4_0"))?),
+                    None,
+                    Some(&mut shader),
+                )?;
                 shader.context("no shader")
             };
             let pixel = |entry| -> Result<ID3D11PixelShader> {
                 let mut shader = None;
-                device.CreatePixelShader(code(&compile(entry, s!("ps_4_0"))?), None, Some(&mut shader))?;
+                device.CreatePixelShader(
+                    code(&compile(entry, s!("ps_4_0"))?),
+                    None,
+                    Some(&mut shader),
+                )?;
                 shader.context("no shader")
             };
             let mut over = D3D11_BLEND_DESC::default();
@@ -449,13 +506,14 @@ impl Painter {
                 context.PSSetShader(&self.shade, None);
                 send(&Constants::new(ribbon, size, time, pointer, true));
                 context.Draw(VERTICES, 0);
-                context.OMSetBlendState(None, None, u32::MAX);
                 context.PSSetShader(&self.silk, None);
                 send(&Constants::new(ribbon, size, time, pointer, false));
                 context.Draw(VERTICES, 0);
             }
             let buffer: ID3D11Texture2D = self.swap.GetBuffer(0)?;
-            context.ResolveSubresource(&buffer, 0, &self.canvas, 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+            if let Some(canvas) = &self.canvas {
+                context.ResolveSubresource(&buffer, 0, canvas, 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+            }
             Ok(buffer)
         }
     }
@@ -582,7 +640,9 @@ fn covered(work: RECT) -> bool {
                 return true.into();
             }
             let style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
-            if style & (WS_EX_TRANSPARENT.0 | WS_EX_NOREDIRECTIONBITMAP.0) != 0 && style & WS_EX_TOPMOST.0 != 0 {
+            if style & (WS_EX_TRANSPARENT.0 | WS_EX_NOREDIRECTIONBITMAP.0) != 0
+                && style & WS_EX_TOPMOST.0 != 0
+            {
                 return true.into();
             }
             let mut class = [0u16; 32];
@@ -646,7 +706,11 @@ fn pace(refresh: u32) -> Option<u32> {
     }
     let every = (refresh / RATE).clamp(1, 4);
     // On battery, half the frames: the wave is slow enough for thirty.
-    Some(if known && status.ACLineStatus == 0 { (every * 2).min(4) } else { every })
+    Some(if known && status.ACLineStatus == 0 {
+        (every * 2).min(4)
+    } else {
+        every
+    })
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -707,9 +771,12 @@ pub fn run(dock: u32) -> Result<()> {
         (screen.bottom - screen.top) as u32,
     );
     ensure!(size.0 > 0 && size.1 > 0, "no screen");
-    let parent = behind_icons().context("ish stoli orqasidagi oyna topilmadi")?;
+    let parent = behind_icons().context("the window behind the desktop icons was not found")?;
     let window = create_window(parent, size)?;
-    let mut origin = [POINT { x: screen.left, y: screen.top }];
+    let mut origin = [POINT {
+        x: screen.left,
+        y: screen.top,
+    }];
     // SAFETY: Converts a point to the parent's coordinates.
     unsafe {
         windows::Win32::Graphics::Gdi::MapWindowPoints(None, Some(parent), &mut origin);
@@ -730,7 +797,7 @@ pub fn run(dock: u32) -> Result<()> {
         bottom: monitor.work_bottom,
     };
     // Pixel for pixel: stretching a smaller picture shows on the thin rims.
-    let painter = Painter::new(window, size)?;
+    let painter = Painter::new(window, size, SAMPLES)?;
     // SAFETY: Reads one number of the screen.
     let refresh = unsafe {
         let screen = windows::Win32::Graphics::Gdi::GetDC(None);
@@ -747,7 +814,7 @@ pub fn run(dock: u32) -> Result<()> {
     unsafe {
         let _ = ShowWindow(window, SW_SHOWNA);
     }
-    log::line("jonli fon yoqildi");
+    log::line("living wallpaper: on");
     let (mut time, mut pointer) = (0.0f32, (0.0f32, 0.0f32));
     let mut looked = Instant::now();
     let mut pace_now = pace(refresh).filter(|_| !covered(work));

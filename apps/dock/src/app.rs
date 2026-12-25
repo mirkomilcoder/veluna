@@ -20,10 +20,9 @@ mod backdrops;
 mod clock;
 mod companion;
 pub(crate) use companion::companion_poke;
+mod control_panel;
 mod display_apps;
 mod dock_media;
-mod control_panel;
-mod switching;
 mod dock_moments;
 mod dock_monitor;
 mod dock_quote;
@@ -48,6 +47,7 @@ mod previews;
 mod recent_dedup;
 mod rendering;
 mod status_menus;
+mod switching;
 mod system_menu;
 mod tint;
 mod visibility;
@@ -115,23 +115,23 @@ use crate::{
 use menus::run_outside;
 
 pub use events::{
-    control_panel_event, overlay_event,
-    dock_media_popup_event, dock_notice_event, dock_shelf_popup_event, dock_status_volume_event,
-    dock_usage_popup_event, drag_enter, drag_leave, drag_over, drop_files, folder_stack_menu,
-    folder_stack_moved, folder_stack_press, folder_stack_press_lost, folder_stack_release,
-    folder_stack_scroll, folder_stack_tick, group_view_menu, group_view_moved, group_view_press,
-    group_view_press_lost, group_view_release, group_view_tick, menu_bar_accessories_changed,
-    menu_bar_accessories_reset, menu_bar_audio_changed, menu_bar_bluetooth_changed,
-    menu_bar_check_pointer, menu_bar_claude_changed, menu_bar_clicked, menu_bar_dismiss_island,
-    menu_bar_finish_hide, menu_bar_finish_panel_close, menu_bar_finish_window_shrink,
-    menu_bar_input_tick, menu_bar_island_hover_tick, menu_bar_media_changed, menu_bar_mirror_event,
-    menu_bar_monitor_tick, menu_bar_music_char, menu_bar_music_focus_lost, menu_bar_music_key,
-    menu_bar_music_levels_changed, menu_bar_pointer_moved, menu_bar_progress_tick,
-    menu_bar_registry_changed, menu_bar_scrolled, menu_bar_seconds_tick, menu_bar_shelf_changed,
-    menu_bar_slider_press, menu_bar_slider_release, menu_bar_tick, menu_bar_tray_changed,
-    menu_bar_tray_context, menu_bar_volume_flush, multi_window_view_dismiss,
-    multi_window_view_middle_click, multi_window_view_press, multi_window_view_release,
-    multi_window_view_scroll, multi_window_view_tick, shelf_drag,
+    control_panel_event, dock_media_popup_event, dock_notice_event, dock_shelf_popup_event,
+    dock_status_volume_event, dock_usage_popup_event, drag_enter, drag_leave, drag_over,
+    drop_files, folder_stack_menu, folder_stack_moved, folder_stack_press, folder_stack_press_lost,
+    folder_stack_release, folder_stack_scroll, folder_stack_tick, group_view_menu,
+    group_view_moved, group_view_press, group_view_press_lost, group_view_release, group_view_tick,
+    menu_bar_accessories_changed, menu_bar_accessories_reset, menu_bar_audio_changed,
+    menu_bar_bluetooth_changed, menu_bar_check_pointer, menu_bar_claude_changed, menu_bar_clicked,
+    menu_bar_dismiss_island, menu_bar_finish_hide, menu_bar_finish_panel_close,
+    menu_bar_finish_window_shrink, menu_bar_input_tick, menu_bar_island_hover_tick,
+    menu_bar_media_changed, menu_bar_mirror_event, menu_bar_monitor_tick, menu_bar_music_char,
+    menu_bar_music_focus_lost, menu_bar_music_key, menu_bar_music_levels_changed,
+    menu_bar_pointer_moved, menu_bar_progress_tick, menu_bar_registry_changed, menu_bar_scrolled,
+    menu_bar_seconds_tick, menu_bar_shelf_changed, menu_bar_slider_press, menu_bar_slider_release,
+    menu_bar_tick, menu_bar_tray_changed, menu_bar_tray_context, menu_bar_volume_flush,
+    multi_window_view_dismiss, multi_window_view_middle_click, multi_window_view_press,
+    multi_window_view_release, multi_window_view_scroll, multi_window_view_tick, overlay_event,
+    shelf_drag,
 };
 pub(crate) use input::primary_button_down;
 pub use lifecycle::{request_quit, run};
@@ -193,6 +193,8 @@ const MENU_BAR_START: u32 = WM_APP + 15;
 const START_FROM_KEY: u32 = WM_APP + 16;
 /// Alt+Tab, Win+Tab and the keys after them (see `veluna_shell::switch_keys`).
 const SWITCH_COMMAND: u32 = WM_APP + 130;
+/// The virtual desktops for the overview were read (`switching::ask_spaces`).
+const SPACES_READY: u32 = WM_APP + 134;
 /// Posted by the shared `media::Watch` when playback, track, timeline, or
 /// local library changes (serves both Menu Bar and Dock Media Card).
 const MEDIA_CHANGED: u32 = WM_APP + 17;
@@ -307,6 +309,10 @@ const UPDATE_AFTER_START: std::time::Duration = std::time::Duration::from_secs(2
 /// While a full-screen app (a game, a presentation) is in front, try later.
 const UPDATE_RETRY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 const SWITCHER_TIMER: usize = 9;
+/// Another look at a window that may turn out to be Windows' Task View.
+const TASK_VIEW_TIMER: usize = 37;
+const TASK_VIEW_LOOK_MS: u32 = 60;
+const TASK_VIEW_LOOKS: u8 = 8;
 /// Short enough to see every Tab press (a key stays down 50-100 ms).
 const SWITCHER_POLL_MS: u32 = 16;
 /// How long the switcher may take to show after coming to the front.
@@ -429,6 +435,7 @@ static SHELL_HOOK: OnceLock<u32> = OnceLock::new();
 static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 /// Broadcast by the settings app after it saves the configuration.
 static CONFIG_CHANGED: OnceLock<u32> = OnceLock::new();
+static UPDATE_ASKED: OnceLock<u32> = OnceLock::new();
 /// Dock visual window, used to close it from the Ctrl+C handler running on
 /// another thread.
 static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
@@ -572,6 +579,12 @@ pub(crate) enum Outside {
     },
     /// Starts an OLE drag out of a folder stack (issue #176).
     DragFile(String),
+    /// The menu of a right-click on the empty desktop.
+    DesktopMenu {
+        gfx: Gfx,
+        look: crate::appearance::Look,
+        at: POINT,
+    },
     InputMenu {
         gfx: Gfx,
         anchor: POINT,
@@ -1078,6 +1091,7 @@ pub(crate) struct App {
     wallpaper: crate::wallpaper::Runner,
     /// Windows from the last used on (see `note_use`).
     recent: Vec<isize>,
+    task_view_looks: u8,
     /// The crab, while it is out (see `perform`).
     mascot: Option<mascot::Mascot>,
     companion: companion::State,

@@ -171,10 +171,10 @@ fn put_back_when_settled() {
 }
 
 /// Joins the multithreaded apartment for the life of the value.
-struct Mta(bool);
+pub(crate) struct Mta(bool);
 
 impl Mta {
-    fn enter() -> Self {
+    pub(crate) fn enter() -> Self {
         // SAFETY: Balanced by `Drop` on the same thread when it succeeds.
         Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
     }
@@ -190,14 +190,14 @@ impl Drop for Mta {
 }
 
 /// Explorer's desktop view.
-struct Desktop {
-    view: IFolderView2,
+pub(crate) struct Desktop {
+    pub(crate) view: IFolderView2,
     /// The list view the positions are relative to.
     list: HWND,
 }
 
 impl Desktop {
-    fn open() -> Option<Self> {
+    pub(crate) fn open() -> Option<Self> {
         // SAFETY: COM calls on a thread in the multithreaded apartment; every
         // pointer passed lives through its synchronous call.
         unsafe {
@@ -299,7 +299,7 @@ impl Desktop {
 
     /// Calls `visit` with each item's ID list and screen position until it
     /// returns true.
-    fn each_item(&self, mut visit: impl FnMut(&[u8], POINT) -> bool) {
+    pub(crate) fn each_item(&self, mut visit: impl FnMut(&[u8], POINT) -> bool) {
         // SAFETY: Synchronous COM calls; each ID list the enumerator hands
         // out is read while alive and freed once.
         unsafe {
@@ -333,7 +333,7 @@ impl Desktop {
         points[0]
     }
 
-    fn screen_to_list(&self, point: POINT) -> POINT {
+    pub(crate) fn screen_to_list(&self, point: POINT) -> POINT {
         let mut points = [point];
         // SAFETY: Maps one point from the screen to the list view.
         unsafe { MapWindowPoints(None, Some(self.list), &mut points) };
@@ -344,7 +344,7 @@ impl Desktop {
 /// The desktop's list view. Its host is under Progman, or under a WorkerW
 /// once Windows has drawn the wallpaper behind it. Found by class, as asking
 /// the view for its window is a call Windows refuses across processes.
-fn desktop_list() -> Option<HWND> {
+pub fn desktop_list() -> Option<HWND> {
     // SAFETY: Read-only window lookups.
     unsafe {
         let host = FindWindowExW(Some(GetShellWindow()), None, w!("SHELLDLL_DefView"), None)

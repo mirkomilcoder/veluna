@@ -193,6 +193,7 @@ mod tests {
             COMPANION_TIMER,
             EDGE_TIMER,
             SWITCHER_TIMER,
+            crate::app::TASK_VIEW_TIMER,
             FULLSCREEN_TIMER,
             ASSETS_TIMER,
             DRAG_TIMER,

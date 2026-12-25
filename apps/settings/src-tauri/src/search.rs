@@ -223,7 +223,7 @@ pub fn section_from(args: impl IntoIterator<Item = String>) -> Option<String> {
     args.into_iter()
         .skip_while(|arg| arg != SECTION_ARG)
         .nth(1)
-        .filter(|section| matches!(section.as_str(), "search" | "island" | "menubar" | "dock"))
+        .filter(|section| matches!(section.as_str(), "appearance" | "search" | "island" | "menubar" | "dock"))
 }
 
 #[derive(Serialize)]

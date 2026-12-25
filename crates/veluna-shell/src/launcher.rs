@@ -419,9 +419,14 @@ fn tap(keys: &[VIRTUAL_KEY]) {
 
 /// Closes Windows' Task View, which is in front, and has Veluna's overview
 /// opened once it is gone. For a touchpad gesture and other ways to it that
-/// never pass the keyboard hook.
-pub fn swap_task_view() {
+/// never pass the keyboard hook. With `open`, Veluna's is there already and
+/// stays.
+pub fn swap_task_view(open: bool) {
+    crate::switch_keys::let_escape_through();
     tap(&[VK_ESCAPE]);
+    if open {
+        return;
+    }
     let _ = std::thread::Builder::new()
         .name("veluna-task-view".into())
         .spawn(|| {

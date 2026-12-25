@@ -68,6 +68,8 @@
   "magnificationHint": "पॉइंटर ले जाने पर आइकन बड़े होते हैं।",
   "windowSwitcher": "Veluna विंडो स्विचर",
   "windowSwitcherHint": "Alt+Tab और Win+Tab Veluna का स्विचर और अवलोकन खोलते हैं",
+  "desktopMenu": "डेस्कटॉप मेनू",
+  "desktopMenuHint": "खाली डेस्कटॉप पर राइट-क्लिक करने से Veluna का मेनू खुलता है। Shift के साथ Windows का मेनू।",
   "magnifiedSize": "बढ़ा हुआ आकार",
   "dockPosition": "स्क्रीन पर स्थान",
   "dockPositionLeft": "बाएँ",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "जीवंत",
   "wallpaperLivingHint": "Veluna का रेशमी रिबन आइकनों के पीछे धीरे-धीरे चलता है। जब कोई विंडो डेस्कटॉप ढक ले या ऊर्जा बचत चालू हो, तब रुक जाता है।",
   "checkUpdates": "अपडेट अपने आप जाँचें",
-  "checkUpdatesHint": "दिन में एक बार GitHub देखता है और नया संस्करण पेश करता है। आपकी सहमति के बिना कुछ इंस्टॉल नहीं होता और कोई संस्करण विफल हो तो पिछला लौट आता है।"
+  "checkUpdatesHint": "दिन में एक बार GitHub देखता है और नया संस्करण पेश करता है। आपकी सहमति के बिना कुछ इंस्टॉल नहीं होता और कोई संस्करण विफल हो तो पिछला लौट आता है।",
+  "settingsFind": "सेटिंग खोजें",
+  "settingsFindNone": "इस नाम की कोई सेटिंग नहीं",
+  "updateArrived": "अपडेट आ गया है",
+  "updateReady": "Veluna {version} तैयार है।",
+  "updateInstall": "इंस्टॉल करें",
+  "updateInstallHint": "Veluna बंद होकर नए संस्करण में फिर खुलेगा। न खुले तो पुराना लौट आएगा।",
+  "updateNow": "अभी जाँचें",
+  "updateLooking": "जाँच हो रही है…",
+  "updateNewest": "आपके पास सबसे नया संस्करण है।",
+  "updateFailed": "जाँच नहीं हो सकी। इंटरनेट देखें और फिर कोशिश करें।",
+  "updateNoDock": "Veluna नहीं चल रहा। पहले उसे खोलें।",
+  "updateLastLook": "पिछली जाँच: {time}",
+  "groupIcons": "आइकन"
 }

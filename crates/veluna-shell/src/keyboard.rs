@@ -95,6 +95,114 @@ fn bring_back(window: isize) -> Result<()> {
     Ok(())
 }
 
+/// The thread whose layout is typed with in `target`. A console window says it
+/// belongs to the program running in it, whose layout is always the first one;
+/// the window's own thread is the one its input window belongs to.
+unsafe fn typing_thread(target: HWND, thread: u32) -> u32 {
+    use windows::Win32::UI::{Input::Ime::ImmGetDefaultIMEWnd, WindowsAndMessaging::GetClassNameW};
+    let mut class = [0u16; 32];
+    // SAFETY: Read-only queries of a window that may be gone; `class` is a
+    // valid buffer.
+    unsafe {
+        let len = usize::try_from(GetClassNameW(target, &mut class)).unwrap_or(0);
+        if String::from_utf16_lossy(&class[..len.min(class.len())]) != "ConsoleWindowClass" {
+            return thread;
+        }
+        let ime = ImmGetDefaultIMEWnd(target);
+        let owner = if ime.is_invalid() { 0 } else { GetWindowThreadProcessId(ime, None) };
+        if owner == 0 { thread } else { owner }
+    }
+}
+
+/// Whether Windows keeps a language of its own for each window (its setting
+/// "Let me use a different input method for each app window").
+fn language_per_window() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SYSTEM_PARAMETERS_INFO_ACTION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    const GET_THREAD_LOCAL_INPUT: SYSTEM_PARAMETERS_INFO_ACTION =
+        SYSTEM_PARAMETERS_INFO_ACTION(0x104E);
+    let mut on = windows::core::BOOL::default();
+    // SAFETY: Writes one BOOL.
+    unsafe {
+        SystemParametersInfoW(
+            GET_THREAD_LOCAL_INPUT,
+            0,
+            Some((&raw mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .is_ok()
+        && on.as_bool()
+}
+
+/// What the language of the window in front calls for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Nothing,
+    /// The user changed the language.
+    Switched,
+    /// This window came up with another language than the one last typed with.
+    Bring(isize),
+}
+
+/// Keeps one language for all windows, as macOS does, and tells a change the
+/// user made from one that only comes with another window.
+#[derive(Default)]
+pub struct Language {
+    window: isize,
+    layout: isize,
+    /// How often `window` was looked at while nothing changed.
+    looks: u8,
+    /// The layout last typed with.
+    chosen: isize,
+    /// How often the user has changed the language.
+    pub switches: u32,
+}
+
+impl Language {
+    fn step(&mut self, window: isize, layout: isize) -> Step {
+        if window != self.window {
+            (self.window, self.layout, self.looks) = (window, layout, 0);
+            if self.chosen == 0 {
+                self.chosen = layout;
+            }
+            return Step::Nothing;
+        }
+        if layout != self.layout {
+            self.layout = layout;
+            let known = layout == self.chosen;
+            self.chosen = layout;
+            // A window takes over the language of the last one by itself.
+            if known {
+                return Step::Nothing;
+            }
+            self.switches = self.switches.wrapping_add(1);
+            return Step::Switched;
+        }
+        self.looks = self.looks.saturating_add(1);
+        if self.looks == 1 && layout != self.chosen {
+            return Step::Bring(self.chosen);
+        }
+        Step::Nothing
+    }
+
+    /// Looks at the window in front.
+    pub fn look(&mut self) {
+        let Some(context) = Context::current() else {
+            return;
+        };
+        if let Step::Bring(layout) = self.step(context.window, context.layout) {
+            if language_per_window() {
+                self.chosen = context.layout;
+            } else if context.request(layout).is_err() {
+                // An administrator's window takes no wishes from others.
+                self.chosen = context.layout;
+            }
+        }
+    }
+}
+
 impl Context {
     #[must_use]
     pub fn current() -> Option<Self> {
@@ -127,7 +235,7 @@ impl Context {
                 window: window.0 as isize,
                 target: target.0 as isize,
                 thread,
-                layout: GetKeyboardLayout(thread).0 as isize,
+                layout: GetKeyboardLayout(typing_thread(target, thread)).0 as isize,
             })
         }
     }
@@ -581,6 +689,26 @@ fn locale_name(handle: isize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_with_another_language_gets_the_one_in_use() {
+        const EN: isize = 0x409;
+        const RU: isize = 0x419;
+        let mut language = Language::default();
+        assert_eq!(language.step(1, EN), Step::Nothing);
+        assert_eq!(language.step(1, EN), Step::Nothing);
+        // A terminal opens in Russian: it is told once, and nobody else.
+        assert_eq!(language.step(2, RU), Step::Nothing);
+        assert_eq!(language.step(2, RU), Step::Bring(EN));
+        assert_eq!(language.step(2, EN), Step::Nothing);
+        assert_eq!(language.switches, 0);
+        // The user switches: every window from now on.
+        assert_eq!(language.step(2, RU), Step::Switched);
+        assert_eq!(language.switches, 1);
+        assert_eq!(language.step(1, EN), Step::Nothing);
+        assert_eq!(language.step(1, RU), Step::Nothing);
+        assert_eq!(language.switches, 1);
+    }
 
     #[test]
     fn layout_handles_are_not_registry_identifiers() {

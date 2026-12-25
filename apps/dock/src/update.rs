@@ -25,7 +25,10 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
-use veluna_shell::log;
+use veluna_shell::{
+    log,
+    updates::{self, State},
+};
 use windows::{
     Win32::{
         Foundation::{HANDLE, LPARAM, WAIT_OBJECT_0, WPARAM},
@@ -63,7 +66,6 @@ const MAX_PACKAGE: u64 = 200 * 1024 * 1024;
 const SETTLED: Duration = Duration::from_secs(12);
 /// The new dock has this long to become healthy.
 const PATIENCE: Duration = Duration::from_secs(75);
-const OFFER_AGAIN: Duration = Duration::from_secs(60 * 60);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DETACHED: u32 = 0x0000_0008 | 0x0000_0200;
 /// What an installation consists of; nothing else in its folder is touched.
@@ -99,11 +101,12 @@ struct Manifest {
 struct Ready {
     version: String,
     folder: PathBuf,
-    offered: Option<Instant>,
 }
 
 static READY: Mutex<Option<Ready>> = Mutex::new(None);
 static LOOKING: AtomicBool = AtomicBool::new(false);
+/// The offer was closed: quiet until the dock starts again.
+static CLOSED: AtomicBool = AtomicBool::new(false);
 
 fn home() -> Result<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA").context("no LOCALAPPDATA")?;
@@ -199,13 +202,26 @@ pub fn look() {
         .name("veluna-update".into())
         .spawn(|| {
             veluna_shell::power::set_thread_efficiency(true);
+            updates::set_state(State::Looking, "");
             match find() {
                 Ok(Some(ready)) => {
                     log::line(&format!("update ready: {}", ready.version));
+                    updates::set_state(State::Ready, &ready.version);
                     *READY.lock().unwrap_or_else(PoisonError::into_inner) = Some(ready);
                 }
-                Ok(None) => log::line("update: this is the newest version"),
-                Err(error) => log::line(&format!("update: {error:#}")),
+                Ok(None) => {
+                    log::line("update: this is the newest version");
+                    updates::set_state(State::Newest, env!("CARGO_PKG_VERSION"));
+                }
+                Err(error) => {
+                    log::line(&format!("update: {error:#}"));
+                    // What was found before still waits.
+                    let ready = READY.lock().unwrap_or_else(PoisonError::into_inner);
+                    match ready.as_ref() {
+                        Some(ready) => updates::set_state(State::Ready, &ready.version),
+                        None => updates::set_state(State::Failed, ""),
+                    }
+                }
             }
             LOOKING.store(false, Ordering::Release);
         });
@@ -253,7 +269,7 @@ fn find() -> Result<Option<Ready>> {
     }
     let folder = home.join(&manifest.version);
     let ready = |folder: PathBuf, version: String| {
-        Ok(Some(Ready { version, folder, offered: None }))
+        Ok(Some(Ready { version, folder }))
     };
     // Unpacked before and only waiting for the user's yes.
     let seal = folder.with_extension("tamom");
@@ -296,29 +312,62 @@ fn whole(folder: &Path) -> bool {
     NEEDED.iter().all(|part| folder.join(part).is_file())
 }
 
-/// Not now: offered again tomorrow.
-pub fn later() {
-    if let Some(ready) = READY.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
-        ready.offered = Some(Instant::now() + Duration::from_secs(23 * 60 * 60));
-    }
+/// Finds a newer version that is already unpacked and only waits for the
+/// user's yes, so that it is offered again as soon as the PC is back on.
+pub fn recall() {
+    let _ = thread::Builder::new()
+        .name("veluna-update".into())
+        .spawn(|| {
+            let Some(ready) = home().ok().and_then(|home| waiting(&home)) else {
+                return;
+            };
+            updates::set_state(State::Ready, &ready.version);
+            READY
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get_or_insert(ready);
+        });
 }
 
-/// The version to offer now: at once, and every hour until it is installed.
-pub fn offer_due() -> Option<String> {
-    let mut ready = READY.try_lock().ok()?;
-    let ready = ready.as_mut()?;
-    if ready
-        .offered
-        .is_some_and(|offered| offered.elapsed() < OFFER_AGAIN)
-    {
-        return None;
+/// The newest unpacked version in `home`. A folder gets a version for its
+/// name only once everything in it was checked.
+fn waiting(home: &Path) -> Option<Ready> {
+    let own = parse(env!("CARGO_PKG_VERSION"))?;
+    fs::read_dir(home)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let version = entry.file_name().into_string().ok()?;
+            let number = parse(&version).filter(|number| *number > own)?;
+            let folder = entry.path();
+            (whole(&folder) && !refused(home, &version))
+                .then_some((number, Ready { version, folder }))
+        })
+        .max_by_key(|(number, _)| *number)
+        .map(|(_, ready)| ready)
+}
+
+/// Not now: quiet until the next start. Settings goes on offering it.
+pub fn later() {
+    CLOSED.store(true, Ordering::Relaxed);
+}
+
+/// The version to offer, when it is another one than is `shown`.
+pub fn offer(shown: Option<&str>) -> Option<Option<String>> {
+    if CLOSED.load(Ordering::Relaxed) {
+        return shown.is_some().then_some(None);
     }
-    ready.offered = Some(Instant::now());
-    Some(ready.version.clone())
+    let ready = READY.try_lock().ok()?;
+    let version = ready.as_ref().map(|ready| ready.version.as_str());
+    (version != shown).then(|| version.map(str::to_owned))
 }
 
 /// The user asked for it: the new version takes over from here.
 pub fn install() {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let started = (|| -> Result<()> {
         let ready = READY.lock().unwrap_or_else(PoisonError::into_inner);
         let ready = ready.as_ref().context("tayyor versiya yo'q")?;
@@ -333,6 +382,10 @@ pub fn install() {
     })();
     if let Err(error) = started {
         log::line(&format!("update could not start: {error:#}"));
+        STARTED.store(false, Ordering::Release);
+    } else {
+        // Nothing more to answer; the new version starts in a moment.
+        later();
     }
 }
 
@@ -752,6 +805,31 @@ mod tests {
         for odd in ["", "1.2", "1.2.3.4", "1.2.x", "v1.2.3", "1..3", "-1.2.3"] {
             assert_eq!(parse(odd), None, "{odd}");
         }
+    }
+
+    #[test]
+    fn an_unpacked_version_waits_for_the_next_start() -> Result<()> {
+        let home = folder("home")?;
+        assert!(waiting(&home).is_none());
+        for (name, parts) in [
+            ("0.0.1", &NEEDED[..]),
+            ("90.0.1", &NEEDED[..]),
+            ("90.0.10", &NEEDED[..]),
+            ("90.0.11", &NEEDED[..1]),
+            ("90.0.12", &NEEDED[..]),
+            ("90.0.13.ochilmoqda", &NEEDED[..]),
+        ] {
+            for part in parts {
+                let file = home.join(name).join(part);
+                fs::create_dir_all(file.parent().context("no folder")?)?;
+                fs::write(file, "")?;
+            }
+        }
+        fs::write(home.join("yaroqsiz.txt"), "90.0.12\n")?;
+        // Not an older one, one half unpacked, or one that failed before.
+        assert_eq!(waiting(&home).map(|ready| ready.version).as_deref(), Some("90.0.10"));
+        fs::remove_dir_all(home)?;
+        Ok(())
     }
 
     #[test]

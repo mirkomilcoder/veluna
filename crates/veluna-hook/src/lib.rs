@@ -25,17 +25,25 @@
 //! installed by a game launcher, and Windows does not load a hook module
 //! that refuses. Their minimizes still fly, from the minimize event.
 
-use std::ffi::c_void;
+use std::{
+    ffi::c_void,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use windows::{
     Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
-        System::LibraryLoader::GetModuleFileNameW,
+        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM},
+        Graphics::Gdi::ScreenToClient,
+        System::{LibraryLoader::GetModuleFileNameW, Threading::GetCurrentThreadId},
+        UI::Controls::{LVHITTESTINFO, LVIS_SELECTED, LVITEMW, LVM_HITTEST, LVM_SETITEMSTATE},
+        UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT},
         UI::WindowsAndMessaging::{
-            CallNextHookEx, FindWindowW, GA_ROOT, GetAncestor, GetWindowThreadProcessId,
-            HCBT_MINMAX, IsIconic, IsWindowVisible, RegisterWindowMessageW, SMTO_ABORTIFHUNG,
-            SMTO_NORMAL, SW_FORCEMINIMIZE, SW_MINIMIZE, SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE,
-            SendMessageTimeoutW,
+            AllowSetForegroundWindow, CallNextHookEx, FindWindowW, GA_ROOT, GetAncestor,
+            GetClassNameW, GetParent, GetWindowThreadProcessId, HC_ACTION, HCBT_MINMAX,
+            IsHungAppWindow, IsIconic, IsWindowVisible, MOUSEHOOKSTRUCT, PostMessageW,
+            RegisterWindowMessageW, SMTO_ABORTIFHUNG, SMTO_NORMAL, SW_FORCEMINIMIZE, SW_MINIMIZE,
+            SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE, SendMessageTimeoutW, SendMessageW,
+            WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
         },
     },
     core::{BOOL, PCWSTR, w},
@@ -166,9 +174,234 @@ unsafe fn tell_dock(window: HWND) {
     }
 }
 
+/// The message a right-click on the desktop posts to the dock:
+/// `veluna::desktop_menu::MESSAGE`. `lParam` is the place on screen.
+const DESKTOP_MENU: PCWSTR = w!("Veluna.DesktopMenu");
+/// A right button went down on the empty desktop: its release is ours too.
+static PRESSED: AtomicBool = AtomicBool::new(false);
+
+/// The `WH_MOUSE` hook procedure of the thread the desktop's icons live on.
+/// A right-click on the empty desktop opens the dock's menu; on an icon, with
+/// Shift held or without the dock, it stays with Windows.
+///
+/// # Safety
+///
+/// Called by Windows as a hook procedure, with the arguments it documents.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn veluna_desktop_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let message = w.0 as u32;
+    if u32::try_from(code) == Ok(HC_ACTION)
+        && matches!(message, WM_RBUTTONDOWN | WM_RBUTTONDBLCLK | WM_RBUTTONUP)
+        && l.0 != 0
+    {
+        // SAFETY: For these messages `lParam` is a valid `MOUSEHOOKSTRUCT`.
+        let mouse = unsafe { &*(l.0 as *const MOUSEHOOKSTRUCT) };
+        if message == WM_RBUTTONUP {
+            if PRESSED.swap(false, Ordering::Relaxed) {
+                // SAFETY: Looks the dock up and posts; both may fail harmlessly.
+                unsafe { ask_for_menu(mouse.pt) };
+                return LRESULT(1);
+            }
+        } else {
+            // SAFETY: Window queries on this thread, which owns the desktop.
+            // Shift asks for Windows' own menu.
+            let ours = unsafe {
+                GetKeyState(i32::from(VK_SHIFT.0)) >= 0
+                    && on_empty_desktop(mouse.hwnd, mouse.pt)
+                    && dock().is_some()
+            };
+            PRESSED.store(ours, Ordering::Relaxed);
+            if ours {
+                // SAFETY: The desktop's own list, on its thread.
+                unsafe { select_nothing(mouse.hwnd) };
+                return LRESULT(1);
+            }
+        }
+    }
+    // SAFETY: Passes the call on unchanged.
+    unsafe { CallNextHookEx(None, code, w, l) }
+}
+
+unsafe fn dock() -> Option<HWND> {
+    // SAFETY: Read-only lookup by a constant class.
+    let dock = unsafe { FindWindowW(DOCK_WINDOW_CLASS, PCWSTR::null()) }.ok()?;
+    // SAFETY: Read-only query. A dock that hangs leaves the click to Windows.
+    (!unsafe { IsHungAppWindow(dock) }.as_bool()).then_some(dock)
+}
+
+/// A click beside the icons lets go of them, as it does without the hook.
+unsafe fn select_nothing(list: HWND) {
+    let item = LVITEMW {
+        stateMask: LVIS_SELECTED,
+        ..Default::default()
+    };
+    // SAFETY: The list belongs to this thread and only reads the structure;
+    // the window without a list ignores the message.
+    unsafe {
+        if is_class(list, w!("SysListView32")) {
+            SendMessageW(
+                list,
+                LVM_SETITEMSTATE,
+                Some(WPARAM(usize::MAX)),
+                Some(LPARAM(&raw const item as isize)),
+            );
+        }
+    }
+}
+
+unsafe fn on_empty_desktop(window: HWND, at: POINT) -> bool {
+    // SAFETY: Read-only queries; the hit test goes to a window of this
+    // thread, so the structure it fills in is in its own memory.
+    unsafe {
+        if is_class(window, w!("SHELLDLL_DefView")) {
+            // The icons are hidden.
+            return GetParent(window).is_ok_and(is_desktop);
+        }
+        let on_desktop = is_class(window, w!("SysListView32"))
+            && GetParent(window).is_ok_and(|host| {
+                is_class(host, w!("SHELLDLL_DefView")) && GetParent(host).is_ok_and(is_desktop)
+            });
+        if !on_desktop || GetWindowThreadProcessId(window, None) != GetCurrentThreadId() {
+            return false;
+        }
+        let mut hit = LVHITTESTINFO {
+            pt: at,
+            iItem: -1,
+            ..Default::default()
+        };
+        if !ScreenToClient(window, &mut hit.pt).as_bool() {
+            return false;
+        }
+        SendMessageW(
+            window,
+            LVM_HITTEST,
+            Some(WPARAM(0)),
+            Some(LPARAM(&raw mut hit as isize)),
+        )
+        .0 == -1
+    }
+}
+
+/// The two windows Explorer keeps the desktop in, not a folder's window.
+fn is_desktop(window: HWND) -> bool {
+    is_class(window, w!("Progman")) || is_class(window, w!("WorkerW"))
+}
+
+fn is_class(window: HWND, class: PCWSTR) -> bool {
+    let mut name = [0u16; 32];
+    // SAFETY: Writes at most the buffer's length; the class is a constant.
+    unsafe {
+        let length = GetClassNameW(window, &mut name) as usize;
+        name[..length] == *class.as_wide()
+    }
+}
+
+unsafe fn ask_for_menu(at: POINT) {
+    // SAFETY: Read-only queries, a right the click gave this program, and a
+    // posted message.
+    unsafe {
+        let Some(dock) = dock() else {
+            return;
+        };
+        let mut process = 0;
+        GetWindowThreadProcessId(dock, Some(&raw mut process));
+        // So that the menu can take the keyboard.
+        let _ = AllowSetForegroundWindow(process);
+        let place = (at.x & 0xFFFF) | (at.y & 0xFFFF) << 16;
+        let _ = PostMessageW(
+            Some(dock),
+            RegisterWindowMessageW(DESKTOP_MENU),
+            WPARAM(0),
+            LPARAM(place as isize),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A desktop of this test's own, never shown and found by nobody else.
+    #[test]
+    fn only_the_empty_part_of_the_desktop_opens_the_menu() {
+        use windows::Win32::{
+            Foundation::RECT,
+            Graphics::Gdi::ClientToScreen,
+            UI::{
+                Controls::{InitCommonControls, LVIF_TEXT, LVM_GETITEMRECT, LVM_INSERTITEMW},
+                WindowsAndMessaging::{
+                    CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_MESSAGE, RegisterClassW,
+                    WINDOW_STYLE, WNDCLASSW, WS_CHILD, WS_POPUP,
+                },
+            },
+        };
+        unsafe extern "system" fn plain(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            // SAFETY: The arguments are passed on.
+            unsafe { DefWindowProcW(h, m, w, l) }
+        }
+        let window = |class: PCWSTR, style: WINDOW_STYLE, parent: HWND| {
+            let new = WNDCLASSW {
+                lpfnWndProc: Some(plain),
+                lpszClassName: class,
+                ..Default::default()
+            };
+            // SAFETY: Windows of this test; the list keeps the system's class.
+            unsafe {
+                if class.as_wide() != w!("SysListView32").as_wide() {
+                    RegisterClassW(&new);
+                }
+                CreateWindowExW(
+                    Default::default(),
+                    class,
+                    None,
+                    style,
+                    0,
+                    0,
+                    400,
+                    300,
+                    Some(parent),
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap()
+            }
+        };
+        // SAFETY: Every message goes to this thread's own windows.
+        unsafe {
+            InitCommonControls();
+            for (top, expected) in [(w!("WorkerW"), true), (w!("VelunaTestFolder"), false)] {
+                let top = window(top, WS_POPUP, HWND_MESSAGE);
+                let host = window(w!("SHELLDLL_DefView"), WS_CHILD, top);
+                let list = window(w!("SysListView32"), WS_CHILD, host);
+                let mut name: Vec<u16> = "Icon\0".encode_utf16().collect();
+                let item = LVITEMW {
+                    mask: LVIF_TEXT,
+                    pszText: windows::core::PWSTR(name.as_mut_ptr()),
+                    state: LVIS_SELECTED,
+                    stateMask: LVIS_SELECTED,
+                    ..Default::default()
+                };
+                let send = |message, w, l| SendMessageW(list, message, Some(WPARAM(w)), Some(l));
+                send(LVM_INSERTITEMW, 0, LPARAM(&raw const item as isize));
+                let mut icon = RECT::default();
+                send(LVM_GETITEMRECT, 0, LPARAM(&raw mut icon as isize));
+                assert!(icon.right > icon.left && icon.right < 380, "{icon:?}");
+                let place = |x, y| {
+                    let mut at = POINT { x, y };
+                    let _ = ClientToScreen(list, &mut at);
+                    at
+                };
+                let middle = place((icon.left + icon.right) / 2, (icon.top + icon.bottom) / 2);
+                assert!(!on_empty_desktop(list, middle), "an icon keeps its menu");
+                assert_eq!(on_empty_desktop(list, place(390, 290)), expected);
+                assert_eq!(on_empty_desktop(host, place(390, 290)), expected);
+                assert!(!on_empty_desktop(top, place(390, 290)));
+                select_nothing(list);
+                DestroyWindow(top).unwrap();
+            }
+        }
+    }
     use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_RESTORE, SW_SHOWNORMAL};
 
     fn utf16(path: &str) -> Vec<u16> {

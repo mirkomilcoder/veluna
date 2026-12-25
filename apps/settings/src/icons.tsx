@@ -75,11 +75,11 @@ const GLYPHS: Record<SectionId, ReactNode> = {
   ),
 };
 
-export function SectionIcon({ section }: { section: SectionId }) {
+export function SectionIcon({ section, size = 22 }: { section: SectionId; size?: number }) {
   const [top, bottom] = TILES[section];
-  const gradient = `tile-${section}`;
+  const gradient = `tile-${section}-${size}`;
   return (
-    <svg className="nav-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+    <svg className="nav-icon" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
       <defs>
         <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={top} />

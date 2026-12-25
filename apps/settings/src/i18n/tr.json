@@ -68,6 +68,8 @@
   "magnificationHint": "İşaretçi üzerlerinden geçerken simgeler büyür.",
   "windowSwitcher": "Veluna pencere değiştirici",
   "windowSwitcherHint": "Alt+Tab ve Win+Tab, Veluna'nın değiştiricisini ve genel görünümünü açar",
+  "desktopMenu": "Masaüstü menüsü",
+  "desktopMenuHint": "Boş masaüstüne sağ tıklamak Veluna menüsünü açar. Shift ile Windows menüsü açılır.",
   "magnifiedSize": "Büyütülmüş boyut",
   "dockPosition": "Ekrandaki konum",
   "dockPositionLeft": "Sol",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "Canlı",
   "wallpaperLivingHint": "Veluna'nın ipek şeridi simgelerin arkasında yavaşça hareket eder. Bir pencere masaüstünü kapladığında ve enerji tasarrufunda durur.",
   "checkUpdates": "Güncellemeleri otomatik denetle",
-  "checkUpdatesHint": "Günde bir kez GitHub'a bakar ve yeni sürümü önerir. Siz onaylamadan hiçbir şey yüklenmez; bir sürüm çalışmazsa önceki geri gelir."
+  "checkUpdatesHint": "Günde bir kez GitHub'a bakar ve yeni sürümü önerir. Siz onaylamadan hiçbir şey yüklenmez; bir sürüm çalışmazsa önceki geri gelir.",
+  "settingsFind": "Ayarlarda ara",
+  "settingsFindNone": "Bu adda bir ayar yok",
+  "updateArrived": "Güncelleme geldi",
+  "updateReady": "Veluna {version} hazır.",
+  "updateInstall": "Yükle",
+  "updateInstallHint": "Veluna kapanır ve yeni sürümle yeniden açılır. Açılmazsa eski sürüm geri gelir.",
+  "updateNow": "Şimdi denetle",
+  "updateLooking": "Denetleniyor…",
+  "updateNewest": "En yeni sürümü kullanıyorsunuz.",
+  "updateFailed": "Denetlenemedi. İnternet bağlantınıza bakıp yeniden deneyin.",
+  "updateNoDock": "Veluna çalışmıyor. Önce onu açın.",
+  "updateLastLook": "Son denetim: {time}",
+  "groupIcons": "Simgeler"
 }

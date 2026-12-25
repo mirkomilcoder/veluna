@@ -539,6 +539,21 @@ impl MenuBar {
         // without one: the widest, kept clear of the items, is the mascot's.
         let clear = px(16.0);
         let mut taken = [self.triggers_span, self.usage_span, self.shelf_span];
+        // The live island's own place, or right under the song's.
+        self.live_span = if self.triggers_span.width() > 0.0 {
+            self.triggers_span
+        } else {
+            let wide = px(96.0);
+            let left = match look.widgets.live_align() {
+                0.0 => left_end + clear,
+                1.0 => right - clear - wide,
+                _ => (width - wide) / 2.0,
+            };
+            Span { left, right: left + wide }
+        };
+        if look.widgets.island {
+            taken[0] = self.live_span;
+        }
         taken.sort_by(|a, b| a.left.total_cmp(&b.left));
         let mut gaps = Vec::with_capacity(4);
         let mut from = left_end;

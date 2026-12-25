@@ -161,6 +161,7 @@ impl Fixture {
             wallpaper: crate::wallpaper::Runner::default(),
             rest_side: 0,
             recent: Vec::new(),
+            task_view_looks: 0,
             mascot: None,
             companion: super::super::companion::State::default(),
             weather: super::super::weather::State::default(),

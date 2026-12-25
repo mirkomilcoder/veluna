@@ -118,6 +118,16 @@ impl MenuBar {
             scale: self.scale,
             visible: self.visible && (!self.auto_hide || self.revealed),
             taken: self.triggers_span.width() > 0.0 || self.panel == Some(super::Island::Notice),
+            align: self.widgets.live_align(),
+            at: self.bounds.left
+                + match self.widgets.live_align() {
+                    0.0 => self.live_span.left,
+                    1.0 => self.live_span.right,
+                    _ => (self.live_span.left + self.live_span.right) / 2.0,
+                }
+                .round() as i32,
+            notch: self.widgets.island_style == veluna_config::IslandStyle::Notch,
+            hover_opens: self.widgets.island_hover_expand,
         };
         let reading = crate::live::Reading {
             volume: self.status.volume.map(|volume| (volume.percent, volume.muted)),
@@ -129,6 +139,7 @@ impl MenuBar {
             },
             bluetooth: self.status.bluetooth_on,
             input: look.input.clone(),
+            input_switches: self.language.switches,
         };
         Some((place, reading))
     }

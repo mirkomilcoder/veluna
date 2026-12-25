@@ -68,6 +68,8 @@
   "magnificationHint": "Kursor ustidan o‘tganda ikonkalar kattalashadi.",
   "windowSwitcher": "Veluna oyna almashtirgichi",
   "windowSwitcherHint": "Alt+Tab va Win+Tab Veluna’ning o‘z oynalarini ochadi",
+  "desktopMenu": "Ish stoli menyusi",
+  "desktopMenuHint": "Ish stolining bo‘sh joyida o‘ng tugma Veluna menyusini ochadi. Shift bilan — Windows menyusi.",
   "magnifiedSize": "Kattalashgan o‘lcham",
   "dockPosition": "Ekrandagi joyi",
   "dockPositionLeft": "Chapda",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "Jonli",
   "wallpaperLivingHint": "Veluna ipak lentasi ikonkalar ortida sekin harakatlanadi. Oyna ish stolini yopganda va quvvat tejashda dam oladi.",
   "checkUpdates": "Yangilanishlarni avtomatik tekshirish",
-  "checkUpdatesHint": "GitHub’ni kuniga bir marta tekshirib, yangi versiyani taklif qiladi. Rozi bo‘lmaguningizcha hech narsa o‘rnatilmaydi, yangi versiya ishlamasa eskisi qaytadi."
+  "checkUpdatesHint": "GitHub’ni kuniga bir marta tekshirib, yangi versiyani taklif qiladi. Rozi bo‘lmaguningizcha hech narsa o‘rnatilmaydi, yangi versiya ishlamasa eskisi qaytadi.",
+  "settingsFind": "Sozlama qidirish",
+  "settingsFindNone": "Bunday sozlama topilmadi",
+  "updateArrived": "Yangilanish keldi",
+  "updateReady": "Veluna {version} tayyor.",
+  "updateInstall": "O‘rnatish",
+  "updateInstallHint": "Veluna yopilib, yangi versiyada qayta ochiladi. Yangisi ochilmasa, eskisi qaytadi.",
+  "updateNow": "Hozir tekshirish",
+  "updateLooking": "Tekshirilmoqda…",
+  "updateNewest": "Eng yangi versiya o‘rnatilgan.",
+  "updateFailed": "Tekshirib bo‘lmadi. Internetni ko‘rib, qayta urining.",
+  "updateNoDock": "Veluna ishlamayapti. Avval uni oching.",
+  "updateLastLook": "Oxirgi tekshiruv: {time}",
+  "groupIcons": "Ikonkalar"
 }

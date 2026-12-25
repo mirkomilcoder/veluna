@@ -68,6 +68,8 @@
   "magnificationHint": "Значки увеличиваются при наведении курсора.",
   "windowSwitcher": "Переключатель окон Veluna",
   "windowSwitcherHint": "Alt+Tab и Win+Tab открывают переключатель и обзор Veluna",
+  "desktopMenu": "Меню рабочего стола",
+  "desktopMenuHint": "Правый щелчок по пустому месту открывает меню Veluna. С Shift — меню Windows.",
   "magnifiedSize": "Размер увеличения",
   "dockPosition": "Позиция",
   "dockPositionLeft": "Слева",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "Живые",
   "wallpaperLivingHint": "Шёлковая лента Veluna медленно движется за значками. Она замирает, когда окно закрывает рабочий стол, и при экономии энергии.",
   "checkUpdates": "Проверять обновления автоматически",
-  "checkUpdatesHint": "Раз в день проверяет GitHub и предлагает новую версию. Без вашего согласия ничего не устанавливается, а при сбое возвращается прежняя версия."
+  "checkUpdatesHint": "Раз в день проверяет GitHub и предлагает новую версию. Без вашего согласия ничего не устанавливается, а при сбое возвращается прежняя версия.",
+  "settingsFind": "Поиск настроек",
+  "settingsFindNone": "Такой настройки нет",
+  "updateArrived": "Пришло обновление",
+  "updateReady": "Veluna {version} готова.",
+  "updateInstall": "Установить",
+  "updateInstallHint": "Veluna закроется и откроется в новой версии. Если она не запустится, вернётся прежняя.",
+  "updateNow": "Проверить сейчас",
+  "updateLooking": "Проверка…",
+  "updateNewest": "У вас последняя версия.",
+  "updateFailed": "Не удалось проверить. Проверьте интернет и попробуйте ещё раз.",
+  "updateNoDock": "Veluna не запущена. Сначала откройте её.",
+  "updateLastLook": "Последняя проверка: {time}",
+  "groupIcons": "Значки"
 }

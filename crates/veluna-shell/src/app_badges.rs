@@ -46,11 +46,12 @@ pub enum Badge {
 }
 
 impl Badge {
-    /// The text in the badge: the count, or `99+`; nothing for a dot.
+    /// The text in the badge: the count, or its thousands; nothing for a dot.
     #[must_use]
     pub fn text(self) -> String {
         match self {
-            Self::Count(count) if count > 99 => "99+".to_owned(),
+            Self::Count(count) if count > 99_999 => "99K+".to_owned(),
+            Self::Count(count) if count > 999 => format!("{}K", count / 1000),
             Self::Count(count) => count.to_string(),
             Self::Dot => String::new(),
         }
@@ -444,7 +445,9 @@ mod tests {
         assert_eq!(parse(r#"<badge value="none"/>"#), None);
         assert_eq!(parse("<badge/>"), None);
         assert_eq!(parse(""), None);
-        assert_eq!(Badge::Count(4000).text(), "99+");
+        assert_eq!(Badge::Count(128).text(), "128");
+        assert_eq!(Badge::Count(2587).text(), "2K");
+        assert_eq!(Badge::Count(400_000).text(), "99K+");
         assert_eq!(Badge::Count(7).text(), "7");
         assert_eq!(Badge::Dot.text(), "");
     }

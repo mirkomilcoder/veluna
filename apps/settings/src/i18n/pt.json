@@ -68,6 +68,8 @@
   "magnificationHint": "Os ícones aumentam quando o ponteiro passa sobre eles.",
   "windowSwitcher": "Alternador de janelas do Veluna",
   "windowSwitcherHint": "Alt+Tab e Win+Tab abrem o alternador e a visão geral do Veluna",
+  "desktopMenu": "Menu da área de trabalho",
+  "desktopMenuHint": "O clique direito na área vazia abre o menu do Veluna. Com Shift, o do Windows.",
   "magnifiedSize": "Tamanho ampliado",
   "dockPosition": "Posição na tela",
   "dockPositionLeft": "Esquerda",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "Em movimento",
   "wallpaperLivingHint": "A fita de seda do Veluna se move devagar atrás dos ícones. Ela descansa quando uma janela cobre a área de trabalho e na economia de energia.",
   "checkUpdates": "Verificar atualizações automaticamente",
-  "checkUpdatesHint": "Consulta o GitHub uma vez por dia e oferece a nova versão. Nada é instalado sem sua permissão e, se uma versão falhar, a anterior volta."
+  "checkUpdatesHint": "Consulta o GitHub uma vez por dia e oferece a nova versão. Nada é instalado sem sua permissão e, se uma versão falhar, a anterior volta.",
+  "settingsFind": "Procurar definições",
+  "settingsFindNone": "Nenhuma definição com esse nome",
+  "updateArrived": "Chegou uma atualização",
+  "updateReady": "O Veluna {version} está pronto.",
+  "updateInstall": "Instalar",
+  "updateInstallHint": "O Veluna fecha e volta a abrir na nova versão. Se não arrancar, a anterior regressa.",
+  "updateNow": "Verificar agora",
+  "updateLooking": "A verificar…",
+  "updateNewest": "Tem a versão mais recente.",
+  "updateFailed": "Não foi possível verificar. Veja a ligação à internet e tente de novo.",
+  "updateNoDock": "O Veluna não está aberto. Abra-o primeiro.",
+  "updateLastLook": "Última verificação: {time}",
+  "groupIcons": "Ícones"
 }

@@ -40,14 +40,14 @@ use windows::{
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
                 EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_LOCATIONCHANGE,
-                EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-                EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
-                FindWindowW, GetMessageW, IDC_ARROW, KillTimer, LoadCursorW, MSG, PM_REMOVE,
-                PeekMessageW, PostMessageW, RegisterClassW, RegisterShellHookWindow,
-                RegisterWindowMessageW, SetTimer, TranslateMessage, WINDOW_EX_STYLE,
-                WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_QUIT, WNDCLASSW,
-                WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-                WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+                EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
+                EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+                EVENT_SYSTEM_MOVESIZEEND, FindWindowW, GetMessageW, IDC_ARROW, KillTimer,
+                LoadCursorW, MSG, PM_REMOVE, PeekMessageW, PostMessageW, RegisterClassW,
+                RegisterShellHookWindow, RegisterWindowMessageW, SetTimer, TranslateMessage,
+                WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_QUIT,
+                WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
@@ -404,6 +404,7 @@ pub fn run() -> Result<()> {
             live: None,
             wallpaper: crate::wallpaper::Runner::default(),
             recent: Vec::new(),
+            task_view_looks: 0,
             mascot: None,
             companion: super::companion::State::default(),
             weather: super::weather::State::default(),
@@ -428,6 +429,9 @@ pub fn run() -> Result<()> {
             last_frame: Instant::now(),
         };
         let _ = TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
+        let _ = super::UPDATE_ASKED.set(RegisterWindowMessageW(
+            veluna_shell::dock_link::UPDATE_ASKED,
+        ));
         let _ = CONFIG_CHANGED.set(RegisterWindowMessageW(
             veluna_shell::dock_link::CONFIG_CHANGED,
         ));
@@ -567,6 +571,9 @@ pub fn run() -> Result<()> {
         DROP_WINDOW.store(input.0 as isize, Ordering::Relaxed);
 
         app.schedule_backdrop_recovery();
+        if app.config.check_updates {
+            crate::update::recall();
+        }
         app.schedule_update();
         crate::search_worker::launch(app.config.search.enabled);
         app.sync_break_timer();
@@ -613,6 +620,7 @@ pub fn run() -> Result<()> {
     }
     // Out of the other programs before the dock is gone.
     crate::minimize_hook::set_enabled(false);
+    crate::desktop_menu::set_enabled(false);
     // Start opened on another display goes back where Windows keeps it.
     veluna_shell::launcher::restore_start_menu();
     veluna_shell::osd::take_over(false);
@@ -705,11 +713,14 @@ impl App {
             GetAsyncKeyState(i32::from(VK_MENU.0)) < 0 && GetAsyncKeyState(i32::from(VK_TAB.0)) < 0
         };
         self.flights.retain_mut(|flight| {
-            if switching || !flight.is_current(foreground) {
-                return false;
+            let current = !switching && flight.is_current(foreground);
+            let going = current && flight.step(gfx, now);
+            // One window comes to the front at a time.
+            if current && restore.is_some() && flight.restore_due(!going) {
+                return true;
             }
-            let going = flight.step(gfx, now);
-            if flight.take_restore(!going) {
+            // Given up: the window stays in the dock, with its picture.
+            if current && flight.take_restore(!going) {
                 // Re-assert disabled DWM transitions immediately before handing
                 // back to the real window so apps that reset the attribute
                 // (e.g. Firefox) do not play Windows' restore zoom over genie.
@@ -724,6 +735,11 @@ impl App {
             }
             going
         });
+        if let Some(hwnd) = restore {
+            for flight in &mut self.flights {
+                flight.expect_front(hwnd);
+            }
+        }
         if self.flights.len() != flying {
             // Confirm the windows really are minimized, or restored.
             // SAFETY: Timer on our own window.

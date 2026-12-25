@@ -1,6 +1,11 @@
 //! Opens Veluna's Alt+Tab switcher and Win+Tab overview, and brings what is
 //! chosen in them to the front.
 
+use std::sync::{
+    Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering},
+};
+
 use anyhow::Result;
 use veluna_shell::{
     switch_keys::{self, Command},
@@ -9,8 +14,9 @@ use veluna_shell::{
 use windows::{
     UI::Composition::CompositionSurfaceBrush,
     Win32::{
-        Foundation::{HWND, POINT},
-        UI::WindowsAndMessaging::GetCursorPos,
+        Foundation::{HWND, LPARAM, POINT, WPARAM},
+        System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
+        UI::WindowsAndMessaging::{GetCursorPos, PostMessageW},
     },
 };
 
@@ -29,6 +35,67 @@ fn pointer_monitor() -> Option<system::Monitor> {
     // SAFETY: Writes only the local point.
     unsafe { GetCursorPos(&mut point).ok()? };
     system::monitor_at(point).or_else(system::primary_monitor)
+}
+
+/// What the worker read, until the dock takes it.
+static SPACES: Mutex<Option<Vec<overview::SpaceCard>>> = Mutex::new(None);
+static READING_SPACES: AtomicBool = AtomicBool::new(false);
+
+/// Reads the desktops on a thread of its own: Explorer is asked about every
+/// window, and may take a second to answer while it is busy. `target` gets
+/// `SPACES_READY`.
+fn ask_spaces(target: HWND, front: Option<isize>) {
+    if READING_SPACES.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let target = target.0 as isize;
+    let started = std::thread::Builder::new()
+        .name("veluna-spaces".into())
+        .spawn(move || {
+            // SAFETY: Balanced on this thread; the window may be gone, and then
+            // nothing is posted.
+            unsafe {
+                let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+                let cards = spaces(front);
+                if com {
+                    CoUninitialize();
+                }
+                *SPACES.lock().unwrap_or_else(PoisonError::into_inner) = Some(cards);
+                READING_SPACES.store(false, Ordering::Release);
+                let _ = PostMessageW(
+                    Some(HWND(target as *mut _)),
+                    super::SPACES_READY,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        });
+    if started.is_err() {
+        READING_SPACES.store(false, Ordering::Release);
+    }
+}
+
+/// The desktops without the apps on them, which takes no time.
+fn bare_spaces() -> Vec<overview::SpaceCard> {
+    let mut cards: Vec<_> = veluna_shell::desktops::list(None)
+        .into_iter()
+        .enumerate()
+        .map(|(index, desktop)| overview::SpaceCard {
+            name: desktop
+                .name
+                .unwrap_or_else(|| crate::strings::desktop_name(index + 1)),
+            current: desktop.current,
+            ids: Vec::new(),
+        })
+        .collect();
+    if cards.is_empty() {
+        cards.push(overview::SpaceCard {
+            name: crate::strings::desktop_name(1),
+            current: true,
+            ids: Vec::new(),
+        });
+    }
+    cards
 }
 
 /// The virtual desktops with the apps open on each; always at least one.
@@ -285,14 +352,30 @@ impl App {
                 id: window.app_id.clone(),
             })
             .collect();
-        let spaces = spaces(items.first().map(|item| item.hwnd));
-        let mut ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
-        ids.extend(spaces.iter().flat_map(|space| space.ids.iter().cloned()));
+        ask_spaces(self.input, items.first().map(|item| item.hwnd));
+        let ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
         let icons = self.icon_brushes(&ids, 20.0 * monitor.scale)?;
         let mut above = vec![self.input];
         above.extend(self.overlay_windows());
-        self.overview = Some(Overview::open(&gfx, monitor, items, spaces, icons, &above)?);
+        self.overview = Some(Overview::open(&gfx, monitor, items, bare_spaces(), icons, &above)?);
         Ok(None)
+    }
+
+    /// The desktops the overview asked for have been read.
+    pub(super) fn spaces_ready(&mut self) -> Result<()> {
+        let cards = SPACES.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let (Some(cards), Some(scale)) =
+            (cards, self.overview.as_ref().map(Overview::scale))
+        else {
+            return Ok(());
+        };
+        let ids: Vec<String> = cards.iter().flat_map(|card| card.ids.iter().cloned()).collect();
+        let icons = self.icon_brushes(&ids, 20.0 * scale)?;
+        let gfx = self.gfx.clone();
+        if let Some(overview) = &mut self.overview {
+            overview.set_spaces(&gfx, cards, &icons)?;
+        }
+        Ok(())
     }
 
     /// Our own bar and dock.

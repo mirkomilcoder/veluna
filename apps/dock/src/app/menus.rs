@@ -83,6 +83,30 @@ pub(super) fn run_outside(outside: Outside) {
             page,
             point: (point.x, point.y),
         }),
+        Outside::DesktopMenu { gfx, look, at } => {
+            use crate::desktop_menu::{Choice, open_terminal, rows};
+            use veluna_shell::desktop_view;
+            let (items, choices) = rows(desktop_view::state(), desktop_view::can_paste(), at);
+            let chosen = menu::show_at_pointer(&gfx, main_window(), &items, at, look);
+            let Some(choice) = chosen.and_then(|command| choices.get(command as usize - 1)) else {
+                return;
+            };
+            match choice.clone() {
+                Choice::Desktop(task) => desktop_view::run(task),
+                Choice::Terminal => open_terminal(),
+                Choice::Display => submit(ShellAction::Open {
+                    id: "ms-settings:display".into(),
+                }),
+                Choice::Wallpaper => submit(ShellAction::Settings {
+                    page: SettingsPage::Appearance,
+                    point: (at.x, at.y),
+                }),
+                Choice::Settings => submit(ShellAction::Settings {
+                    page: SettingsPage::Any,
+                    point: (at.x, at.y),
+                }),
+            }
+        }
         Outside::InputMenu {
             gfx,
             anchor,
@@ -1101,6 +1125,7 @@ mod tests {
                 MenuItem::Action { label, .. } => label.as_str(),
                 MenuItem::Header(label) => label.as_str(),
                 MenuItem::Separator => "---",
+                MenuItem::Entry(_) => "",
             })
             .collect()
     }

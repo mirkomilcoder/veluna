@@ -15,12 +15,12 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
 use veluna_shell::{
     files, jumplist, launcher,
     pins::{self, unpin_from_taskbar},
     recycle_bin, tracker,
 };
-use serde::{Deserialize, Serialize};
 use windows::Win32::{
     Foundation::{HANDLE, HWND, WAIT_TIMEOUT},
     System::{
@@ -42,6 +42,8 @@ pub enum SettingsPage {
     Any,
     /// The weather options of the Dock page.
     Weather,
+    /// The Appearance page, with the wallpapers.
+    Appearance,
     /// The Island page.
     Island,
     /// The phrases, on the menu bar page or among the Dock's cards.
@@ -124,6 +126,9 @@ impl Action {
                     SettingsPage::Any => {}
                     SettingsPage::Weather => {
                         command.arg("--weather");
+                    }
+                    SettingsPage::Appearance => {
+                        command.args(["--section", "appearance"]);
                     }
                     SettingsPage::Island => {
                         command.args(["--section", "island"]);

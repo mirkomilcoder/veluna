@@ -223,7 +223,9 @@ fn room(placement: Placement, anchor: POINT, work: RECT) -> u32 {
     let height = match placement {
         Placement::Above => anchor.y - work.top,
         Placement::Below => work.bottom - anchor.y,
-        Placement::Left | Placement::Right => work.bottom - work.top,
+        Placement::Left | Placement::Right | Placement::Corner | Placement::Beside(_) => {
+            work.bottom - work.top
+        }
     };
     u32::try_from(height).unwrap_or(0)
 }

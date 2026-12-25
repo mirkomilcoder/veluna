@@ -74,7 +74,7 @@ float4 silk(Pixel i) : SV_Target {
     // Threads of the weave: seen only where the light rakes across the sheet,
     // and never finer than the pixels can show.
     float w = v * 150 + 1.6 * sin(5 * u), fine = saturate(1.2 - fwidth(w) * .9);
-    sheen *= 1 + .10 * fine * sin(w * 6.2832);
+    sheen *= 1 + .05 * fine * sin(w * 6.2832);
     c += sheen * float3(62, 64, 96);
     // A band of light that travels down the ribbon now and then.
     float run = u * 1.15 + (v - .5) * .16 - (frac(t * .055 + light.y * .13) * 2.6 - .8);
@@ -86,7 +86,9 @@ float4 silk(Pixel i) : SV_Target {
     float2 glow = exp(-side / thin) * .9 + exp(-side / .075) * .42;
     glow *= 1 + .9 * ray;
     c += dot(glow, light.zw) * lerp(float3(150, 140, 255), float3(110, 225, 255), u);
-    return float4((c * vignette(p) + grain(i.at.xy)) / 255, 1);
+    // The last pixel of the sheet is as solid as the part of it it covers.
+    float cover = saturate(min(side.x, side.y) / max(fwidth(v), 1e-5));
+    return float4((c * vignette(p) + grain(i.at.xy)) / 255, cover);
 }
 float4 shade(Pixel i) : SV_Target {
     float out_ = max(-i.uv.y, i.uv.y - 1);

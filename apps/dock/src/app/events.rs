@@ -36,12 +36,12 @@ use super::{
     MEDIA_CHANGED, MEDIA_GAP_TIMER, MEDIA_PROGRESS_TIMER, MENU_BAR_START, Outside,
     PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PINS_CHANGED,
     PINS_DELAY_MS, PINS_READ, PINS_TIMER, PREVIEW_TIMER, REFRESH_DELAY_MS, REFRESH_TIMER,
-    SHELL_HOOK, SPI_SETWORKAREA, SPRING_TIMER, STAND_IN_TIMER, START_FROM_KEY, SWITCH_COMMAND,
+    SHELL_HOOK, SPI_SETWORKAREA, SPRING_TIMER, STAND_IN_TIMER, START_FROM_KEY,
     STATUS_AUDIO_CHANGED, STATUS_BLUETOOTH_CHANGED, STATUS_NETWORK_CHANGED,
-    STATUS_REGISTRY_CHANGED, SWITCHER_TIMER, SYNC_DELAY_MS, SYNC_TIMER, TASKBAR_CREATED,
-    TASKBAR_DELAY_MS, TASKBAR_PREFS_CHANGED, TASKBAR_TAKEN, TASKBAR_TIMER, TRIM_TIMER,
-    UPDATE_TIMER, USAGE_CHANGED, USAGE_TIMER, WELCOME_TIMER, WM_MOUSELEAVE, WM_POWERBROADCAST,
-    app_busy,
+    STATUS_REGISTRY_CHANGED, SPACES_READY, SWITCH_COMMAND, SWITCHER_TIMER, SYNC_DELAY_MS, SYNC_TIMER, TASK_VIEW_TIMER, UPDATE_ASKED,
+    TASKBAR_CREATED, TASKBAR_DELAY_MS, TASKBAR_PREFS_CHANGED, TASKBAR_TAKEN, TASKBAR_TIMER,
+    TRIM_TIMER, UPDATE_TIMER, USAGE_CHANGED, USAGE_TIMER, WELCOME_TIMER, WM_MOUSELEAVE,
+    WM_POWERBROADCAST, app_busy,
     feedback::query_bin_in_background,
     lifecycle::{is_tracked, main_window},
     with_app, with_app_then,
@@ -90,7 +90,9 @@ pub(super) unsafe extern "system" fn on_own_minimize(
     _thread: u32,
     _time: u32,
 ) {
-    use windows::Win32::UI::WindowsAndMessaging::{OBJID_WINDOW, SW_SHOWNOACTIVATE, ShowWindowAsync};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        OBJID_WINDOW, SW_SHOWNOACTIVATE, ShowWindowAsync,
+    };
     if id_object == OBJID_WINDOW.0 {
         let _ = unsafe { ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE) };
     }
@@ -854,11 +856,9 @@ pub fn menu_bar_finish_panel_close(completed_epoch: Option<usize>) {
 }
 
 pub fn menu_bar_finish_window_shrink() {
-    with_app("adjust menu bar height", |app| {
-        match &mut app.menubar {
-            Some(bar) => bar.finish_window_shrink(),
-            None => Ok(()),
-        }
+    with_app("adjust menu bar height", |app| match &mut app.menubar {
+        Some(bar) => bar.finish_window_shrink(),
+        None => Ok(()),
     });
 }
 
@@ -954,15 +954,11 @@ pub fn menu_bar_tick() {
 }
 
 pub fn drag_enter(files: Vec<String>, x: i32, y: i32) -> DROPEFFECT {
-    with_app_value("file drag", |app| {
-        app.on_drag_enter(files, POINT { x, y })
-    })
+    with_app_value("file drag", |app| app.on_drag_enter(files, POINT { x, y }))
 }
 
 pub fn drag_over(x: i32, y: i32) -> DROPEFFECT {
-    with_app_value("file drag", |app| {
-        app.on_drag_over(POINT { x, y })
-    })
+    with_app_value("file drag", |app| app.on_drag_over(POINT { x, y }))
 }
 
 pub fn drag_leave() {
@@ -981,10 +977,7 @@ pub(super) unsafe extern "system" fn wndproc(
 ) -> LRESULT {
     match msg {
         WM_TIMER if w.0 == super::backdrops::STARTUP_TIMER => {
-            with_app(
-                "initial glass recovery",
-                App::startup_backdrop_tick,
-            );
+            with_app("initial glass recovery", App::startup_backdrop_tick);
         }
         BACKDROP_REFRESH => {
             BACKDROP_PENDING.store(false, Ordering::Relaxed);
@@ -994,9 +987,7 @@ pub(super) unsafe extern "system" fn wndproc(
         // (it is sent, not posted): the dock is evidently alive, and the
         // device is checked at the next probe.
         HEALTH_CHECK if app_busy() => {}
-        HEALTH_CHECK => with_app("graphics device state", |app| {
-            app.gfx.check_device()
-        }),
+        HEALTH_CHECK => with_app("graphics device state", |app| app.gfx.check_device()),
         WM_MOUSEACTIVATE => {
             let mouse = ((l.0 >> 16) & 0xFFFF) as u32;
             let activate = matches!(mouse, WM_LBUTTONDOWN | WM_MBUTTONDOWN)
@@ -1027,6 +1018,7 @@ pub(super) unsafe extern "system" fn wndproc(
                 with_app_then("Alt+Tab", |app| app.switch_command(command));
             }
         }
+        SPACES_READY => with_app("desktops", App::spaces_ready),
         START_FROM_KEY => with_app_then("Windows key", |app| {
             Ok(Some(Outside::OpenStart(app.pointer_start_anchor())))
         }),
@@ -1055,9 +1047,7 @@ pub(super) unsafe extern "system" fn wndproc(
         DROP_RUN => with_app_then("drop files", |app| Ok(app.pending_drop.take())),
         WM_RBUTTONUP => with_app_then("menu", App::on_right_click),
         BIN_STATE => with_app("recycle bin", |app| app.set_bin_full(w.0 != 0)),
-        TASKBAR_PREFS_CHANGED => {
-            with_app("badge preferences", App::taskbar_preferences_changed)
-        }
+        TASKBAR_PREFS_CHANGED => with_app("badge preferences", App::taskbar_preferences_changed),
         BIN_CHANGED => {
             // SAFETY: `hwnd` is this live window on its owning UI thread.
             unsafe { SetTimer(Some(hwnd), BIN_TIMER, BIN_DELAY_MS, None) };
@@ -1174,6 +1164,7 @@ pub(super) unsafe extern "system" fn wndproc(
                 Ok(())
             });
         }
+        WM_TIMER if w.0 == TASK_VIEW_TIMER => with_app("Task View", App::task_switcher_opened),
         WM_TIMER if w.0 == SWITCHER_TIMER => {
             with_app("Alt+Tab", App::check_task_switcher);
         }
@@ -1205,9 +1196,9 @@ pub(super) unsafe extern "system" fn wndproc(
         super::weather::POPUP_EVENT => with_app_then("weather popup", |app| {
             app.weather_popup_event(HWND(w.0 as *mut _), l.0)
         }),
-        super::weather::EVENT => with_app_then("Dock card", |app| {
-            app.card_event(HWND(l.0 as *mut _), w.0)
-        }),
+        super::weather::EVENT => {
+            with_app_then("Dock card", |app| app.card_event(HWND(l.0 as *mut _), w.0))
+        }
         MEDIA_CHANGED => with_app("media", App::media_changed),
         WM_TIMER if w.0 == MEDIA_GAP_TIMER => {
             unsafe {
@@ -1226,9 +1217,7 @@ pub(super) unsafe extern "system" fn wndproc(
         STATUS_AUDIO_CHANGED => with_app("dock volume", App::dock_status_audio_changed),
         STATUS_NETWORK_CHANGED => with_app("dock network", App::dock_status_network_changed),
         STATUS_REGISTRY_CHANGED => with_app("dock status", App::dock_status_registry_changed),
-        STATUS_BLUETOOTH_CHANGED => {
-            with_app("dock bluetooth", App::dock_status_bluetooth_changed)
-        }
+        STATUS_BLUETOOTH_CHANGED => with_app("dock bluetooth", App::dock_status_bluetooth_changed),
         super::STATUS_ACCESSORIES_CHANGED => with_app("dock accessories", |app| {
             app.sync_dock_accessories();
             Ok(())
@@ -1246,20 +1235,12 @@ pub(super) unsafe extern "system" fn wndproc(
                 Ok(())
             })
         }
-        WM_TIMER if w.0 == super::DOCK_SHELF_TIMER => {
-            with_app("dock shelf", App::dock_shelf_tick)
-        }
-        WM_TIMER if w.0 == super::DOCK_QUOTE_TIMER => {
-            with_app("dock quote", App::dock_quote_tick)
-        }
+        WM_TIMER if w.0 == super::DOCK_SHELF_TIMER => with_app("dock shelf", App::dock_shelf_tick),
+        WM_TIMER if w.0 == super::DOCK_QUOTE_TIMER => with_app("dock quote", App::dock_quote_tick),
         crate::shelf::CHANGED => with_app("dock shelf", App::dock_shelf_changed),
         WM_TIMER if w.0 == super::CLOCK_TIMER => with_app("Dock clock", App::clock_tick),
-        WM_TIMER if w.0 == super::weather::TIMER => {
-            with_app("weather update", App::weather_tick)
-        }
-        WM_TIMER if w.0 == super::COMPANION_TIMER => {
-            with_app("idle mascot", App::companion_tick)
-        }
+        WM_TIMER if w.0 == super::weather::TIMER => with_app("weather update", App::weather_tick),
+        WM_TIMER if w.0 == super::COMPANION_TIMER => with_app("idle mascot", App::companion_tick),
         WM_TIMER if w.0 == WELCOME_TIMER => with_app("welcome", App::welcome),
         WM_TIMER if w.0 == BREAK_TIMER => with_app("break", App::break_tick),
         // Unlocked: maybe the first time today (see `App::welcome`).
@@ -1343,9 +1324,7 @@ pub(super) unsafe extern "system" fn wndproc(
                     Ok(())
                 }),
                 SYNC_TIMER => with_app("window reading", App::sync),
-                _ => with_app("hide the Windows taskbar", |app| {
-                    app.request_taskbar(true)
-                }),
+                _ => with_app("hide the Windows taskbar", |app| app.request_taskbar(true)),
             }
         }
         APPBAR_CALLBACK => with_app("AppBar notice", |app| app.on_appbar_notice(w.0)),
@@ -1390,6 +1369,14 @@ pub(super) unsafe extern "system" fn wndproc(
                 Ok(())
             });
         }
+        _ if UPDATE_ASKED.get() == Some(&msg) => match w.0 {
+            veluna_shell::dock_link::UPDATE_LOOK => {
+                veluna_shell::updates::mark_checked();
+                crate::update::look();
+            }
+            veluna_shell::dock_link::UPDATE_INSTALL => crate::update::install(),
+            _ => {}
+        },
         _ if CONFIG_CHANGED.get() == Some(&msg) => with_app("settings", |app| {
             app.reload_config()?;
             if w.0 == veluna_shell::dock_link::PREVIEW_MASCOT {
@@ -1441,6 +1428,19 @@ pub(super) unsafe extern "system" fn wndproc(
                 Ok(())
             });
             unsafe { PostQuitMessage(0) };
+        }
+        _ if msg == crate::desktop_menu::message() => {
+            let at = POINT {
+                x: i32::from((l.0 & 0xFFFF) as i16),
+                y: i32::from(((l.0 >> 16) & 0xFFFF) as i16),
+            };
+            with_app_then("desktop menu", |app| {
+                Ok(Some(Outside::DesktopMenu {
+                    gfx: app.gfx.clone(),
+                    look: crate::appearance::menu_bar(),
+                    at,
+                }))
+            });
         }
         // A program waits in `ShowWindow` until this returns (`minimize_hook`).
         _ if msg == crate::minimize_hook::message() => {

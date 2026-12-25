@@ -68,6 +68,8 @@
   "magnificationHint": "指针经过时放大图标。",
   "windowSwitcher": "Veluna 窗口切换器",
   "windowSwitcherHint": "Alt+Tab 和 Win+Tab 打开 Veluna 的切换器和概览",
+  "desktopMenu": "桌面菜单",
+  "desktopMenuHint": "右键点击桌面空白处会打开 Veluna 菜单。按住 Shift 则打开 Windows 菜单。",
   "magnifiedSize": "放大后的大小",
   "dockPosition": "屏幕位置",
   "dockPositionLeft": "左侧",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "动态",
   "wallpaperLivingHint": "Veluna 的丝带在图标后面缓缓流动。窗口遮住桌面或开启节能模式时会静止。",
   "checkUpdates": "自动检查更新",
-  "checkUpdatesHint": "每天在 GitHub 上查看一次并提示新版本。未经你同意不会安装；如果新版本出错，会恢复到上一个版本。"
+  "checkUpdatesHint": "每天在 GitHub 上查看一次并提示新版本。未经你同意不会安装；如果新版本出错，会恢复到上一个版本。",
+  "settingsFind": "搜索设置",
+  "settingsFindNone": "没有这个名称的设置",
+  "updateArrived": "有新版本",
+  "updateReady": "Veluna {version} 已准备好。",
+  "updateInstall": "安装",
+  "updateInstallHint": "Veluna 会关闭并以新版本重新打开。如果无法启动，会恢复旧版本。",
+  "updateNow": "立即检查",
+  "updateLooking": "正在检查…",
+  "updateNewest": "已是最新版本。",
+  "updateFailed": "无法检查。请检查网络连接后重试。",
+  "updateNoDock": "Veluna 未运行。请先打开它。",
+  "updateLastLook": "上次检查：{time}",
+  "groupIcons": "图标"
 }

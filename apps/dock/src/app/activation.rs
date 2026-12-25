@@ -25,7 +25,7 @@ use crate::flight::{Flight, Placement as FlightPlacement, stand_in};
 use super::{
     App, Bounce, EXTERNAL_LAUNCH_HOPS, Entry, HIDE_DELAY_MS, HIDE_TIMER, LAST_FRONT,
     MAX_PENDING_CREATED, Outside, Role, STAND_IN_DELAY_MS, STAND_IN_TIMER, SWITCHER_APPEAR,
-    SWITCHER_ECHO, SWITCHER_POLL_MS, SWITCHER_TIMER, SwitcherFollow,
+    SWITCHER_ECHO, SWITCHER_POLL_MS, SWITCHER_TIMER, SwitcherFollow, TASK_VIEW_LOOK_MS, TASK_VIEW_LOOKS, TASK_VIEW_TIMER,
     feedback::active_attention_window,
     preferences::{explorer_id, save_settings},
     window_id, window_of,
@@ -33,6 +33,8 @@ use super::{
 
 /// How long a dock that came out for a minimize stays after the genie has
 /// landed, so the window is seen arriving in it.
+/// Windows that fly at once; more just open and close.
+const MAX_FLIGHTS: usize = 3;
 const MINIMIZE_PEEK_HOLD: f32 = 0.8;
 
 fn record_created_window(pending: &mut Vec<isize>, hwnd: isize) {
@@ -514,6 +516,23 @@ impl App {
     /// returns with the system's restore animation (the next `sync` turns
     /// them off again).
     pub(crate) fn activating(&mut self, windows: Vec<isize>) -> Option<Outside> {
+        for flight in &mut self.flights {
+            for &hwnd in &windows {
+                flight.expect_front(hwnd);
+            }
+        }
+        if let Some(flight) = self
+            .flights
+            .iter_mut()
+            .find(|flight| !flight.is_settling() && windows.contains(&flight.hwnd))
+        {
+            // On its way into the dock: it comes back from where it is.
+            if !flight.is_coming_back() {
+                flight.turn_back(&self.gfx);
+                self.last_frame = Instant::now();
+            }
+            return None;
+        }
         if self.start_restore_flight(&windows) {
             // `tick` restores the window when the genie reaches full size.
             return None;
@@ -533,13 +552,11 @@ impl App {
     pub(super) fn start_restore_flight(&mut self, windows: &[isize]) -> bool {
         if !self.config.genie
             || !animations_enabled()
-            || self.flights.iter().any(|flight| !flight.is_settling())
+            || self.moving_flights() >= MAX_FLIGHTS
         {
             return false;
         }
-        if !self.flights.is_empty() {
-            self.flights.clear();
-        }
+        self.flights.retain(|flight| !flight.is_settling());
         // Activation restores a window only when all of them are minimized,
         // and then only the first.
         let Some(&hwnd) = windows.first() else {
@@ -584,13 +601,20 @@ impl App {
                 self.config.genie_speed.seconds(),
             )
         });
-        let Some(flight) = flight else {
+        let Some(mut flight) = flight else {
             return false;
         };
-        self.snapshots.remove(position);
+        flight.keep(self.snapshots.remove(position).1);
         self.flights.push(flight);
         self.last_frame = Instant::now();
         true
+    }
+
+    fn moving_flights(&self) -> usize {
+        self.flights
+            .iter()
+            .filter(|flight| !flight.is_settling())
+            .count()
     }
 
     pub(super) fn start_flights(&mut self, windows: &[isize]) {
@@ -626,12 +650,14 @@ impl App {
 
     pub(super) fn show_stand_ins(&mut self, windows: &[isize]) {
         // Respect "Animation effects" being turned off in Windows settings.
-        // One genie at a time: minimizing everything at once (Win+D) would
-        // otherwise take a screen snapshot per window.
+        // One take-off at a time: minimizing everything at once (Win+D)
+        // would otherwise take a screen snapshot per window. A window
+        // already flying leaves the way free for the next.
         if windows.is_empty()
             || !self.config.genie
             || !animations_enabled()
-            || self.flights.iter().any(|flight| !flight.is_settling())
+            || self.flights.iter().any(Flight::is_taking_off)
+            || self.moving_flights() >= MAX_FLIGHTS
         {
             return;
         }
@@ -694,13 +720,30 @@ impl App {
         // SAFETY: Read-only keyboard state query.
         let alt = unsafe { GetAsyncKeyState(i32::from(VK_MENU.0)) < 0 };
         if !alt
-            && self.overview.is_none()
             && veluna_shell::switch_keys::watching()
             && !veluna_shell::switch_keys::letting_through()
-            && tracker::is_task_view(HWND(tracker::foreground_window() as *mut _))
         {
-            launcher::swap_task_view();
-            return Ok(());
+            // SAFETY: A one-shot timer on our own window.
+            unsafe {
+                let _ = KillTimer(Some(self.input), TASK_VIEW_TIMER);
+            }
+            let front = HWND(tracker::foreground_window() as *mut _);
+            if tracker::is_task_view(front) {
+                self.task_view_looks = 0;
+                let open = self.overview.as_ref().is_some_and(|view| !view.closing());
+                launcher::swap_task_view(open);
+                return Ok(());
+            }
+            // It may come to the front before it has its name.
+            if tracker::is_task_switcher(front) && self.task_view_looks < TASK_VIEW_LOOKS {
+                self.task_view_looks += 1;
+                // SAFETY: As above.
+                unsafe {
+                    SetTimer(Some(self.input), TASK_VIEW_TIMER, TASK_VIEW_LOOK_MS, None);
+                }
+            } else {
+                self.task_view_looks = 0;
+            }
         }
         // After it closes, Windows sometimes hands the focus back to the
         // switcher's hidden window for a moment: not a new Alt+Tab.
@@ -1096,7 +1139,7 @@ impl App {
         self.close_preview();
         let foreground = tracker::foreground_window();
         let identity_changed = self.tracker.refresh_browser(foreground);
-        self.flights.retain(|flight| flight.is_current(foreground));
+        self.flights.retain_mut(|flight| flight.is_current(foreground));
         if identity_changed {
             // A late browser/PWA identity changes grouping, not only z-order.
             // Reuse normal roster reconciliation instead of waiting for a new window.

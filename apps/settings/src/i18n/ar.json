@@ -68,6 +68,8 @@
   "magnificationHint": "تكبر الأيقونات عند مرور المؤشر فوقها.",
   "windowSwitcher": "مبدّل نوافذ Veluna",
   "windowSwitcherHint": "يفتح Alt+Tab و Win+Tab مبدّل Veluna ونظرته العامة",
+  "desktopMenu": "قائمة سطح المكتب",
+  "desktopMenuHint": "النقر بالزر الأيمن على سطح المكتب الفارغ يفتح قائمة Veluna. ومع Shift تفتح قائمة Windows.",
   "magnifiedSize": "الحجم المكبّر",
   "dockPosition": "الموضع على الشاشة",
   "dockPositionLeft": "اليسار",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "متحركة",
   "wallpaperLivingHint": "يتحرك شريط Veluna الحريري ببطء خلف الأيقونات، ويتوقف عندما تغطي نافذة سطح المكتب وفي وضع توفير الطاقة.",
   "checkUpdates": "البحث عن التحديثات تلقائيًا",
-  "checkUpdatesHint": "يتحقق من GitHub مرة يوميًا ويعرض الإصدار الجديد. لا يُثبَّت شيء دون موافقتك، وإذا فشل إصدار يعود السابق."
+  "checkUpdatesHint": "يتحقق من GitHub مرة يوميًا ويعرض الإصدار الجديد. لا يُثبَّت شيء دون موافقتك، وإذا فشل إصدار يعود السابق.",
+  "settingsFind": "البحث في الإعدادات",
+  "settingsFindNone": "لا يوجد إعداد بهذا الاسم",
+  "updateArrived": "وصل تحديث جديد",
+  "updateReady": "‏Veluna {version} جاهز.",
+  "updateInstall": "تثبيت",
+  "updateInstallHint": "يُغلق Veluna ثم يُفتح بالإصدار الجديد. إن لم يعمل، يعود الإصدار القديم.",
+  "updateNow": "التحقق الآن",
+  "updateLooking": "جارٍ التحقق…",
+  "updateNewest": "لديك أحدث إصدار.",
+  "updateFailed": "تعذّر التحقق. راجع اتصال الإنترنت وحاول مرة أخرى.",
+  "updateNoDock": "‏Veluna لا يعمل. افتحه أولًا.",
+  "updateLastLook": "آخر تحقق: {time}",
+  "groupIcons": "الأيقونات"
 }

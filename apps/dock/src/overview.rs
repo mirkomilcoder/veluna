@@ -349,6 +349,26 @@ fn fade(gfx: &Gfx, visual: &Visual, from: f32, to: f32, milliseconds: i64) -> Re
     Ok(())
 }
 
+fn space_views(
+    gfx: &Gfx,
+    spaces: Vec<SpaceCard>,
+    icons: &[(String, CompositionSurfaceBrush)],
+) -> Vec<SpaceView> {
+    spaces
+        .into_iter()
+        .map(|space| SpaceView {
+            icons: space
+                .ids
+                .iter()
+                .filter_map(|id| icon_visual(gfx, icons, id))
+                .take(CARD_ICONS)
+                .collect(),
+            name: space.name,
+            current: space.current,
+        })
+        .collect()
+}
+
 impl Overview {
     /// `items` from front to back. `above`: our bar and dock, which stay over
     /// it as they do on a Mac.
@@ -410,19 +430,7 @@ impl Overview {
         cards.SetSize(size)?;
         cards.SetOpacity(0.0)?;
         root.Children()?.InsertAtTop(&cards)?;
-        let spaces = spaces
-            .into_iter()
-            .map(|space| SpaceView {
-                icons: space
-                    .ids
-                    .iter()
-                    .filter_map(|id| icon_visual(gfx, &icons, id))
-                    .take(CARD_ICONS)
-                    .collect(),
-                name: space.name,
-                current: space.current,
-            })
-            .collect();
+        let spaces = space_views(gfx, spaces, &icons);
         let captions = c.CreateContainerVisual()?;
         captions.SetSize(size)?;
         root.Children()?.InsertAtTop(&captions)?;
@@ -478,6 +486,21 @@ impl Overview {
         switch_keys::set_overview(Some(hwnd));
         overview.glide(Phase::Opening);
         Ok(overview)
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.monitor.scale
+    }
+
+    /// The desktops with the apps on them, read while it was opening.
+    pub fn set_spaces(
+        &mut self,
+        gfx: &Gfx,
+        spaces: Vec<SpaceCard>,
+        icons: &[(String, CompositionSurfaceBrush)],
+    ) -> Result<()> {
+        self.spaces = space_views(gfx, spaces, icons);
+        if self.phase == Phase::Open { self.draw(gfx) } else { Ok(()) }
     }
 
     pub fn hwnd(&self) -> HWND {

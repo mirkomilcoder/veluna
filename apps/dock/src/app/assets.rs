@@ -27,10 +27,7 @@ impl App {
     ) {
         let light = look.light;
         // Loaded again, with the other picture, only when the choice changes.
-        let cut = self.config.icon_tiles
-            && !matches!(self.config.icon_plate(&explorer_id()), Some(IconPlate::None));
         let finder = match self.config.explorer_icon {
-            ExplorerIcon::Finder if cut => crate::assets::finder_art(),
             ExplorerIcon::Finder => crate::assets::finder_icon(),
             ExplorerIcon::Native => None,
         };
@@ -222,11 +219,7 @@ impl App {
                 );
                 continue;
             }
-            let art = self
-                .config
-                .icon_tiles
-                .then(|| crate::assets::system_art(id, variant))
-                .flatten()
+            let art = crate::assets::system_art(id, variant)
                 // File Explorer keeps the picture chosen for it (`ExplorerIcon`).
                 .filter(|_| *id != explorer_id());
             let mut rest = None;

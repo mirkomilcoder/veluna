@@ -96,8 +96,6 @@ interface SliderProps {
   onChange: (value: number) => void;
 }
 
-const SLIDER_TICKS = Array.from({ length: 11 }, (_, index) => index);
-
 export function Slider({ value, min, max, label, unit = "px", disabled, onChange }: SliderProps) {
   const span = max - min;
   const ratio = span > 0 ? Math.min(1, Math.max(0, (value - min) / span)) : 0;
@@ -111,9 +109,6 @@ export function Slider({ value, min, max, label, unit = "px", disabled, onChange
         style={{ "--ratio": ratio } as React.CSSProperties}
       >
         <span className="slider-fill" aria-hidden="true" />
-        <span className="slider-ticks" aria-hidden="true">
-          {SLIDER_TICKS.map((tick) => <i key={tick} />)}
-        </span>
         <span className="slider-handle" aria-hidden="true" />
         <input
           type="range"
@@ -149,7 +144,7 @@ export function Select<T extends string>({ value, label, options, onChange, disa
       {options.map((option) => <option key={option.value} value={option.value} dir="auto">{option.label}</option>)}
     </select>
     <svg className="select-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-      <path d="m4 6 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="m5 6.2 3-3 3 3M5 9.8l3 3 3-3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   </span>;
 }

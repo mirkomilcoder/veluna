@@ -68,6 +68,8 @@
   "magnificationHint": "Les icônes grossissent au passage du pointeur.",
   "windowSwitcher": "Sélecteur de fenêtres Veluna",
   "windowSwitcherHint": "Alt+Tab et Win+Tab ouvrent le sélecteur et la vue d'ensemble de Veluna",
+  "desktopMenu": "Menu du bureau",
+  "desktopMenuHint": "Un clic droit sur le bureau vide ouvre le menu de Veluna. Avec Maj, celui de Windows.",
   "magnifiedSize": "Taille agrandie",
   "dockPosition": "Position à l’écran",
   "dockPositionLeft": "Gauche",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "Animé",
   "wallpaperLivingHint": "Le ruban de soie de Veluna bouge lentement derrière vos icônes. Il se repose quand une fenêtre couvre le bureau et en économie d’énergie.",
   "checkUpdates": "Rechercher les mises à jour automatiquement",
-  "checkUpdatesHint": "Consulte GitHub une fois par jour et propose la nouvelle version. Rien ne s’installe sans votre accord et, si une version échoue, la précédente revient."
+  "checkUpdatesHint": "Consulte GitHub une fois par jour et propose la nouvelle version. Rien ne s’installe sans votre accord et, si une version échoue, la précédente revient.",
+  "settingsFind": "Rechercher un réglage",
+  "settingsFindNone": "Aucun réglage de ce nom",
+  "updateArrived": "Une mise à jour est arrivée",
+  "updateReady": "Veluna {version} est prête.",
+  "updateInstall": "Installer",
+  "updateInstallHint": "Veluna se ferme puis se rouvre dans la nouvelle version. Si elle ne démarre pas, l’ancienne revient.",
+  "updateNow": "Vérifier maintenant",
+  "updateLooking": "Vérification…",
+  "updateNewest": "Vous avez la dernière version.",
+  "updateFailed": "Vérification impossible. Contrôlez la connexion internet et réessayez.",
+  "updateNoDock": "Veluna n’est pas ouvert. Ouvrez-le d’abord.",
+  "updateLastLook": "Dernière vérification : {time}",
+  "groupIcons": "Icônes"
 }

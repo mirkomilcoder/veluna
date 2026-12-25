@@ -134,6 +134,8 @@ const LANDING_START: f32 = 0.8;
 const SETTLE: Duration = Duration::from_millis(250);
 /// Abandon a stalled screen copy instead of keeping its overlay and frame loop alive.
 const CAPTURE_TIMEOUT: Duration = Duration::from_millis(750);
+/// How long the foreground may still move after a restore was asked for.
+const FRONT_PASSES: Duration = Duration::from_millis(250);
 const FLIGHT_TIMEOUT: Duration = Duration::from_secs(2);
 static CAPTURE_BUSY: AtomicBool = AtomicBool::new(false);
 
@@ -329,6 +331,43 @@ struct Captured {
     restore: IconImage,
 }
 
+/// One way of a flight, from one place between the window (0) and its slot
+/// (1) to one of the two ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Leg {
+    start: Instant,
+    from: f32,
+    to: f32,
+    /// How long the whole way takes; a part of it takes its share.
+    seconds: f32,
+}
+
+impl Leg {
+    fn new(start: Instant, from: f32, restoring: bool, seconds: f32) -> Self {
+        let to = if restoring { 0.0 } else { 1.0 };
+        Self {
+            start,
+            from,
+            to,
+            seconds,
+        }
+    }
+
+    fn duration(self) -> f32 {
+        ((self.to - self.from).abs() * self.seconds).max(0.001)
+    }
+
+    fn progress(self, now: Instant) -> f32 {
+        let elapsed = now.saturating_duration_since(self.start).as_secs_f32();
+        (elapsed / self.duration()).min(1.0)
+    }
+
+    /// Where the flight is now.
+    fn place(self, now: Instant) -> f32 {
+        self.from + (self.to - self.from) * self.progress(now)
+    }
+}
+
 enum Phase {
     /// The stand-in thumbnail is on screen while a worker copies the screen.
     Standing {
@@ -350,9 +389,9 @@ enum Phase {
         commit_deadline: Instant,
     },
     Flying {
-        start: Instant,
+        leg: Leg,
         /// Kept alive: the strips' animations read it.
-        _drive: CompositionPropertySet,
+        drive: CompositionPropertySet,
     },
     /// A restore has reached full size and waits for the real window.
     Settling { until: Instant },
@@ -364,7 +403,13 @@ pub struct Flight {
     created_at: Instant,
     /// How long the flight lasts (Settings → Genie speed).
     seconds: f32,
-    foreground: isize,
+    /// The windows that may be in front while a restore flies: the one that
+    /// was, and those the dock itself brings there meanwhile.
+    fronts: Vec<isize>,
+    /// Clicked again before it took off: it turns around once it flies.
+    turn_wanted: bool,
+    /// What a restore flies, kept for the next one if it turns around.
+    kept: Option<Snapshot>,
     overlay: HWND,
     /// The window under the overlay that holds a minimize's stand-in.
     stand: Option<stand_in::Lease>,
@@ -637,21 +682,20 @@ fn bind(
     Ok(drive)
 }
 
-/// Starts the flight bound by [`bind`]: the compositor animates `bend` and
-/// `shift` for `seconds` at the display's refresh rate.
+/// Starts a leg of the flight bound by [`bind`]: the compositor animates
+/// `bend` and `shift` at the display's refresh rate.
 fn launch(
     gfx: &Gfx,
     genie: &Genie,
     drive: &CompositionPropertySet,
-    reverse: bool,
-    seconds: f32,
+    leg: Leg,
 ) -> Result<()> {
     let compositor = &gfx.compositor;
     let travel = (genie.slot.bottom - genie.window.top).max(0.0);
-    let at = |progress: f32| if reverse { 1.0 - progress } else { progress };
+    let at = |progress: f32| leg.from + (leg.to - leg.from) * progress;
     let linear = compositor.CreateLinearEasingFunction()?;
     let duration = TimeSpan {
-        Duration: (seconds * 1e7) as i64,
+        Duration: (leg.duration() * 1e7) as i64,
     };
     let animate = |name: &HSTRING, curve: fn(f32) -> f32, amount: f32| -> Result<()> {
         let animation = compositor.CreateScalarKeyFrameAnimation()?;
@@ -844,7 +888,6 @@ impl Flight {
             hwnd,
             created_at: Instant::now(),
             seconds,
-            foreground: tracker::foreground_window(),
             overlay,
             stand: Some(lease),
             _target: target,
@@ -864,6 +907,9 @@ impl Flight {
                 shot,
                 started: Instant::now(),
             },
+            fronts: vec![tracker::foreground_window()],
+            turn_wanted: false,
+            kept: None,
             restoring: false,
             restore_pending: false,
             captured: None,
@@ -901,6 +947,7 @@ impl Flight {
             slot: turn.edges(local(slot, screen)),
         };
         let height = (genie.window.bottom - genie.window.top) as u32;
+        let mut leg = Leg::new(Instant::now(), 1.0, true, seconds);
         let image = &snapshot.image;
         let size = (image.width as f32, image.height as f32);
         let drive = turn
@@ -911,7 +958,8 @@ impl Flight {
                 let _ = gfx.flush_released_drawings();
                 bind(gfx, &genie, &pieces, size, true)
             })
-            .and_then(|drive| launch(gfx, &genie, &drive, true, seconds).map(|()| drive));
+            .and_then(|drive| launch(gfx, &genie, &drive, leg).map(|()| drive));
+        leg.start = Instant::now();
         let Ok(drive) = drive else {
             // SAFETY: Our own window, destroyed once.
             unsafe {
@@ -923,7 +971,6 @@ impl Flight {
             hwnd,
             created_at: Instant::now(),
             seconds,
-            foreground: tracker::foreground_window(),
             overlay,
             stand: None,
             _target: target,
@@ -933,10 +980,10 @@ impl Flight {
             source,
             genie,
             aimed: true,
-            phase: Phase::Flying {
-                start: Instant::now(),
-                _drive: drive,
-            },
+            phase: Phase::Flying { leg, drive },
+            fronts: vec![tracker::foreground_window()],
+            turn_wanted: false,
+            kept: None,
             restoring: true,
             restore_pending: true,
             captured: None,
@@ -1026,22 +1073,22 @@ impl Flight {
                 if let Some(stand) = self.stand.take() {
                     stand.end();
                 }
-                let Ok(()) = launch(gfx, &self.genie, drive, false, self.seconds) else {
+                // The clock starts now, so copying and handover do not eat
+                // the animation.
+                let leg = Leg::new(Instant::now(), 0.0, false, self.seconds);
+                let Ok(()) = launch(gfx, &self.genie, drive, leg) else {
                     return false;
                 };
                 let drive = drive.clone();
-                // The clock starts now, so copying and handover do not eat
-                // the animation.
-                self.phase = Phase::Flying {
-                    start: Instant::now(),
-                    _drive: drive,
-                };
+                self.phase = Phase::Flying { leg, drive };
+                if std::mem::take(&mut self.turn_wanted) {
+                    self.turn_back(gfx);
+                }
                 true
             }
             // The compositor is flying the strips; only the end is ours.
-            Phase::Flying { start, .. } => {
-                let t = now.saturating_duration_since(*start).as_secs_f32() / self.seconds;
-                if t < 1.0 {
+            Phase::Flying { leg, .. } => {
+                if leg.progress(now) < 1.0 {
                     return true;
                 }
                 if !self.restoring {
@@ -1060,6 +1107,55 @@ impl Flight {
                 settling
             }
         }
+    }
+
+    /// Clicked again on the way: the window turns around where it is and
+    /// flies back, as on macOS, however often. `false` once it has landed.
+    pub fn turn_back(&mut self, gfx: &Gfx) -> bool {
+        let Phase::Flying { leg, drive } = &self.phase else {
+            if self.is_settling() {
+                return false;
+            }
+            // Still on its stand-in: a second click calls the first one off.
+            self.turn_wanted = !self.turn_wanted;
+            return true;
+        };
+        let now = Instant::now();
+        let back = Leg::new(now, leg.place(now), !self.restoring, self.seconds);
+        let drive = drive.clone();
+        if launch(gfx, &self.genie, &drive, back).is_err() {
+            return false;
+        }
+        self.phase = Phase::Flying { leg: back, drive };
+        self.restoring = !self.restoring;
+        self.restore_pending = self.restoring;
+        self.created_at = now;
+        self.fronts = vec![tracker::foreground_window()];
+        true
+    }
+
+    /// On its way out of the dock, or about to turn around to it.
+    #[must_use]
+    pub fn is_coming_back(&self) -> bool {
+        self.restoring != self.turn_wanted
+    }
+
+    /// Keeps what a restore flies (see [`Flight::turn_back`]).
+    pub fn keep(&mut self, snapshot: Snapshot) {
+        self.kept = Some(snapshot);
+    }
+
+    /// The dock brings `hwnd` to the front: no reason to give up a restore.
+    pub fn expect_front(&mut self, hwnd: isize) {
+        if !self.fronts.contains(&hwnd) {
+            self.fronts.push(hwnd);
+        }
+    }
+
+    /// Before its genie starts: only one window can do this at a time.
+    #[must_use]
+    pub fn is_taking_off(&self) -> bool {
+        matches!(self.phase, Phase::Standing { .. } | Phase::Handover { .. })
     }
 
     /// Gives a minimize its dock slot (a screen rectangle).
@@ -1092,8 +1188,13 @@ impl Flight {
 
     /// A delayed restore belongs to the original activation request. Once
     /// another app wins the foreground, the overlay and request are stale.
-    pub fn is_current(&self, foreground: isize) -> bool {
-        activation_is_current(self.restoring, self.foreground, self.hwnd, foreground)
+    pub fn is_current(&mut self, foreground: isize) -> bool {
+        // The front still passes on from a window that has just been
+        // minimized, a moment after the click.
+        if self.restoring && self.created_at.elapsed() < FRONT_PASSES {
+            self.expect_front(foreground);
+        }
+        activation_is_current(self.restoring, &self.fronts, self.hwnd, foreground)
     }
 
     /// The display bounds this flight's overlay covers.
@@ -1117,13 +1218,24 @@ impl Flight {
     /// `true`, once, when the real window has to be restored: the restore
     /// animation has reached full size, or has ended early.
     pub fn take_restore(&mut self, finished: bool) -> bool {
-        let due = finished || matches!(self.phase, Phase::Settling { .. });
-        due && std::mem::take(&mut self.restore_pending)
+        self.restore_due(finished) && std::mem::take(&mut self.restore_pending)
+    }
+
+    #[must_use]
+    pub fn restore_due(&self, finished: bool) -> bool {
+        self.restore_pending && (finished || self.is_settling())
     }
 
     /// The snapshot of a window that has just been minimized, to restore it
     /// with the genie later.
     pub fn take_snapshot_for_restore(&mut self) -> Option<Snapshot> {
+        // The window is back, or was never gone from the dock.
+        if self.restoring && !self.restore_pending {
+            return None;
+        }
+        if self.kept.is_some() {
+            return self.kept.take();
+        }
         let edge = self.turn.edge;
         let sharp = self
             .packing
@@ -1140,15 +1252,10 @@ impl Flight {
     /// Opacity (0..=255) of the dock's own thumbnail for this window: it
     /// fades in as the genie lands, and out as it takes off.
     pub fn landing_opacity(&self, now: Instant) -> u8 {
-        let Phase::Flying { start, .. } = &self.phase else {
+        let Phase::Flying { leg, .. } = &self.phase else {
             return 0;
         };
-        let elapsed = now.saturating_duration_since(*start).as_secs_f32() / self.seconds;
-        let t = if self.restoring {
-            1.0 - elapsed
-        } else {
-            elapsed
-        };
+        let t = leg.place(now);
         (((t - LANDING_START) / (1.0 - LANDING_START)).clamp(0.0, 1.0) * 255.0) as u8
     }
 
@@ -1243,13 +1350,13 @@ fn handover_complete(
 
 fn activation_is_current(
     restoring: bool,
-    requested_from: isize,
+    fronts: &[isize],
     target: isize,
     foreground: isize,
 ) -> bool {
     // Minimization normally hands focus to the next app. Only a delayed
     // restoration could steal focus back and must be cancelled on that switch.
-    !restoring || foreground == 0 || foreground == requested_from || foreground == target
+    !restoring || foreground == 0 || fronts.contains(&foreground) || foreground == target
 }
 
 impl Drop for Flight {
@@ -1383,15 +1490,32 @@ mod tests {
 
     #[test]
     fn minimizing_keeps_its_capture_when_focus_passes_to_the_next_window() {
-        assert!(activation_is_current(false, 10, 10, 20));
+        assert!(activation_is_current(false, &[10], 10, 20));
+    }
+
+    #[test]
+    fn a_window_turns_around_where_it_is() {
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        let into = Leg::new(start, 0.0, false, 0.4);
+        assert!((into.place(after(100)) - 0.25).abs() < 0.001);
+        // Back from a quarter of the way: a quarter of the time.
+        let back = Leg::new(after(100), into.place(after(100)), true, 0.4);
+        assert!((back.place(after(100)) - 0.25).abs() < 0.001, "no jump");
+        assert!((back.duration() - 0.1).abs() < 0.001);
+        assert!((back.place(after(150)) - 0.125).abs() < 0.001);
+        assert!((back.progress(after(201)) - 1.0).abs() < 0.001);
+        assert!(back.place(after(900)).abs() < 0.001);
+        // Turned at once, it still ends instead of dividing by nothing.
+        assert!(Leg::new(start, 0.0, true, 0.4).progress(after(2)) >= 1.0);
     }
 
     #[test]
     fn restoring_cannot_take_focus_back_after_the_user_switches_apps() {
-        assert!(!activation_is_current(true, 10, 30, 20));
-        assert!(activation_is_current(true, 10, 30, 10));
-        assert!(activation_is_current(true, 10, 30, 30));
-        assert!(activation_is_current(true, 10, 30, 0));
+        assert!(!activation_is_current(true, &[10], 30, 20));
+        assert!(activation_is_current(true, &[10], 30, 10));
+        assert!(activation_is_current(true, &[10], 30, 30));
+        assert!(activation_is_current(true, &[10], 30, 0));
     }
 
     #[test]
@@ -1629,7 +1753,7 @@ mod native_tests {
         .ok_or_else(|| anyhow::anyhow!("could not create the native animation"))?;
         let overlay = flight.overlay;
         let stand = flight.stand.as_ref().map(|stand| stand.window);
-        let unrelated = if flight.foreground != 123 { 123 } else { 124 };
+        let unrelated = if flight.fronts != [123] { 123 } else { 124 };
         assert!(
             flight.is_current(unrelated),
             "a minimize keeps flying when the focus moves on"

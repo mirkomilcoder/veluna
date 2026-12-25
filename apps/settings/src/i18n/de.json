@@ -68,6 +68,8 @@
   "magnificationHint": "Die Symbole werden größer, wenn der Mauszeiger darüberfährt.",
   "windowSwitcher": "Veluna-Fensterwechsel",
   "windowSwitcherHint": "Alt+Tab und Win+Tab öffnen Umschalter und Übersicht von Veluna",
+  "desktopMenu": "Desktopmenü",
+  "desktopMenuHint": "Ein Rechtsklick auf den leeren Desktop öffnet das Menü von Veluna. Mit Umschalt das von Windows.",
   "magnifiedSize": "Vergrößerte Symbolgröße",
   "dockPosition": "Position auf dem Bildschirm",
   "dockPositionLeft": "Links",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "Bewegt",
   "wallpaperLivingHint": "Velunas Seidenband bewegt sich langsam hinter den Symbolen. Es ruht, wenn ein Fenster den Desktop verdeckt und im Energiesparmodus.",
   "checkUpdates": "Automatisch nach Updates suchen",
-  "checkUpdatesHint": "Schaut einmal täglich auf GitHub nach und bietet die neue Version an. Ohne Ihre Zustimmung wird nichts installiert; schlägt eine Version fehl, kehrt die vorherige zurück."
+  "checkUpdatesHint": "Schaut einmal täglich auf GitHub nach und bietet die neue Version an. Ohne Ihre Zustimmung wird nichts installiert; schlägt eine Version fehl, kehrt die vorherige zurück.",
+  "settingsFind": "Einstellungen suchen",
+  "settingsFindNone": "Keine Einstellung mit diesem Namen",
+  "updateArrived": "Ein Update ist da",
+  "updateReady": "Veluna {version} ist bereit.",
+  "updateInstall": "Installieren",
+  "updateInstallHint": "Veluna schließt sich und öffnet sich in der neuen Version. Startet sie nicht, kommt die alte zurück.",
+  "updateNow": "Jetzt prüfen",
+  "updateLooking": "Wird geprüft…",
+  "updateNewest": "Du hast die neueste Version.",
+  "updateFailed": "Prüfung nicht möglich. Prüfe die Internetverbindung und versuche es erneut.",
+  "updateNoDock": "Veluna läuft nicht. Öffne es zuerst.",
+  "updateLastLook": "Zuletzt geprüft: {time}",
+  "groupIcons": "Symbole"
 }

@@ -68,6 +68,8 @@
   "magnificationHint": "آیکون‌ها با عبور اشاره‌گر از روی آن‌ها بزرگ می‌شوند.",
   "windowSwitcher": "تعویض‌گر پنجرهٔ Veluna",
   "windowSwitcherHint": "Alt+Tab و Win+Tab تعویض‌گر و نمای کلی Veluna را باز می‌کنند",
+  "desktopMenu": "منوی دسکتاپ",
+  "desktopMenuHint": "راست‌کلیک روی فضای خالی دسکتاپ منوی Veluna را باز می‌کند. با Shift منوی ویندوز باز می‌شود.",
   "magnifiedSize": "اندازهٔ بزرگ‌شده",
   "dockPosition": "موقعیت روی نمایشگر",
   "dockPositionLeft": "چپ",
@@ -461,5 +463,18 @@
   "wallpaperLiving": "زنده",
   "wallpaperLivingHint": "روبان ابریشمی Veluna آرام پشت نمادها حرکت می‌کند و وقتی پنجره‌ای میز کار را بپوشاند یا در حالت صرفه‌جویی انرژی می‌ایستد.",
   "checkUpdates": "بررسی خودکار به‌روزرسانی‌ها",
-  "checkUpdatesHint": "روزی یک‌بار GitHub را بررسی می‌کند و نسخهٔ جدید را پیشنهاد می‌دهد. بدون موافقت شما چیزی نصب نمی‌شود و اگر نسخه‌ای کار نکند، نسخهٔ قبلی برمی‌گردد."
+  "checkUpdatesHint": "روزی یک‌بار GitHub را بررسی می‌کند و نسخهٔ جدید را پیشنهاد می‌دهد. بدون موافقت شما چیزی نصب نمی‌شود و اگر نسخه‌ای کار نکند، نسخهٔ قبلی برمی‌گردد.",
+  "settingsFind": "جستجوی تنظیمات",
+  "settingsFindNone": "تنظیمی با این نام نیست",
+  "updateArrived": "به‌روزرسانی رسید",
+  "updateReady": "‏Veluna {version} آماده است.",
+  "updateInstall": "نصب",
+  "updateInstallHint": "‏Veluna بسته و با نسخهٔ تازه باز می‌شود. اگر اجرا نشود، نسخهٔ قبلی برمی‌گردد.",
+  "updateNow": "اکنون بررسی کن",
+  "updateLooking": "در حال بررسی…",
+  "updateNewest": "تازه‌ترین نسخه را دارید.",
+  "updateFailed": "بررسی نشد. اتصال اینترنت را ببینید و دوباره تلاش کنید.",
+  "updateNoDock": "‏Veluna اجرا نیست. اول آن را باز کنید.",
+  "updateLastLook": "آخرین بررسی: {time}",
+  "groupIcons": "نمادها"
 }
