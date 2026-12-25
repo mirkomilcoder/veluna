@@ -564,7 +564,7 @@ pub fn run(visibility: Option<&str>) -> Result<()> {
     // SAFETY: This worker owns its MTA and exits independently of the UI.
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }?;
     let _apartment = Apartment;
-    let (tx, rx) = mpsc::sync_channel(256);
+    let (tx, rx) = mpsc::sync_channel(4096);
     let full = Arc::new(AtomicBool::new(false));
     let visibility = visibility
         .map(|name| visibility::Watch::new(name, tx.clone(), full.clone()))

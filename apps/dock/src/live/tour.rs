@@ -45,6 +45,23 @@ fn tour() -> Result<()> {
         settle(Duration::from_millis(550));
         shoot_area(area, &format!("o{}", index + 1))?;
     }
+    // Only the button of the offer installs; the cross and the text do not.
+    let (hit, (left, top, width, height)) = island.hits[0];
+    assert_eq!(hit, Hit::Install);
+    let from = ((CANVAS - island.size().0) * scale / 2.0).round();
+    let y = TOP * scale + top + height / 2.0;
+    assert_eq!(island.hit(from + left + width / 2.0, y), Some(Hit::Install));
+    assert_eq!(island.hit(from + left - 20.0 * scale, y), None);
+    assert!(matches!(
+        island.handle(&gfx, Event::Click(from + left - 20.0 * scale, y))?,
+        Outcome::Stay
+    ));
+    island.tell(&gfx, Activity::Update("0.2.0".into()))?;
+    settle(Duration::from_millis(550));
+    assert!(matches!(
+        island.handle(&gfx, Event::Click(from + left + width / 2.0, y))?,
+        Outcome::Install
+    ));
     island.rest(&gfx)?;
     settle(Duration::from_millis(500));
     island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;

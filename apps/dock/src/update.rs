@@ -35,6 +35,10 @@ use windows::{
             BCryptVerifySignature,
         },
         System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+                TH32CS_SNAPPROCESS,
+            },
             Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW},
             Threading::{
                 OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
@@ -292,6 +296,13 @@ fn whole(folder: &Path) -> bool {
     NEEDED.iter().all(|part| folder.join(part).is_file())
 }
 
+/// Not now: offered again tomorrow.
+pub fn later() {
+    if let Some(ready) = READY.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+        ready.offered = Some(Instant::now() + Duration::from_secs(23 * 60 * 60));
+    }
+}
+
 /// The version to offer now: at once, and every hour until it is installed.
 pub fn offer_due() -> Option<String> {
     let mut ready = READY.try_lock().ok()?;
@@ -456,6 +467,44 @@ fn stop_dock(limit: Duration) -> bool {
     }
 }
 
+/// Closes the settings of `install`. They stay in memory for a while after
+/// their window closes, and would open again as the version before.
+fn close_settings(install: &Path) {
+    let within = |id: u32| {
+        veluna_shell::tracker::process_image(id).is_some_and(|image| {
+            let image = Path::new(&image);
+            image.parent().is_some_and(|folder| {
+                folder.as_os_str().eq_ignore_ascii_case(install.as_os_str())
+                    || folder.as_os_str().eq_ignore_ascii_case(install.join(PREVIOUS).as_os_str())
+            }) && image.file_name().is_some_and(|name| name.eq_ignore_ascii_case(PARTS[1]))
+        })
+    };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: The snapshot and each process close on drop, and `entry` says
+    // its size. A choice in the settings is saved as it is made.
+    unsafe {
+        let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return;
+        };
+        let list = Owned::new(list);
+        let mut next = Process32FirstW(*list, &mut entry);
+        while next.is_ok() {
+            let id = entry.th32ProcessID;
+            if within(id)
+                && let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, id)
+            {
+                let process = Owned::new(process);
+                let _ = TerminateProcess(*process, 0);
+                WaitForSingleObject(*process, 5_000);
+            }
+            next = Process32NextW(*list, &mut entry);
+        }
+    }
+}
+
 /// Marks this version as one that starts and answers, and clears away what
 /// earlier updates left.
 pub fn settle() {
@@ -598,6 +647,7 @@ pub fn apply(install: &Path) -> Result<()> {
         let _ = fs::remove_dir_all(install.join(STAGED));
         bail!("eski dock yopilmadi; hech narsa o'zgarmadi");
     }
+    close_settings(install);
     let swapped = note(&home, Some((SWAPPING, install)))
         .and_then(|()| swap(install))
         .and_then(|()| note(&home, Some((WATCHING, install))));
@@ -650,6 +700,7 @@ fn watch(install: &Path, home: &Path) -> Result<()> {
     list.push_str(version);
     list.push('\n');
     let _ = fs::write(home.join("yaroqsiz.txt"), list);
+    close_settings(install);
     let back = put_back(install);
     if back.is_ok() {
         note(home, None)?;

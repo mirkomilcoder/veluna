@@ -108,7 +108,7 @@ impl Activity {
         match self {
             Self::Volume(..) => 250.0,
             Self::Input(_) => 116.0,
-            Self::Update(_) => 312.0,
+            Self::Update(_) => 336.0,
             Self::Online(_) | Self::Offline | Self::Bluetooth(_) => 184.0,
             _ => 164.0,
         }
@@ -169,6 +169,8 @@ enum Scene {
 enum Hit {
     Start(u32),
     Stop,
+    /// Install the version offered.
+    Install,
 }
 
 /// Where the bar is, and whether the island may show there.
@@ -204,6 +206,8 @@ pub struct LiveIsland {
     ends: Option<Instant>,
     /// Shown again after another activity, until it is clicked or expires.
     update: Option<String>,
+    /// When it last had something to tell.
+    told: Option<Instant>,
 }
 
 impl LiveIsland {
@@ -251,6 +255,7 @@ impl LiveIsland {
             hits: Vec::new(),
             ends: None,
             update: None,
+            told: None,
         };
         island.rest(gfx)?;
         Ok(island)
@@ -297,6 +302,7 @@ impl LiveIsland {
         if !self.place.visible || self.scene == Scene::Card {
             return Ok(());
         }
+        self.told = Some(Instant::now());
         self.timer(BACK, (activity.seconds() * 1000.0) as u32);
         self.show(gfx, Scene::Pill(activity))
     }
@@ -474,7 +480,11 @@ impl LiveIsland {
         match self.scene.clone() {
             Scene::Hidden => {}
             Scene::Idle { .. } => self.draw_idle(&pen, size)?,
-            Scene::Pill(activity) => draw_pill(&pen, &activity, size)?,
+            Scene::Pill(activity) => {
+                if let Some(button) = draw_pill(&pen, &activity, size)? {
+                    self.hits.push((Hit::Install, button));
+                }
+            }
             Scene::Card => self.draw_card(&pen, size)?,
         }
         self.stage.Children()?.InsertAtTop(&content)?;
@@ -594,24 +604,40 @@ impl LiveIsland {
         Ok(Outcome::Stay)
     }
 
+    /// What is at a place of the window in what it shows now.
+    fn hit(&self, x: f32, y: f32) -> Option<Hit> {
+        let scale = self.place.scale;
+        let left = ((CANVAS - self.size().0) * scale / 2.0).round();
+        let (x, y) = (x - left, y - (TOP * scale).round());
+        self.hits
+            .iter()
+            .find(|(_, (l, t, w, h))| (*l..l + w).contains(&x) && (*t..t + h).contains(&y))
+            .map(|(hit, _)| *hit)
+    }
+
     fn click(&mut self, gfx: &Gfx, x: f32, y: f32) -> Result<Outcome> {
         if matches!(self.scene, Scene::Pill(Activity::Update(_))) {
+            // A click already on its way to what was there before is no yes.
+            if self.told.is_some_and(|told| told.elapsed() < Duration::from_millis(500)) {
+                return Ok(Outcome::Stay);
+            }
+            let agreed = self.hit(x, y) == Some(Hit::Install);
             self.update = None;
             self.rest(gfx)?;
-            return Ok(Outcome::Install);
+            // Anywhere but its button means later.
+            if agreed {
+                return Ok(Outcome::Install);
+            }
+            crate::update::later();
+            return Ok(Outcome::Stay);
         }
         if self.scene != Scene::Card {
             self.stop(BACK);
             self.show(gfx, Scene::Card)?;
             return Ok(Outcome::Stay);
         }
-        let scale = self.place.scale;
-        let left = ((CANVAS - CARD.0) * scale / 2.0).round();
-        let (x, y) = (x - left, y - (TOP * scale).round());
-        let hit = self.hits.iter().find(|(_, (l, t, w, h))| {
-            (*l..l + w).contains(&x) && (*t..t + h).contains(&y)
-        });
-        match hit.map(|(hit, _)| *hit) {
+        match self.hit(x, y) {
+            Some(Hit::Install) => {}
             Some(Hit::Start(minutes)) => {
                 self.ends = Some(Instant::now() + Duration::from_secs(u64::from(minutes) * 60));
                 self.timer(SECOND, 1000);
@@ -670,7 +696,12 @@ fn badge(pen: &Pen, left: f32, middle: f32, glyph: char, color: Color) -> Result
     Ok(left + side)
 }
 
-fn draw_pill(pen: &Pen, activity: &Activity, (width, height): (f32, f32)) -> Result<()> {
+/// Where its button is, if it has one: left, top, width and height.
+fn draw_pill(
+    pen: &Pen,
+    activity: &Activity,
+    (width, height): (f32, f32),
+) -> Result<Option<(f32, f32, f32, f32)>> {
     let px = |value: f32| pen.px(value);
     let middle = (px(height) / 2.0).round();
     let (left, right) = (px(6.0), px(width - 16.0));
@@ -739,9 +770,15 @@ fn draw_pill(pen: &Pen, activity: &Activity, (width, height): (f32, f32)) -> Res
             );
             pen.boxed(button, px(13.0), BLUE, None)?;
             pen.put(&install, button.0 + px(13.0), middle)?;
-            Ok(())
+            // Later.
+            let cross = pen
+                .gfx
+                .glyph_brush(&[('\u{E711}', 0.7)], pen.scale * 0.8, Ink::Light)?;
+            pen.put(&cross, button.0 - px(14.0) - cross.width, middle)?;
+            return Ok(Some(button));
         }
     }
+    .map(|()| None)
 }
 
 #[cfg(test)]
