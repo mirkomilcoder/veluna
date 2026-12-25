@@ -118,14 +118,14 @@ impl App {
         if let Some(bar) = &mut self.menubar {
             let bar_watch = menu_wants.then(|| self.dock_media.watch.clone()).flatten();
             if let Err(error) = bar.set_media_watch(&self.gfx, bar_watch) {
-                veluna_shell::log::line(&format!("barra superior (multimedia): {error:#}"));
+                veluna_shell::log::line(&format!("menu bar (media): {error:#}"));
             }
             if let Err(error) = bar.set_local_music_state(
                 &self.gfx,
                 self.config.menu_bar_local_music,
                 self.config.menu_bar_music_folder.as_deref(),
             ) {
-                veluna_shell::log::line(&format!("barra superior (música local): {error:#}"));
+                veluna_shell::log::line(&format!("menu bar (local music): {error:#}"));
             }
         }
     }
@@ -225,7 +225,7 @@ impl App {
             && let Err(error) = bar.media_changed(&self.gfx)
         {
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("barra superior (media): {error:#}"));
+            veluna_shell::log::line(&format!("menu bar (media): {error:#}"));
         }
 
         let was_active = self.dock_media_active();
@@ -255,7 +255,7 @@ impl App {
                 && let Err(error) = popup.update_track(&self.gfx, track.clone())
             {
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("popup multimedia del dock: {error:#}"));
+                veluna_shell::log::line(&format!("dock media popup: {error:#}"));
                 self.dock_media.popup = None;
             }
         } else {
@@ -286,7 +286,7 @@ impl App {
                     if let Some(popup) = &mut self.dock_media.popup
                         && let Err(error) = popup.update_context(&self.gfx, context)
                     {
-                        veluna_shell::log::line(&format!("actualizar popup multimedia: {error:#}"));
+                        veluna_shell::log::line(&format!("update media popup: {error:#}"));
                         self.dock_media.popup = None;
                     }
                 }
@@ -337,7 +337,7 @@ impl App {
             if let Err(error) = card.reposition(key) {
                 self.suspend_dock_media();
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("posición tarjeta multimedia: {error:#}"));
+                veluna_shell::log::line(&format!("media card position: {error:#}"));
             }
         } else {
             let face = MediaFace::new(&track);
@@ -350,7 +350,7 @@ impl App {
             if let Err(error) = result {
                 self.suspend_dock_media();
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("tarjeta multimedia del dock: {error:#}"));
+                veluna_shell::log::line(&format!("dock media card: {error:#}"));
                 return;
             }
             self.dock_media.progress_slot = face.take_progress_slot();
@@ -506,7 +506,7 @@ impl App {
             }
             Err(error) => {
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("abrir popup multimedia del dock: {error:#}"));
+                veluna_shell::log::line(&format!("open dock media popup: {error:#}"));
             }
         }
         self.render()

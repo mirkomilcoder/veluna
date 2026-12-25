@@ -355,7 +355,7 @@ impl App {
             self.suspend_weather_view();
             self.weather.view_retry = Some(now + Duration::from_secs(60));
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("posición del clima: {error:#}"));
+            veluna_shell::log::line(&format!("weather position: {error:#}"));
             self.arm_weather(self.weather.view_retry);
             return false;
         }
@@ -375,7 +375,7 @@ impl App {
                 self.suspend_weather_view();
                 self.weather.view_retry = Some(now + Duration::from_secs(60));
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("tarjeta del clima: {error:#}"));
+                veluna_shell::log::line(&format!("weather card: {error:#}"));
                 self.arm_weather(self.weather.view_retry);
                 return false;
             }
@@ -485,7 +485,7 @@ impl App {
             // second worker while the original still owns its request.
             work.deadline = None;
             veluna_shell::log::line(
-                "clima: respuesta pendiente tras 15 s; se conserva un único trabajador",
+                "weather: response pending after 15 s; keeping a single worker",
             );
             self.weather.failed = true;
             self.weather.revision = self.weather.revision.wrapping_add(1);
@@ -535,7 +535,7 @@ impl App {
                                 if diagnostic.code != "ready" || diagnostic.provider != "open_meteo"
                                 {
                                     veluna_shell::log::line(&format!(
-                                        "clima: proveedor={} estado={} http={}",
+                                        "weather: provider={} status={} http={}",
                                         diagnostic.provider,
                                         diagnostic.code,
                                         diagnostic
@@ -547,7 +547,7 @@ impl App {
                     })();
                     if let Err(error) = &result {
                         veluna_shell::log::line(&format!(
-                            "clima: consulta fallida ({}, {} ms)",
+                            "weather: request failed ({}, {} ms)",
                             error.diagnostic_code(),
                             started.elapsed().as_millis()
                         ));
@@ -562,7 +562,7 @@ impl App {
                     }
                 });
             if spawned.is_err() {
-                veluna_shell::log::line("clima: no se pudo iniciar el trabajador");
+                veluna_shell::log::line("weather: could not start the worker");
                 self.weather.pending = None;
                 self.weather.service.finish(
                     ticket,
@@ -605,7 +605,7 @@ impl App {
             });
         if spawned.is_err() {
             self.weather.location_pending = false;
-            veluna_shell::log::line("clima: no se pudo iniciar la detección de ubicación");
+            veluna_shell::log::line("weather: could not start location detection");
         }
     }
 
@@ -637,14 +637,14 @@ impl App {
                 if let Err(error) = locate::save_auto_location(&veluna_config::default_path(), &fix)
                 {
                     veluna_shell::log::line(&format!(
-                        "clima: no se pudo guardar la ubicación automática: {error:#}"
+                        "weather: could not save the automatic location: {error:#}"
                     ));
                 }
                 self.sync_weather();
             }
             Err(error) => {
                 veluna_shell::log::line(&format!(
-                    "clima: ubicación automática no disponible ({})",
+                    "weather: automatic location not available ({})",
                     error.code()
                 ));
                 self.weather.revision = self.weather.revision.wrapping_add(1);

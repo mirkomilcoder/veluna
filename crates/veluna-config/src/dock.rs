@@ -195,21 +195,21 @@ pub enum WindowPreviews {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ExplorerIcon {
-    /// macOS's Finder, which has the same role.
-    Finder,
     /// The icon Windows gives it.
+    Native,
+    /// Veluna's own folder. Last, as serde asks of what takes every other value.
     #[default]
     #[serde(other)]
-    Native,
+    Finder,
 }
 
 /// The picture of the Start button on the Dock.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StartIcon {
-    /// The white Windows logo on a blue tile.
+    /// Veluna's white mark on a blue tile.
     Tile,
-    /// The Windows logo alone, in light greys, with no tile under it.
+    /// Veluna's mark alone, in white, with no tile under it.
     #[default]
     #[serde(other)]
     Logo,

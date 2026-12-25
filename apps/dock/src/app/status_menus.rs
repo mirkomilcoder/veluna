@@ -50,7 +50,7 @@ pub(super) fn show(
     let mut quotes = Quotes::default();
     let (items, outputs, inputs) = match kind {
         StatusMenu::Quotes => {
-            quotes = with_app_value("frases de la barra", |app| Ok(Quotes::new(&app.config)));
+            quotes = with_app_value("bar quotes", |app| Ok(Quotes::new(&app.config)));
             (
                 super::dock_quote::menu_items(&quotes),
                 Vec::new(),
@@ -75,13 +75,13 @@ pub(super) fn show(
             )
         }
     };
-    with_app("abrir menú de estado", |app| {
+    with_app("open status menu", |app| {
         app.menu_open = true;
         app.suspend_companion();
         Ok(())
     });
     let chosen = menu::show(gfx, main_window(), &items, anchor, look, placement);
-    with_app("cerrar menú de estado", App::after_menu);
+    with_app("close status menu", App::after_menu);
     let Some(command) = chosen else {
         return;
     };
@@ -98,12 +98,12 @@ pub(super) fn show(
                 point: (anchor.x, anchor.y),
             };
             if let Err(error) = shell_work::dispatch(page) {
-                eprintln!("veluna: operación no iniciada: {error:#}");
+                eprintln!("veluna: operation not started: {error:#}");
             }
         }
         SETTINGS => open(kind),
         command if command >= QUOTE => {
-            with_app("cambiar la frase", |app| app.choose_quote(&quotes, command))
+            with_app("change the quote", |app| app.choose_quote(&quotes, command))
         }
         MIXER => open_page("ms-settings:apps-volume"),
         SAVER => {
@@ -111,14 +111,14 @@ pub(super) fn show(
                 return;
             };
             if !power_mode::set_saver(!saver.enabled) {
-                veluna_shell::log::line("cambiar el ahorro de batería: Windows no lo aceptó");
+                veluna_shell::log::line("change battery saver: Windows did not accept it");
                 shell_work::notify_not_started();
             }
         }
         command if command >= MODE => {
             let mode = PowerMode::ALL.get((command - MODE) as usize);
             if !mode.is_some_and(|&mode| power_mode::set(mode)) {
-                veluna_shell::log::line("cambiar el modo de energía: Windows no lo aceptó");
+                veluna_shell::log::line("change power mode: Windows did not accept it");
                 shell_work::notify_not_started();
             }
         }
@@ -131,7 +131,7 @@ pub(super) fn show(
             if let Some(id) = id
                 && let Err(error) = audio_devices::set_default(&id)
             {
-                veluna_shell::log::line(&format!("cambiar el dispositivo de sonido: {error}"));
+                veluna_shell::log::line(&format!("change sound device: {error}"));
                 shell_work::notify_not_started();
             }
         }
@@ -150,7 +150,7 @@ fn open(kind: StatusMenu) {
 
 fn open_page(page: &str) {
     if let Err(error) = shell_work::dispatch(ShellAction::Open { id: page.into() }) {
-        eprintln!("veluna: operación no iniciada: {error:#}");
+        eprintln!("veluna: operation not started: {error:#}");
     }
 }
 

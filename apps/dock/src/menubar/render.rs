@@ -85,11 +85,6 @@ impl MenuBar {
                 let brush = gfx.veluna_brush(side as u32, 1.0, ink)?;
                 add_visual(c, &parts, &brush.cast()?, 0.0, 0.0, side, side)?;
             }
-            MenuBarIcon::Macos => {
-                let brush =
-                    gfx.macos_icon_brush(side, if look.light { Ink::Dark } else { Ink::Light })?;
-                add_visual(c, &parts, &brush.cast()?, 0.0, 0.0, side, side)?;
-            }
             MenuBarIcon::Custom => {
                 if let Some((_, image)) = &self.picture {
                     let brush = gfx.icon_brush(image, side as u32)?;

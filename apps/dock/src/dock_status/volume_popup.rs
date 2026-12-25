@@ -482,7 +482,7 @@ impl VolumePopup {
             }
         }
         if let Err(error) = self.flush_volume() {
-            veluna_shell::log::line(&format!("ajustar volumen (estado dock): {error:#}"));
+            veluna_shell::log::line(&format!("adjust volume (dock status): {error:#}"));
         }
         self.volume_target = None;
         Ok(true)

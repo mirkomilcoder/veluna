@@ -205,7 +205,7 @@ pub(super) fn message_loop() {
             if was_quick != Some(speed) {
                 power::set_thread_efficiency(!speed);
                 if was_quick == Some(true) {
-                    with_app("recorte de memoria", |app| {
+                    with_app("memory trim", |app| {
                         app.schedule_trim();
                         Ok(())
                     });
@@ -220,7 +220,7 @@ pub(super) fn message_loop() {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
-                with_app_then("animación", App::tick);
+                with_app_then("animation", App::tick);
                 // Wait for the next refresh to pace animation without timers.
                 let waited = Instant::now();
                 if DwmFlush().is_err() || waited.elapsed().as_micros() < 300 {
@@ -231,7 +231,7 @@ pub(super) fn message_loop() {
                 let status = GetMessageW(&mut msg, None, 0, 0);
                 if status.0 <= 0 {
                     if status.0 < 0 {
-                        eprintln!("veluna: error al leer la cola de mensajes de Windows");
+                        eprintln!("veluna: error reading the Windows message queue");
                     }
                     return;
                 }
@@ -244,15 +244,15 @@ pub(super) fn message_loop() {
 
 pub fn run() -> Result<()> {
     let startup = Instant::now();
-    veluna_shell::log::line(concat!("inicio, versión ", env!("CARGO_PKG_VERSION")));
+    veluna_shell::log::line(concat!("start, version ", env!("CARGO_PKG_VERSION")));
     // Coarse, asynchronous checkpoints run only at startup. Native failures
     // need a last-known phase; Rust error handling cannot catch an access violation.
-    veluna_shell::log::line("inicio: gráficos y compositor");
+    veluna_shell::log::line("start: graphics and compositor");
     let gfx = Gfx::new()?.with_error_handler(crate::recovery::graphics_error);
-    veluna_shell::log::line("inicio: ventanas y destino de composición");
+    veluna_shell::log::line("start: windows and composition target");
     // SAFETY: The thread is already a single-threaded COM apartment (see
     // `main`); OLE adds drag and drop on top of it and is released at the end.
-    unsafe { OleInitialize(None).context("inicio: inicializar OLE")? };
+    unsafe { OleInitialize(None).context("start: initialize OLE")? };
     power_mode::restore_saver();
     // Copies left on the shelf by a dock that did not quit cleanly.
     crate::shelf::reset();
@@ -285,7 +285,7 @@ pub fn run() -> Result<()> {
         )?;
         let (visual, target) = create_visual_surface(&gfx, false)?;
 
-        veluna_shell::log::line("inicio: configuración y servicios de Windows");
+        veluna_shell::log::line("start: Windows settings and services");
         veluna_config::migrate_legacy_folder();
         let config = load_config();
         strings::set_language(config.language);
@@ -440,8 +440,8 @@ pub fn run() -> Result<()> {
         // Replace any broken `shell:AppsFolder\Microsoft.Windows.Explorer` pin
         // imported before File Explorer was excluded from targetless shortcuts.
         app.migrate_legacy_explorer_pin();
-        veluna_shell::log::line("inicio: composición inicial del Dock");
-        app.sync().context("inicio: componer el Dock")?;
+        veluna_shell::log::line("start: initial Dock composition");
+        app.sync().context("start: compose the Dock")?;
         // `sync` recomposes only when the list changes; run it unconditionally at startup.
         if app.stage.is_none() {
             app.refresh()?;
@@ -450,23 +450,23 @@ pub fn run() -> Result<()> {
         // background: it is a synchronous Explorer call (50-500 ms, longer
         // while Explorer itself starts at sign-in).
         app.request_taskbar(false)
-            .context("inicio: ocultar la barra de Windows")?;
+            .context("start: hide the Windows taskbar")?;
         // The menu bar waits until the dock's first frame is on screen. It
         // takes ~150 ms warm, but 2-5 s at sign-in while Explorer starts (its
         // strip is reserved through Explorer), and composition cannot show
         // anything until the message loop runs. See `start_menu_bar`.
         if let Err(error) = app.on_commit(MENU_BAR_START) {
-            veluna_shell::log::line(&format!("inicio: primer fotograma del Dock: {error:#}"));
+            veluna_shell::log::line(&format!("start: first Dock frame: {error:#}"));
             app.start_menu_bar()?;
         }
 
         // The shell notifies this window when a window is created, closed,
         // activated, or requests attention.
-        veluna_shell::log::line("inicio: eventos y arrastrar/soltar");
+        veluna_shell::log::line("start: events and drag and drop");
         let _ = SHELL_HOOK.set(RegisterWindowMessageW(w!("SHELLHOOK")));
         RegisterShellHookWindow(input)
             .ok()
-            .context("inicio: registrar eventos del shell")?;
+            .context("start: register shell events")?;
         // Delivered through this thread's message loop; no code runs in other processes.
         let minimize_hook = SetWinEventHook(
             EVENT_SYSTEM_MINIMIZESTART,
@@ -563,7 +563,7 @@ pub fn run() -> Result<()> {
         super::NAME_HOOK.store(name_hook.0 as isize, Ordering::Relaxed);
         LAST_FRONT.store(tracker::foreground_window(), Ordering::Relaxed);
         let target: IDropTarget = DropTarget.into();
-        RegisterDragDrop(input, &target).context("inicio: registrar arrastrar/soltar")?;
+        RegisterDragDrop(input, &target).context("start: register drag and drop")?;
         DROP_WINDOW.store(input.0 as isize, Ordering::Relaxed);
 
         app.schedule_backdrop_recovery();
@@ -585,7 +585,7 @@ pub fn run() -> Result<()> {
     query_bin_in_background();
 
     veluna_shell::log::line(&format!(
-        "interfaz inicializada en {} ms desde app::run; comienza el bucle de mensajes",
+        "interface initialized {} ms after app::run; message loop begins",
         startup.elapsed().as_millis()
     ));
     message_loop();
@@ -615,6 +615,7 @@ pub fn run() -> Result<()> {
     crate::minimize_hook::set_enabled(false);
     // Start opened on another display goes back where Windows keeps it.
     veluna_shell::launcher::restore_start_menu();
+    veluna_shell::osd::take_over(false);
     let taking_over = APP.with_borrow_mut(|app| {
         app.as_mut().and_then(|app| {
             app.restore_transitions();
@@ -764,17 +765,17 @@ impl App {
         veluna_shell::launcher::restore_start_menu();
         // Otherwise the bar shows no app name until the user switches windows.
         if let Err(error) = self.update_menu_bar_app() {
-            eprintln!("veluna: barra superior: {error:#}");
+            eprintln!("veluna: menu bar: {error:#}");
         }
         // Otherwise no bar is dimmed until the user switches windows.
         if self.config.menu_bar_dim_inactive {
             self.follow_focus();
             if let Err(error) = self.update_fullscreen() {
-                eprintln!("veluna: atenuar la barra de otras pantallas: {error:#}");
+                eprintln!("veluna: dim the bar on other displays: {error:#}");
             }
         }
         veluna_shell::log::line(&format!(
-            "inicio: barra superior lista en {} ms, tras el primer fotograma del Dock",
+            "start: menu bar ready in {} ms, after the first Dock frame",
             started.elapsed().as_millis()
         ));
         Ok(())
@@ -822,7 +823,7 @@ impl App {
         }
         self.taskbar_repaired = Some(now);
         self.taskbar_attempts = 0;
-        veluna_shell::log::line("barra de Windows visible de nuevo; se vuelve a ocultar");
+        veluna_shell::log::line("Windows taskbar visible again; hiding it again");
         self.request_taskbar(false)
     }
 
@@ -841,7 +842,7 @@ impl App {
                 }
             } else {
                 veluna_shell::log::line(
-                    "barra de Windows pendiente tras 50 intentos; se reintentará en cuanto se muestre, al reiniciarse Explorer o al reanudar Windows",
+                    "Windows taskbar still pending after 50 attempts; will retry when it shows, when Explorer restarts or when Windows resumes",
                 );
                 // Beside the taskbar, then, rather than under maximized windows.
                 if !std::mem::replace(&mut self.edge_free, true) {

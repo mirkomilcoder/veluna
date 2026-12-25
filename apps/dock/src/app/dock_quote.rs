@@ -142,7 +142,7 @@ impl App {
         if let Err(error) = result {
             self.suspend_dock_quote();
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("tarjeta de la frase: {error:#}"));
+            veluna_shell::log::line(&format!("quote card: {error:#}"));
             return;
         }
         if !moved {

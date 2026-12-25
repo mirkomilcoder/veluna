@@ -109,17 +109,17 @@ pub(super) unsafe extern "system" fn on_win_event(
         return;
     }
     if event == EVENT_SYSTEM_MINIMIZESTART {
-        with_app("minimizar", |app| app.on_minimize_start(hwnd.0 as isize));
+        with_app("minimize", |app| app.on_minimize_start(hwnd.0 as isize));
     } else if event == EVENT_SYSTEM_MINIMIZEEND {
         // Restored from outside the dock (Alt+Tab, the app itself): no shell
         // hook reports it, and a window the dock still thought minimized kept
         // its thumbnail and skipped the genie on its next minimize.
-        with_app("restaurar", App::sync);
+        with_app("restore", App::sync);
     } else if event == EVENT_SYSTEM_FOREGROUND {
         if taskbar::is_exposed(hwnd) {
             // Windows gives the taskbar the focus at sign-in, which raises an
             // auto-hidden one: the dock had not hidden it (issue #230).
-            with_app("barra de Windows visible", App::repair_taskbar);
+            with_app("Windows taskbar visible", App::repair_taskbar);
         }
         launcher::follow_panel(hwnd);
         launcher::hidden_icons_lost_focus();
@@ -129,10 +129,11 @@ pub(super) unsafe extern "system" fn on_win_event(
             && !launcher::opening_hidden_icons()
             && !launcher::hidden_icons_open()
         {
-            with_app("barra de tareas oculta", App::leave_hidden_taskbar);
+            with_app("hidden taskbar", App::leave_hidden_taskbar);
         } else if !tracker::is_switch_transient(hwnd) {
             LAST_FRONT.store(hwnd.0 as isize, Ordering::Relaxed);
-            with_app("ventana activa", App::on_foreground_changed);
+            veluna_shell::fit::settle(hwnd);
+            with_app("active window", App::on_foreground_changed);
         }
     } else if event == EVENT_OBJECT_LOCATIONCHANGE {
         if child == 0 {
@@ -142,7 +143,7 @@ pub(super) unsafe extern "system" fn on_win_event(
             taskbar::hide_ghost_popup(hwnd);
             // An auto-hidden taskbar sliding in under the pointer (#230).
             if taskbar::is_exposed(hwnd) && !app_busy() {
-                with_app("barra de Windows visible", App::repair_taskbar);
+                with_app("Windows taskbar visible", App::repair_taskbar);
             }
             if app_busy() {
                 // Delivered during one of the app's own calls: keep the move
@@ -151,7 +152,7 @@ pub(super) unsafe extern "system" fn on_win_event(
                 // SAFETY: A timer on our own window.
                 unsafe { SetTimer(Some(main_window()), FULLSCREEN_TIMER, SYNC_DELAY_MS, None) };
             } else {
-                with_app("pantalla de una app", |app| {
+                with_app("app display", |app| {
                     if app.queue_display_app(hwnd.0 as isize) {
                         unsafe {
                             SetTimer(Some(main_window()), FULLSCREEN_TIMER, SYNC_DELAY_MS, None);
@@ -174,13 +175,16 @@ pub(super) unsafe extern "system" fn on_win_event(
         if child == 0 {
             launcher::follow_hidden_icons(hwnd);
             launcher::follow_panel(hwnd);
+            if event == EVENT_OBJECT_SHOW {
+                veluna_shell::osd::appeared(hwnd);
+            }
             launcher::handle_hidden_icons_tooltip(hwnd);
         }
     } else if event == EVENT_SYSTEM_MOVESIZEEND {
         if app_busy() {
             super::display_apps::defer_display_app(hwnd.0 as isize);
         } else {
-            with_app("pantalla al terminar un movimiento", |app| {
+            with_app("display after a move", |app| {
                 app.queue_display_app(hwnd.0 as isize);
                 Ok(())
             });
@@ -196,7 +200,7 @@ pub(super) unsafe extern "system" fn on_win_event(
             if !shown {
                 launcher::start_hidden(hwnd);
             }
-            with_app("Inicio", |app| app.start_shown(shown));
+            with_app("Start", |app| app.start_shown(shown));
         }
         if child == 0 && event == EVENT_OBJECT_CLOAKED {
             launcher::search_hidden(hwnd);
@@ -225,25 +229,25 @@ pub(super) fn with_app_value<T: Default>(
 }
 
 pub fn dock_media_popup_event(hwnd: HWND, event: crate::dock_media::popup::PopupEvent) {
-    with_app("popup multimedia del dock", |app| {
+    with_app("dock media popup", |app| {
         app.handle_dock_media_popup_event(hwnd, event)
     });
 }
 
 pub fn dock_usage_popup_event(hwnd: HWND, event: crate::dock_usage::popup::PopupEvent) {
-    with_app("panel de uso de IA del dock", |app| {
+    with_app("dock AI usage panel", |app| {
         app.handle_dock_usage_popup_event(hwnd, event)
     });
 }
 
 pub fn dock_shelf_popup_event(hwnd: HWND, event: crate::dock_shelf::PopupEvent) {
-    with_app("estantería del dock", |app| {
+    with_app("dock shelf", |app| {
         app.handle_dock_shelf_popup_event(hwnd, event)
     });
 }
 
 pub fn dock_notice_event(hwnd: HWND, x: f32, y: f32) {
-    with_app("aviso de Claude Code en el dock", |app| {
+    with_app("Claude Code notice on the dock", |app| {
         app.handle_dock_notice_event(hwnd, x, y)
     });
 }
@@ -252,7 +256,7 @@ pub fn dock_status_volume_event(
     hwnd: HWND,
     event: crate::dock_status::volume_popup::VolumePopupEvent,
 ) {
-    with_app("popup de volumen del dock", |app| {
+    with_app("dock volume popup", |app| {
         app.handle_dock_status_volume_event(hwnd, event)
     });
 }
@@ -262,13 +266,13 @@ pub fn overlay_event(hwnd: HWND, event: crate::overlay::Event) {
 }
 
 pub fn control_panel_event(hwnd: HWND, event: crate::control_panel::Event) {
-    with_app("panel de control", |app| {
+    with_app("control panel", |app| {
         app.handle_control_panel_event(hwnd, event)
     });
 }
 
 pub fn menu_bar_clicked(x: f32, y: f32) {
-    with_app_then("barra superior", |app| {
+    with_app_then("menu bar", |app| {
         let Some(window) = app.menubar.as_ref().map(|bar| bar.window().0 as isize) else {
             return Ok(None);
         };
@@ -362,7 +366,7 @@ fn press_menu_bar(app: &mut App, window: isize, x: f32, y: f32) -> Result<Option
 }
 
 pub fn menu_bar_tray_changed(registry: bool) {
-    with_app("iconos de bandeja", |app| {
+    with_app("tray icons", |app| {
         if let Some(bar) = &mut app.menubar {
             bar.tray_changed(&app.gfx, registry)?;
         }
@@ -370,7 +374,7 @@ pub fn menu_bar_tray_changed(registry: bool) {
     });
 }
 pub fn menu_bar_tray_context(x: f32, y: f32) {
-    with_app_then("menú de la barra superior", |app| {
+    with_app_then("menu bar menu", |app| {
         let Some(window) = app.menubar.as_ref().map(|bar| bar.window().0 as isize) else {
             return Ok(None);
         };
@@ -421,7 +425,7 @@ fn context_menu_bar(app: &mut App, window: isize, x: f32, y: f32) -> Result<Opti
 pub fn menu_bar_mirror_event(hwnd: HWND, event: crate::menubar::MirrorEvent) -> bool {
     use crate::menubar::MirrorEvent;
     let mut used = false;
-    with_app_then("barra superior en otra pantalla", |app| {
+    with_app_then("menu bar on another display", |app| {
         let menu_open = app.menu_open;
         let gfx = app.gfx.clone();
         let Some(primary) = app.menubar.as_mut() else {
@@ -494,7 +498,7 @@ pub fn menu_bar_mirror_event(hwnd: HWND, event: crate::menubar::MirrorEvent) -> 
 }
 
 pub fn menu_bar_slider_press(x: f32, y: f32) {
-    with_app("volumen", |app| {
+    with_app("volume", |app| {
         if let Some(bar) = &mut app.menubar {
             bar.press_shelf(x, y);
         }
@@ -510,7 +514,7 @@ pub fn menu_bar_slider_press(x: f32, y: f32) {
 }
 
 pub fn menu_bar_scrolled(point: POINT, delta: i16) -> bool {
-    with_app_value("desplazar uso de IA", |app| match &mut app.menubar {
+    with_app_value("scroll AI usage", |app| match &mut app.menubar {
         Some(bar) => bar.scroll_usage_at(&app.gfx, point, delta),
         None => Ok(false),
     })
@@ -533,61 +537,61 @@ pub fn menu_bar_slider_release(point: Option<(f32, f32)>) -> bool {
 }
 
 pub fn menu_bar_volume_flush() {
-    with_app("volumen", |app| match &mut app.menubar {
+    with_app("volume", |app| match &mut app.menubar {
         Some(bar) => bar.flush_volume(),
         None => Ok(()),
     });
 }
 
 pub fn menu_bar_music_key(key: u16, repeated: bool) {
-    with_app("teclado multimedia", |app| match &mut app.menubar {
+    with_app("media keyboard", |app| match &mut app.menubar {
         Some(bar) => bar.music_key(&app.gfx, key, repeated),
         None => Ok(()),
     });
 }
 pub fn menu_bar_music_char(unit: u16) {
-    with_app("búsqueda multimedia", |app| match &mut app.menubar {
+    with_app("media search", |app| match &mut app.menubar {
         Some(bar) => bar.music_char(&app.gfx, unit),
         None => Ok(()),
     });
 }
 pub fn menu_bar_music_focus_lost() {
-    with_app("foco multimedia", |app| match &mut app.menubar {
+    with_app("media focus", |app| match &mut app.menubar {
         Some(bar) => bar.music_focus_lost(&app.gfx),
         None => Ok(()),
     });
 }
 
 pub fn menu_bar_progress_tick() {
-    with_app("progreso multimedia", |app| match &mut app.menubar {
+    with_app("media progress", |app| match &mut app.menubar {
         Some(bar) => bar.progress_tick(&app.gfx),
         None => Ok(()),
     });
 }
 
 pub fn menu_bar_monitor_tick() {
-    with_app("monitor del sistema", |app| match &mut app.menubar {
+    with_app("system monitor", |app| match &mut app.menubar {
         Some(bar) => bar.monitor_tick(&app.gfx),
         None => Ok(()),
     });
 }
 
 pub fn menu_bar_input_tick() {
-    with_app("modo de entrada", |app| match &mut app.menubar {
+    with_app("input mode", |app| match &mut app.menubar {
         Some(bar) => bar.input_tick(&app.gfx),
         None => Ok(()),
     });
 }
 
 pub fn menu_bar_seconds_tick() {
-    with_app("segundos del reloj", |app| match &mut app.menubar {
+    with_app("clock seconds", |app| match &mut app.menubar {
         Some(bar) => bar.seconds_tick(&app.gfx),
         None => Ok(()),
     });
 }
 
 pub fn menu_bar_media_changed() {
-    with_app("reproducción", |app| {
+    with_app("playback", |app| {
         if let Some(panel) = &mut app.control_panel {
             panel.handle(&app.gfx, crate::control_panel::Event::MediaChanged)?;
         }
@@ -620,7 +624,7 @@ pub fn menu_bar_bluetooth_changed() {
 }
 
 pub fn menu_bar_accessories_changed() {
-    with_app("accesorios", |app| {
+    with_app("accessories", |app| {
         if let Some(bar) = &mut app.menubar {
             bar.accessories_changed(&app.gfx)?;
         }
@@ -630,14 +634,14 @@ pub fn menu_bar_accessories_changed() {
 }
 
 pub fn menu_bar_accessories_reset() {
-    with_app("reanudar accesorios", |app| match &mut app.menubar {
+    with_app("resume accessories", |app| match &mut app.menubar {
         Some(bar) => bar.restart_accessories(&app.gfx),
         None => Ok(()),
     });
 }
 
 pub fn multi_window_view_tick() {
-    with_app("vistas de ventanas", |app| {
+    with_app("window previews", |app| {
         if let Some(view) = &mut app.preview
             && !view.tick(&app.last_rects)?
         {
@@ -649,7 +653,7 @@ pub fn multi_window_view_tick() {
 }
 
 pub fn multi_window_view_press() {
-    with_app("seleccionar ventana", |app| {
+    with_app("select window", |app| {
         if let Some(view) = &mut app.preview {
             view.press()?;
         }
@@ -658,7 +662,7 @@ pub fn multi_window_view_press() {
 }
 
 pub fn multi_window_view_release() {
-    with_app_then("abrir ventana", |app| {
+    with_app_then("open window", |app| {
         let action = match &mut app.preview {
             Some(view) => view.release()?,
             None => None,
@@ -688,7 +692,7 @@ pub fn multi_window_view_release() {
 }
 
 pub fn multi_window_view_middle_click() {
-    with_app("cerrar ventana por clic central", |app| {
+    with_app("close window by middle click", |app| {
         let target = match &mut app.preview {
             Some(view) => view.middle_click()?,
             None => None,
@@ -707,7 +711,7 @@ pub fn multi_window_view_middle_click() {
 }
 
 pub fn multi_window_view_scroll(previous: bool) {
-    with_app("más ventanas", |app| {
+    with_app("more windows", |app| {
         if let Some(view) = &mut app.preview {
             view.scroll(&app.gfx, previous)?;
         }
@@ -716,14 +720,14 @@ pub fn multi_window_view_scroll(previous: bool) {
 }
 
 pub fn multi_window_view_dismiss() {
-    with_app("cerrar vistas", |app| {
+    with_app("close previews", |app| {
         app.close_preview();
         app.render()
     });
 }
 
 pub fn group_view_tick() {
-    with_app("grupo", |app| {
+    with_app("group", |app| {
         if let Some(view) = &mut app.group_view
             && !view.tick()?
         {
@@ -741,14 +745,14 @@ pub fn group_view_tick() {
 }
 
 pub fn group_view_press() {
-    with_app("grupo", |app| match &mut app.group_view {
+    with_app("group", |app| match &mut app.group_view {
         Some(view) => view.press(),
         None => Ok(()),
     });
 }
 
 pub fn folder_stack_tick() {
-    with_app_then("carpeta en el dock", |app| {
+    with_app_then("dock folder", |app| {
         if let Some(view) = &mut app.folder_stack
             && !view.tick(&app.gfx)?
         {
@@ -766,32 +770,32 @@ pub fn folder_stack_tick() {
 }
 
 pub fn folder_stack_press() {
-    with_app("carpeta en el dock", |app| match &mut app.folder_stack {
+    with_app("dock folder", |app| match &mut app.folder_stack {
         Some(view) => view.press(&app.gfx),
         None => Ok(()),
     });
 }
 
 pub fn folder_stack_moved(primary_down: bool) {
-    with_app_then("arrastrar desde carpeta", |app| {
+    with_app_then("drag from folder", |app| {
         app.folder_stack_moved(primary_down)
     });
 }
 
 pub fn folder_stack_release() {
-    with_app_then("abrir desde carpeta", App::folder_stack_released);
+    with_app_then("open from folder", App::folder_stack_released);
 }
 
 pub fn folder_stack_menu() {
-    with_app_then("menú de elemento de carpeta", App::folder_stack_menu);
+    with_app_then("folder item menu", App::folder_stack_menu);
 }
 
 pub fn folder_stack_scroll(delta: i16) {
-    with_app("desplazar carpeta", |app| app.folder_stack_scroll(delta));
+    with_app("scroll folder", |app| app.folder_stack_scroll(delta));
 }
 
 pub fn folder_stack_press_lost() {
-    with_app("pérdida de captura en carpeta", |app| {
+    with_app("folder capture lost", |app| {
         if let Some(view) = &mut app.folder_stack {
             view.cancel_press();
         }
@@ -800,21 +804,21 @@ pub fn folder_stack_press_lost() {
 }
 
 pub fn group_view_moved(primary_down: bool) {
-    with_app("arrastre desde un grupo", |app| {
+    with_app("drag from a group", |app| {
         app.group_view_moved(primary_down)
     });
 }
 
 pub fn group_view_release() {
-    with_app_then("abrir desde un grupo", App::group_view_released);
+    with_app_then("open from a group", App::group_view_released);
 }
 
 pub fn group_view_menu() {
-    with_app_then("menú de un grupo", App::group_view_menu);
+    with_app_then("group menu", App::group_view_menu);
 }
 
 pub fn group_view_press_lost() {
-    with_app("grupo", |app| {
+    with_app("group", |app| {
         if let Some(view) = &mut app.group_view {
             view.cancel_press();
         }
@@ -823,7 +827,7 @@ pub fn group_view_press_lost() {
 }
 
 pub fn menu_bar_check_pointer() {
-    with_app("barra superior", |app| {
+    with_app("menu bar", |app| {
         if app.menu_open {
             Ok(())
         } else {
@@ -836,21 +840,21 @@ pub fn menu_bar_check_pointer() {
 }
 
 pub fn menu_bar_finish_hide(completed_epoch: Option<usize>) {
-    with_app("ocultar barra superior", |app| match &mut app.menubar {
+    with_app("hide menu bar", |app| match &mut app.menubar {
         Some(bar) => bar.finish_hide(&app.gfx, completed_epoch),
         None => Ok(()),
     });
 }
 
 pub fn menu_bar_finish_panel_close(completed_epoch: Option<usize>) {
-    with_app("cerrar panel", |app| match &mut app.menubar {
+    with_app("close panel", |app| match &mut app.menubar {
         Some(bar) => bar.finish_panel_close(&app.gfx, completed_epoch),
         None => Ok(()),
     });
 }
 
 pub fn menu_bar_finish_window_shrink() {
-    with_app("ajustar altura de barra superior", |app| {
+    with_app("adjust menu bar height", |app| {
         match &mut app.menubar {
             Some(bar) => bar.finish_window_shrink(),
             None => Ok(()),
@@ -859,14 +863,14 @@ pub fn menu_bar_finish_window_shrink() {
 }
 
 pub fn menu_bar_pointer_moved(x: f32, y: f32) {
-    with_app("barra superior", |app| match &mut app.menubar {
+    with_app("menu bar", |app| match &mut app.menubar {
         Some(bar) => bar.pointer_moved(&app.gfx, x, y),
         None => Ok(()),
     });
 }
 
 pub fn menu_bar_island_hover_tick() {
-    with_app("barra superior", |app| {
+    with_app("menu bar", |app| {
         if app.menu_open {
             Ok(())
         } else {
@@ -879,7 +883,7 @@ pub fn menu_bar_island_hover_tick() {
 }
 
 pub fn menu_bar_claude_changed() {
-    with_app("avisos de Claude Code", |app| match &mut app.menubar {
+    with_app("Claude Code notices", |app| match &mut app.menubar {
         Some(bar) => bar.claude_changed(&app.gfx),
         None => {
             app.show_claude_notice();
@@ -889,7 +893,7 @@ pub fn menu_bar_claude_changed() {
 }
 
 pub fn menu_bar_dismiss_island() {
-    with_app("barra superior", |app| match &mut app.menubar {
+    with_app("menu bar", |app| match &mut app.menubar {
         Some(bar) => bar.dismiss_island(&app.gfx),
         None => Ok(()),
     });
@@ -897,7 +901,7 @@ pub fn menu_bar_dismiss_island() {
 
 /// The island's shelf changed: the primary bar redraws, and its copies.
 pub fn menu_bar_shelf_changed() {
-    with_app("estantería de la isla", |app| match &mut app.menubar {
+    with_app("island shelf", |app| match &mut app.menubar {
         Some(bar) => bar.refresh(&app.gfx),
         None => Ok(()),
     });
@@ -906,7 +910,7 @@ pub fn menu_bar_shelf_changed() {
 /// Files dragged over the Dock's shelf, or over the menu bar whose window is
 /// `window`, or its copy on another display. Returns whether a drop there would keep a copy.
 pub fn shelf_drag(window: isize, event: crate::menubar::ShelfDrag) -> bool {
-    with_app_value("estantería", |app| {
+    with_app_value("shelf", |app| {
         if app.takes_shelf_files(window) {
             return app.dock_shelf_drag(window, event);
         }
@@ -923,7 +927,7 @@ pub fn shelf_drag(window: isize, event: crate::menubar::ShelfDrag) -> bool {
 /// Redraws the menu bar from what it reads on each draw (input language,
 /// clock), without asking the network or audio again.
 pub fn menu_bar_refresh() {
-    with_app("barra superior", |app| {
+    with_app("menu bar", |app| {
         if let Some(bar) = &mut app.menubar {
             bar.refresh(&app.gfx)?;
         }
@@ -933,14 +937,14 @@ pub fn menu_bar_refresh() {
 }
 
 pub fn menu_bar_registry_changed() {
-    with_app("barra superior", |app| match &mut app.menubar {
+    with_app("menu bar", |app| match &mut app.menubar {
         Some(bar) => bar.registry_changed(&app.gfx),
         None => Ok(()),
     });
 }
 
 pub fn menu_bar_tick() {
-    with_app("barra superior", |app| {
+    with_app("menu bar", |app| {
         if let Some(bar) = &mut app.menubar {
             bar.tick(&app.gfx)?;
         }
@@ -950,23 +954,23 @@ pub fn menu_bar_tick() {
 }
 
 pub fn drag_enter(files: Vec<String>, x: i32, y: i32) -> DROPEFFECT {
-    with_app_value("arrastre de archivos", |app| {
+    with_app_value("file drag", |app| {
         app.on_drag_enter(files, POINT { x, y })
     })
 }
 
 pub fn drag_over(x: i32, y: i32) -> DROPEFFECT {
-    with_app_value("arrastre de archivos", |app| {
+    with_app_value("file drag", |app| {
         app.on_drag_over(POINT { x, y })
     })
 }
 
 pub fn drag_leave() {
-    with_app("arrastre de archivos", App::on_drag_leave);
+    with_app("file drag", App::on_drag_leave);
 }
 
 pub fn drop_files(x: i32, y: i32) -> DROPEFFECT {
-    with_app_value("soltar archivos", |app| app.on_drop(POINT { x, y }))
+    with_app_value("drop files", |app| app.on_drop(POINT { x, y }))
 }
 
 pub(super) unsafe extern "system" fn wndproc(
@@ -978,25 +982,25 @@ pub(super) unsafe extern "system" fn wndproc(
     match msg {
         WM_TIMER if w.0 == super::backdrops::STARTUP_TIMER => {
             with_app(
-                "recuperación inicial del cristal",
+                "initial glass recovery",
                 App::startup_backdrop_tick,
             );
         }
         BACKDROP_REFRESH => {
             BACKDROP_PENDING.store(false, Ordering::Relaxed);
-            with_app("cristal del fondo de pantalla", App::refresh_backdrops);
+            with_app("wallpaper glass", App::refresh_backdrops);
         }
         // The guard's probe can land while the dock answers another call
         // (it is sent, not posted): the dock is evidently alive, and the
         // device is checked at the next probe.
         HEALTH_CHECK if app_busy() => {}
-        HEALTH_CHECK => with_app("estado del dispositivo gráfico", |app| {
+        HEALTH_CHECK => with_app("graphics device state", |app| {
             app.gfx.check_device()
         }),
         WM_MOUSEACTIVATE => {
             let mouse = ((l.0 >> 16) & 0xFFFF) as u32;
             let activate = matches!(mouse, WM_LBUTTONDOWN | WM_MBUTTONDOWN)
-                && with_app_value("activación por clic", |app| {
+                && with_app_value("click activation", |app| {
                     Ok(hwnd == app.input && app.activate_for_pointer())
                 });
             // This is Windows' actual pointer activation negotiation. Preserve
@@ -1012,28 +1016,28 @@ pub(super) unsafe extern "system" fn wndproc(
             unsafe {
                 let _ = KillTimer(Some(hwnd), ASSETS_TIMER);
             }
-            with_app("iconos del shell", App::assets_ready);
+            with_app("shell icons", App::assets_ready);
         }
-        WM_MOUSEMOVE => with_app("movimiento del ratón", App::pointer_moved),
-        WM_MOUSELEAVE => with_app("salida del ratón", App::on_tracked_mouse_leave),
-        MENU_BAR_START => with_app("barra superior", App::start_menu_bar),
+        WM_MOUSEMOVE => with_app("mouse move", App::pointer_moved),
+        WM_MOUSELEAVE => with_app("mouse leave", App::on_tracked_mouse_leave),
+        MENU_BAR_START => with_app("menu bar", App::start_menu_bar),
         SWITCH_COMMAND => {
             veluna_shell::switch_keys::seen();
             if let Some(command) = veluna_shell::switch_keys::Command::unpack(w.0, l.0) {
                 with_app_then("Alt+Tab", |app| app.switch_command(command));
             }
         }
-        START_FROM_KEY => with_app_then("tecla Windows", |app| {
+        START_FROM_KEY => with_app_then("Windows key", |app| {
             Ok(Some(Outside::OpenStart(app.pointer_start_anchor())))
         }),
         crate::claude::CHANGED => menu_bar_claude_changed(),
-        DOCK_MOVED => with_app("cambio de pantalla", |app| {
+        DOCK_MOVED => with_app("display change", |app| {
             app.set_moving(false);
             Ok(())
         }),
-        WM_LBUTTONDOWN => with_app("pulsación", App::on_press),
-        WM_LBUTTONUP => with_app_then("clic", App::on_release),
-        WM_MBUTTONUP => with_app_then("clic central", App::on_middle_click),
+        WM_LBUTTONDOWN => with_app("press", App::on_press),
+        WM_LBUTTONUP => with_app_then("click", App::on_release),
+        WM_MBUTTONUP => with_app_then("middle click", App::on_middle_click),
         WM_CAPTURECHANGED => {
             // SAFETY: Posting a message to our own window.
             unsafe {
@@ -1044,15 +1048,15 @@ pub(super) unsafe extern "system" fn wndproc(
             // ReleaseCapture posts this too. A newer press may already
             // own capture by the time the deferred cancellation runs.
             if unsafe { GetCapture() } != hwnd {
-                with_app("arrastre", App::cancel_drag);
+                with_app("drag", App::cancel_drag);
             }
         }
-        WM_TIMER if w.0 == DRAG_TIMER => with_app_then("arrastre", App::poll_drag),
-        DROP_RUN => with_app_then("soltar archivos", |app| Ok(app.pending_drop.take())),
-        WM_RBUTTONUP => with_app_then("menú", App::on_right_click),
-        BIN_STATE => with_app("papelera", |app| app.set_bin_full(w.0 != 0)),
+        WM_TIMER if w.0 == DRAG_TIMER => with_app_then("drag", App::poll_drag),
+        DROP_RUN => with_app_then("drop files", |app| Ok(app.pending_drop.take())),
+        WM_RBUTTONUP => with_app_then("menu", App::on_right_click),
+        BIN_STATE => with_app("recycle bin", |app| app.set_bin_full(w.0 != 0)),
         TASKBAR_PREFS_CHANGED => {
-            with_app("preferencias de badges", App::taskbar_preferences_changed)
+            with_app("badge preferences", App::taskbar_preferences_changed)
         }
         BIN_CHANGED => {
             // SAFETY: `hwnd` is this live window on its owning UI thread.
@@ -1083,16 +1087,16 @@ pub(super) unsafe extern "system" fn wndproc(
         // belonged to the old one. Nothing is dropped (issue #120).
         WM_DPICHANGED if app_busy() => {}
         WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED => {
-            with_app("entorno del popup del clima", |app| {
+            with_app("weather popup environment", |app| {
                 app.weather_environment_changed(matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED));
                 Ok(())
             });
             // Animation effects can be toggled while the dock idles: re-apply the setting now
             // instead of waiting for a frame that may never come.
-            with_app("brillo del dock", |app| app.sync_dock_shimmer());
+            with_app("dock brightness", |app| app.sync_dock_shimmer());
             if matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED) {
                 DISPLAYS_CHANGED.store(true, Ordering::Relaxed);
-                with_app("pantalla de la mascota", |app| {
+                with_app("mascot display", |app| {
                     app.stop_mascot();
                     Ok(())
                 });
@@ -1100,7 +1104,7 @@ pub(super) unsafe extern "system" fn wndproc(
             if msg == WM_DPICHANGED {
                 // Windows rescaled a dock window: rebuild now rather than
                 // show it at the wrong scale while the displays settle.
-                with_app("escala de pantalla", |app| {
+                with_app("display scale", |app| {
                     DISPLAYS_CHANGED.store(false, Ordering::Relaxed);
                     app.rebuild()
                 });
@@ -1122,7 +1126,7 @@ pub(super) unsafe extern "system" fn wndproc(
             {
                 power_mode::restore_saver();
             }
-            with_app("energía del dock", |app| {
+            with_app("dock power", |app| {
                 app.dock_status_power_changed();
                 Ok(())
             });
@@ -1144,7 +1148,7 @@ pub(super) unsafe extern "system" fn wndproc(
             query_bin_in_background();
         }
         PINS_CHANGED => {
-            with_app("apps fijadas", |app| {
+            with_app("pinned apps", |app| {
                 if let Some(watch) = &mut app.pin_watch {
                     watch.arm();
                 }
@@ -1158,14 +1162,14 @@ pub(super) unsafe extern "system" fn wndproc(
             unsafe {
                 let _ = KillTimer(Some(hwnd), w.0);
             }
-            with_app("apps fijadas", |app| {
+            with_app("pinned apps", |app| {
                 app.read_pins();
                 Ok(())
             });
         }
-        PINS_READ => with_app("apps fijadas", App::apply_pins),
+        PINS_READ => with_app("pinned apps", App::apply_pins),
         WM_TIMER if w.0 == UPDATE_TIMER => {
-            with_app("actualización", |app| {
+            with_app("update", |app| {
                 app.update_now();
                 Ok(())
             });
@@ -1174,92 +1178,93 @@ pub(super) unsafe extern "system" fn wndproc(
             with_app("Alt+Tab", App::check_task_switcher);
         }
         WM_TIMER if w.0 == FULLSCREEN_TIMER => {
-            with_app("pantalla completa", App::update_fullscreen);
+            veluna_shell::fit::settle(HWND(tracker::foreground_window() as *mut _));
+            with_app("full screen", App::update_fullscreen);
         }
         WM_TIMER if w.0 == STAND_IN_TIMER => {
             // SAFETY: `hwnd` is this live window on its owning UI thread.
             unsafe {
                 let _ = KillTimer(Some(hwnd), STAND_IN_TIMER);
             }
-            with_app("genio", App::ready_stand_in);
+            with_app("genie", App::ready_stand_in);
         }
         WM_TIMER if w.0 == super::tint::TIMER => {
             // SAFETY: `hwnd` is this live window on its owning UI thread.
             unsafe {
                 let _ = KillTimer(Some(hwnd), super::tint::TIMER);
             }
-            with_app("color de la barra superior", App::update_bar_tint);
+            with_app("menu bar color", App::update_bar_tint);
         }
         WM_TIMER if w.0 == SPRING_TIMER => {
-            with_app_then("arrastre sobre una app", App::spring_open);
+            with_app_then("drag over an app", App::spring_open);
         }
-        WM_TIMER if w.0 == MASCOT_TIMER => with_app("mascota", App::mascot_tick),
-        super::weather::READY => with_app("datos del clima", App::weather_ready),
-        super::weather::LOCATED => with_app("ubicación del clima", App::weather_located),
-        super::weather::NETWORK => with_app("red del clima", App::weather_network),
-        super::weather::POPUP_EVENT => with_app_then("popup del clima", |app| {
+        WM_TIMER if w.0 == MASCOT_TIMER => with_app("mascot", App::mascot_tick),
+        super::weather::READY => with_app("weather data", App::weather_ready),
+        super::weather::LOCATED => with_app("weather location", App::weather_located),
+        super::weather::NETWORK => with_app("weather network", App::weather_network),
+        super::weather::POPUP_EVENT => with_app_then("weather popup", |app| {
             app.weather_popup_event(HWND(w.0 as *mut _), l.0)
         }),
-        super::weather::EVENT => with_app_then("tarjeta del Dock", |app| {
+        super::weather::EVENT => with_app_then("Dock card", |app| {
             app.card_event(HWND(l.0 as *mut _), w.0)
         }),
-        MEDIA_CHANGED => with_app("multimedia", App::media_changed),
+        MEDIA_CHANGED => with_app("media", App::media_changed),
         WM_TIMER if w.0 == MEDIA_GAP_TIMER => {
             unsafe {
                 let _ = KillTimer(Some(hwnd), MEDIA_GAP_TIMER);
             }
-            with_app("multimedia", App::media_changed);
+            with_app("media", App::media_changed);
         }
         WM_TIMER if w.0 == MEDIA_PROGRESS_TIMER => {
-            with_app("progreso multimedia", App::dock_media_progress_tick)
+            with_app("media progress", App::dock_media_progress_tick)
         }
-        USAGE_CHANGED => with_app("uso de IA", App::usage_changed),
-        WM_TIMER if w.0 == USAGE_TIMER => with_app("uso de IA en el dock", App::update_dock_usage),
+        USAGE_CHANGED => with_app("AI usage", App::usage_changed),
+        WM_TIMER if w.0 == USAGE_TIMER => with_app("dock AI usage", App::update_dock_usage),
         WM_TIMER if w.0 == super::DOCK_MONITOR_TIMER => {
-            with_app("monitor del dock", App::dock_monitor_tick)
+            with_app("dock monitor", App::dock_monitor_tick)
         }
-        STATUS_AUDIO_CHANGED => with_app("volumen del dock", App::dock_status_audio_changed),
-        STATUS_NETWORK_CHANGED => with_app("red del dock", App::dock_status_network_changed),
-        STATUS_REGISTRY_CHANGED => with_app("estado del dock", App::dock_status_registry_changed),
+        STATUS_AUDIO_CHANGED => with_app("dock volume", App::dock_status_audio_changed),
+        STATUS_NETWORK_CHANGED => with_app("dock network", App::dock_status_network_changed),
+        STATUS_REGISTRY_CHANGED => with_app("dock status", App::dock_status_registry_changed),
         STATUS_BLUETOOTH_CHANGED => {
-            with_app("bluetooth del dock", App::dock_status_bluetooth_changed)
+            with_app("dock bluetooth", App::dock_status_bluetooth_changed)
         }
-        super::STATUS_ACCESSORIES_CHANGED => with_app("accesorios del dock", |app| {
+        super::STATUS_ACCESSORIES_CHANGED => with_app("dock accessories", |app| {
             app.sync_dock_accessories();
             Ok(())
         }),
         WM_TIMER if w.0 == super::DOCK_ACCESSORIES_TIMER => {
-            with_app("accesorios del dock", App::restart_dock_accessories)
+            with_app("dock accessories", App::restart_dock_accessories)
         }
-        WM_TIMER if w.0 == super::DOCK_NETWORK_TIMER => with_app("red del dock", |app| {
+        WM_TIMER if w.0 == super::DOCK_NETWORK_TIMER => with_app("dock network", |app| {
             app.watch_dock_network();
             Ok(())
         }),
         WM_TIMER if w.0 == super::DOCK_NOTICE_TIMER => {
-            with_app("aviso de Claude Code en el dock", |app| {
+            with_app("Claude Code notice on the dock", |app| {
                 app.show_claude_notice();
                 Ok(())
             })
         }
         WM_TIMER if w.0 == super::DOCK_SHELF_TIMER => {
-            with_app("estantería del dock", App::dock_shelf_tick)
+            with_app("dock shelf", App::dock_shelf_tick)
         }
         WM_TIMER if w.0 == super::DOCK_QUOTE_TIMER => {
-            with_app("frase del dock", App::dock_quote_tick)
+            with_app("dock quote", App::dock_quote_tick)
         }
-        crate::shelf::CHANGED => with_app("estantería del dock", App::dock_shelf_changed),
-        WM_TIMER if w.0 == super::CLOCK_TIMER => with_app("reloj del Dock", App::clock_tick),
+        crate::shelf::CHANGED => with_app("dock shelf", App::dock_shelf_changed),
+        WM_TIMER if w.0 == super::CLOCK_TIMER => with_app("Dock clock", App::clock_tick),
         WM_TIMER if w.0 == super::weather::TIMER => {
-            with_app("actualización del clima", App::weather_tick)
+            with_app("weather update", App::weather_tick)
         }
         WM_TIMER if w.0 == super::COMPANION_TIMER => {
-            with_app("mascota en reposo", App::companion_tick)
+            with_app("idle mascot", App::companion_tick)
         }
-        WM_TIMER if w.0 == WELCOME_TIMER => with_app("bienvenida", App::welcome),
-        WM_TIMER if w.0 == BREAK_TIMER => with_app("descanso", App::break_tick),
+        WM_TIMER if w.0 == WELCOME_TIMER => with_app("welcome", App::welcome),
+        WM_TIMER if w.0 == BREAK_TIMER => with_app("break", App::break_tick),
         // Unlocked: maybe the first time today (see `App::welcome`).
         WM_WTSSESSION_CHANGE if w.0 == WTS_SESSION_LOCK as usize => {
-            with_app("pausar mascota", |app| {
+            with_app("pause mascot", |app| {
                 app.companion_locked(true);
                 app.weather_locked(true);
                 app.pause_local_music();
@@ -1267,7 +1272,7 @@ pub(super) unsafe extern "system" fn wndproc(
             });
         }
         WM_WTSSESSION_CHANGE if w.0 == WTS_SESSION_UNLOCK as usize => {
-            with_app("desbloqueo", |app| {
+            with_app("unlock", |app| {
                 // Re-reserve AppBar work area immediately after unlock even if
                 // Explorer has not finished showing/hiding the taskbar yet.
                 app.invalidate_appbars();
@@ -1279,22 +1284,22 @@ pub(super) unsafe extern "system" fn wndproc(
             });
             queue_backdrop_recovery(hwnd);
         }
-        edge_watch::CHANGED => with_app("borde de pantalla", App::edge_changed),
-        WM_TIMER if w.0 == EDGE_TIMER => with_app("mostrar al llegar al borde", App::edge_rested),
-        WM_TIMER if w.0 == PREVIEW_TIMER => with_app("selector de ventanas", App::preview_tick),
+        edge_watch::CHANGED => with_app("screen edge", App::edge_changed),
+        WM_TIMER if w.0 == EDGE_TIMER => with_app("reveal on reaching the edge", App::edge_rested),
+        WM_TIMER if w.0 == PREVIEW_TIMER => with_app("window switcher", App::preview_tick),
         WM_TIMER if w.0 == LEAVE_TIMER => {
             // SAFETY: `hwnd` is this live window on its owning UI thread.
             unsafe {
                 let _ = KillTimer(Some(hwnd), w.0);
             }
-            with_app("salida del ratón", App::recheck_leave);
+            with_app("mouse leave", App::recheck_leave);
         }
         WM_TIMER if w.0 == HIDE_TIMER => {
             // SAFETY: Same as above.
             unsafe {
                 let _ = KillTimer(Some(hwnd), w.0);
             }
-            with_app("ocultación", |app| {
+            with_app("hiding", |app| {
                 app.forget_hidden_start();
                 app.hide_if_unused()
             });
@@ -1304,7 +1309,7 @@ pub(super) unsafe extern "system" fn wndproc(
             unsafe {
                 let _ = KillTimer(Some(hwnd), w.0);
             }
-            with_app("recorte de memoria", |app| {
+            with_app("memory trim", |app| {
                 app.trim_if_idle();
                 Ok(())
             });
@@ -1315,7 +1320,7 @@ pub(super) unsafe extern "system" fn wndproc(
                 let _ = KillTimer(Some(hwnd), w.0);
             }
             match w.0 {
-                REFRESH_TIMER => with_app("recomposición del dock", |app| {
+                REFRESH_TIMER => with_app("dock recomposition", |app| {
                     app.apply_edge_settings();
                     app.sync_menu_bar_displays();
                     let displays_changed = DISPLAYS_CHANGED.swap(false, Ordering::Relaxed);
@@ -1337,22 +1342,22 @@ pub(super) unsafe extern "system" fn wndproc(
                     app.power_moment();
                     Ok(())
                 }),
-                SYNC_TIMER => with_app("lectura de ventanas", App::sync),
-                _ => with_app("ocultar la barra de Windows", |app| {
+                SYNC_TIMER => with_app("window reading", App::sync),
+                _ => with_app("hide the Windows taskbar", |app| {
                     app.request_taskbar(true)
                 }),
             }
         }
-        APPBAR_CALLBACK => with_app("aviso de AppBar", |app| app.on_appbar_notice(w.0)),
+        APPBAR_CALLBACK => with_app("AppBar notice", |app| app.on_appbar_notice(w.0)),
         // Once the taskbar is set to auto-hide, the dock strip moves to the
         // screen edge, so reserve and reposition it again.
-        TASKBAR_TAKEN => with_app("reserva de espacio", |app| {
+        TASKBAR_TAKEN => with_app("space reservation", |app| {
             app.taskbar_taken(w.0 != 0, l.0 != 0)
         }),
-        0x001E => with_app("horario del clima", App::weather_resumed), // WM_TIMECHANGE
+        0x001E => with_app("weather schedule", App::weather_resumed), // WM_TIMECHANGE
         WM_POWERBROADCAST if w.0 == 4 => {
             // PBT_APMSUSPEND
-            with_app("suspender clima", |app| {
+            with_app("suspend weather", |app| {
                 app.weather_suspended(true);
                 app.pause_local_music();
                 Ok(())
@@ -1360,7 +1365,7 @@ pub(super) unsafe extern "system" fn wndproc(
         }
         WM_POWERBROADCAST if w.0 == PBT_APMRESUMEAUTOMATIC => {
             BACKDROP_HOST_REBUILD.store(true, Ordering::Relaxed);
-            with_app("reanudar reserva de espacio", |app| {
+            with_app("resume space reservation", |app| {
                 app.taskbar_attempts = 0;
                 app.weather_suspended(false);
                 app.weather_resumed()?;
@@ -1380,25 +1385,25 @@ pub(super) unsafe extern "system" fn wndproc(
                 SetTimer(Some(hwnd), TASKBAR_TIMER, TASKBAR_DELAY_MS, None);
             }
             // Timers do not count the time asleep: aim it again by the clock.
-            with_app("actualización", |app| {
+            with_app("update", |app| {
                 app.schedule_update();
                 Ok(())
             });
         }
-        _ if CONFIG_CHANGED.get() == Some(&msg) => with_app("ajustes", |app| {
+        _ if CONFIG_CHANGED.get() == Some(&msg) => with_app("settings", |app| {
             app.reload_config()?;
             if w.0 == veluna_shell::dock_link::PREVIEW_MASCOT {
                 app.preview_mascot();
             }
             Ok(())
         }),
-        APP_BADGES_CHANGED => with_app("insignias de Windows", |app| {
+        APP_BADGES_CHANGED => with_app("Windows badges", |app| {
             app.app_badges_changed()?;
             app.refresh_dock_status_snapshot();
             Ok(())
         }),
         crate::overlays::OVERLAYS_CHANGED => {
-            with_app("insignias de apps", |app| {
+            with_app("app badges", |app| {
                 app.sync_badge_visuals()?;
                 app.render()
             });
@@ -1406,7 +1411,7 @@ pub(super) unsafe extern "system" fn wndproc(
         _ if TASKBAR_CREATED.get() == Some(&msg) => {
             // The new taskbar points its overlay calls at itself again.
             crate::overlays::reclaim();
-            with_app("Explorer reiniciado", |app| {
+            with_app("Explorer restarted", |app| {
                 app.taskbar_attempts = 0;
                 Ok(())
             });
@@ -1417,7 +1422,7 @@ pub(super) unsafe extern "system" fn wndproc(
         WM_INITMENUPOPUP if folder_menu::init_popup(HMENU(w.0 as *mut _)) => {}
         // WM_QUERYENDSESSION: proactively save local playback progress and allow shutdown immediately.
         0x0011 => {
-            with_app("guardado previo al apagado", |app| {
+            with_app("save before shutdown", |app| {
                 app.save_local_music();
                 Ok(())
             });
@@ -1425,13 +1430,13 @@ pub(super) unsafe extern "system" fn wndproc(
         }
         // WM_ENDSESSION: Windows is shutting down or logging off; flush state and release local audio.
         0x0016 if w.0 != 0 => {
-            with_app("apagado de sesión", |app| {
+            with_app("session shutdown", |app| {
                 app.stop_local_music();
                 Ok(())
             });
         }
         WM_DESTROY => {
-            with_app("cierre del dock", |app| {
+            with_app("dock close", |app| {
                 app.stop_local_music();
                 Ok(())
             });
@@ -1439,13 +1444,13 @@ pub(super) unsafe extern "system" fn wndproc(
         }
         // A program waits in `ShowWindow` until this returns (`minimize_hook`).
         _ if msg == crate::minimize_hook::message() => {
-            with_app("genio", |app| app.on_pre_minimize(w.0 as isize));
+            with_app("genie", |app| app.on_pre_minimize(w.0 as isize));
         }
         _ if SHELL_HOOK.get() == Some(&msg) => match w.0 {
             // Changing the foreground window does not change the app list; it
             // can only enter or exit full-screen mode.
             HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED => {
-                with_app("ventana activa", App::on_foreground_changed);
+                with_app("active window", App::on_foreground_changed);
             }
             // Terminals and browsers retitle their windows many times a minute.
             // The dock shows no titles, so only a window it does not list yet
@@ -1453,7 +1458,7 @@ pub(super) unsafe extern "system" fn wndproc(
             // A new title in front may be another tab, with another colour.
             HSHELL_REDRAW if is_tracked(l.0) => {
                 if l.0 == tracker::foreground_window() {
-                    with_app("color de la barra superior", |app| {
+                    with_app("menu bar color", |app| {
                         app.schedule_bar_tint();
                         Ok(())
                     });
@@ -1462,22 +1467,22 @@ pub(super) unsafe extern "system" fn wndproc(
             // The input language indicator of the menu bar and Dock status card.
             HSHELL_LANGUAGE => {
                 menu_bar_refresh();
-                with_app("idioma del teclado", |app| {
+                with_app("keyboard language", |app| {
                     app.dock_status_input_changed();
                     Ok(())
                 });
             }
             code => {
                 if code == HSHELL_FLASH {
-                    with_app("aviso de atención", |app| app.on_attention(l.0));
+                    with_app("attention notice", |app| app.on_attention(l.0));
                 } else if code == HSHELL_WINDOWCREATED {
-                    with_app("ventana creada", |app| {
+                    with_app("window created", |app| {
                         app.note_window_created(l.0);
                         // It may be an AI opening: no need to wait a minute.
                         app.update_dock_usage()
                     });
                 } else if code == HSHELL_WINDOWDESTROYED {
-                    with_app("ventana cerrada", |app| {
+                    with_app("window closed", |app| {
                         app.note_window_destroyed(l.0);
                         app.forget_attention(l.0)
                     });

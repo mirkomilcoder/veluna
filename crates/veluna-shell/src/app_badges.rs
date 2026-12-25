@@ -166,7 +166,7 @@ impl Watch {
             })
         } else {
             let _ = thread.join();
-            crate::log::line("insignias de Windows: no se pudo leer su base de datos");
+            crate::log::line("Windows badges: could not read their database");
             None
         }
     }

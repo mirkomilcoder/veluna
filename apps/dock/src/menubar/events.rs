@@ -114,7 +114,7 @@ impl MenuBar {
     pub(super) fn apply_volume_reading(&mut self, gfx: &Gfx, volume: Option<Volume>) -> Result<()> {
         self.status.volume = volume;
         if let Some(volume) = volume {
-            self.retell_status_tip(status_tip::Tip::Volume, || format!("{}%", volume.percent));
+            self.retell_status_tip(gfx, status_tip::Tip::Volume, || format!("{}%", volume.percent));
         }
         if let Some(look) = &self.look
             && same_volume_indicator(look.status.volume, volume)
@@ -263,6 +263,7 @@ impl MenuBar {
     }
 
     pub fn click(&mut self, gfx: &Gfx, x: f32, y: f32) -> Result<()> {
+        self.hide_status_tip(gfx);
         self.cancel_island_hover();
         self.cancel_panel_close();
         self.shelf_press = None;
@@ -293,7 +294,7 @@ impl MenuBar {
                         };
                         if let Err(error) = launcher::open_from(&path.to_string_lossy(), origin) {
                             veluna_shell::log::line(&format!(
-                                "estantería: abrir `{}`: {error}",
+                                "shelf: open `{}`: {error}",
                                 path.display()
                             ));
                         }
@@ -529,7 +530,7 @@ impl MenuBar {
         self.picture = file.and_then(|file| {
             veluna_shell::menu_icon::load(std::path::Path::new(file), super::PICTURE_PIXELS)
                 .inspect_err(|problem| {
-                    veluna_shell::log::line(&format!("icono de la barra: {problem:?}"));
+                    veluna_shell::log::line(&format!("bar icon: {problem:?}"));
                 })
                 .ok()
                 .map(|image| (file.to_owned(), image))
@@ -872,7 +873,7 @@ impl MenuBar {
         let reading = self.monitor_reading;
         let comma = matches!(
             strings::language(),
-            Language::Es | Language::Fr | Language::De | Language::Pt | Language::Ru | Language::Tr
+            Language::Es | Language::Fr | Language::De | Language::Pt | Language::Ru | Language::Tr | Language::Uz
         );
         let share = |label: &str, value: Option<u8>| {
             value.map_or_else(|| format!("{label} —"), |value| format!("{label} {value}%"))

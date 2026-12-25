@@ -296,7 +296,7 @@ fn work(shared: &Shared, events: &Sender<Message>, receiver: &Receiver<Message>)
         if let (Some(screen), Some(percent)) = (&screen, level) {
             match screen.set(percent) {
                 Ok(()) => state.brightness = Some(percent),
-                Err(error) => crate::log::line(&format!("brillo de pantalla: {error}")),
+                Err(error) => crate::log::line(&format!("screen brightness: {error}")),
             }
         }
         if changed {
@@ -355,7 +355,7 @@ fn run(
                     });
                 }
                 Err(code) => {
-                    crate::log::line(&format!("conectar a la red Wi-Fi: error {code}"));
+                    crate::log::line(&format!("connect to the Wi-Fi network: error {code}"));
                     state.failed = Some(ssid);
                 }
             }

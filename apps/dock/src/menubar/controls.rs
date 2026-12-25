@@ -590,7 +590,7 @@ impl MenuBar {
             }
         }
         if let Err(error) = self.flush_volume() {
-            veluna_shell::log::line(&format!("ajustar volumen: {error:#}"));
+            veluna_shell::log::line(&format!("adjust volume: {error:#}"));
         }
         self.volume_target = None;
         Ok(true)

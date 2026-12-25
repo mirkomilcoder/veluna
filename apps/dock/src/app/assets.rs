@@ -27,9 +27,13 @@ impl App {
     ) {
         let light = look.light;
         // Loaded again, with the other picture, only when the choice changes.
-        let finder = (self.config.explorer_icon == ExplorerIcon::Finder)
-            .then(crate::assets::finder_icon)
-            .flatten();
+        let cut = self.config.icon_tiles
+            && !matches!(self.config.icon_plate(&explorer_id()), Some(IconPlate::None));
+        let finder = match self.config.explorer_icon {
+            ExplorerIcon::Finder if cut => crate::assets::finder_art(),
+            ExplorerIcon::Finder => crate::assets::finder_icon(),
+            ExplorerIcon::Native => None,
+        };
         self.icons.replace_icon(&explorer_id(), finder);
         let tiles = self.icon_tiles();
         // Names kept while their icons are drawn again on other tiles.
@@ -118,7 +122,7 @@ impl App {
                         entry.members.len(),
                         crate::scene::Theme::new(look).group_style(),
                     )
-                    .inspect_err(|error| eprintln!("veluna: icono del grupo `{id}`: {error:#}"))
+                    .inspect_err(|error| eprintln!("veluna: icon of group `{id}`: {error:#}"))
                     .ok()
                     .or_else(|| self.placeholder.clone());
                 let names: Vec<String> = entry
@@ -134,7 +138,7 @@ impl App {
                 let label = self
                     .gfx
                     .label_brush(&label_text, scale, light, edge)
-                    .inspect_err(|error| eprintln!("veluna: etiqueta del grupo `{id}`: {error:#}"))
+                    .inspect_err(|error| eprintln!("veluna: label of group `{id}`: {error:#}"))
                     .ok();
                 self.assets.insert(
                     id.clone(),
@@ -223,9 +227,8 @@ impl App {
                 .icon_tiles
                 .then(|| crate::assets::system_art(id, variant))
                 .flatten()
-                .filter(|_| {
-                    *id != explorer_id() || self.config.explorer_icon == ExplorerIcon::Native
-                });
+                // File Explorer keeps the picture chosen for it (`ExplorerIcon`).
+                .filter(|_| *id != explorer_id());
             let mut rest = None;
             // A missing icon should not prevent the rest of the dock from rendering.
             let icon = visual
@@ -248,7 +251,7 @@ impl App {
                     let tiled = tiled_icon(&self.config, id, image, glyph, side);
                     self.gfx
                         .icon_brush(tiled.as_ref().unwrap_or(image), side)
-                        .inspect_err(|error| eprintln!("veluna: icono de `{id}`: {error:#}"))
+                        .inspect_err(|error| eprintln!("veluna: icon of `{id}`: {error:#}"))
                         .ok()
                 })
                 .or_else(|| self.placeholder.clone());
@@ -257,7 +260,7 @@ impl App {
                 let label = self
                     .gfx
                     .label_brush(&name, scale, light, edge)
-                    .inspect_err(|error| eprintln!("veluna: etiqueta de `{id}`: {error:#}"))
+                    .inspect_err(|error| eprintln!("veluna: label of `{id}`: {error:#}"))
                     .ok();
                 (label, name)
             });

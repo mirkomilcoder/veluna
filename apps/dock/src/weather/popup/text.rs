@@ -143,6 +143,16 @@ pub fn text(language: Language) -> Text {
             "Yağmur",
             "Çevrimdışı",
         ],
+        Language::Uz => [
+            "Keyingi soatlar",
+            "Keyingi kunlar",
+            "Bugun",
+            "Hozir",
+            "Sezilishi",
+            "Shamol",
+            "Yomg‘ir",
+            "Internet yo‘q",
+        ],
         _ => [
             "Next hours",
             "Next days",
@@ -168,6 +178,7 @@ pub fn text(language: Language) -> Text {
         Language::Ko => "시간별",
         Language::Fa => "ساعتی",
         Language::Tr => "Saatlik",
+        Language::Uz => "Soatlik",
         _ => "Hourly",
     };
     Text {

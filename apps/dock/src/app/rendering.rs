@@ -369,7 +369,7 @@ impl App {
             && let Err(error) = bar.refresh(&self.gfx)
         {
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("actualización de la barra superior: {error:#}"));
+            veluna_shell::log::line(&format!("menu bar update: {error:#}"));
         }
         self.refresh_dock()
     }
@@ -381,7 +381,7 @@ impl App {
         self.sync_display_apps();
         let monitor = self
             .dock_monitor()
-            .context("no se pudo consultar el monitor del dock")?;
+            .context("could not query the dock monitor")?;
         if self.config.dock_all_displays
             && !self.config.dock_position_by_display.is_empty()
             && !self
@@ -804,7 +804,7 @@ impl App {
             unsafe { SetTimer(Some(self.input), TRIM_TIMER, super::TRIM_MEMORY_MS, None) };
             if let Err(error) = self.flush_weather_drawings() {
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("liberación gráfica del clima: {error:#}"));
+                veluna_shell::log::line(&format!("weather graphics release: {error:#}"));
             }
             veluna_shell::screen::release_capture_cache();
         }

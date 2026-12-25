@@ -14,7 +14,7 @@ use crate::mascot::{
 /// The pointer came over the companion or clicked it (see
 /// `mascot::companion::create_hit_window`).
 pub(crate) fn companion_poke(poke: Poke) {
-    super::with_app("mascota", |app| {
+    super::with_app("mascot", |app| {
         app.poke_companion(poke);
         Ok(())
     });
@@ -193,7 +193,7 @@ impl App {
                 if self.companion.on_bar {
                     self.companion.on_bar = false;
                     self.companion.entrance = Entrance::Arrive;
-                    veluna_shell::log::line(&format!("mascota en la barra superior: {error:#}"));
+                    veluna_shell::log::line(&format!("menu bar mascot: {error:#}"));
                     return self.sync_companion();
                 }
                 self.companion_failed(&error);
@@ -300,7 +300,7 @@ impl App {
                     None,
                 ) == 0
             {
-                self.companion_failed(&anyhow::anyhow!("no se pudo programar la mascota"));
+                self.companion_failed(&anyhow::anyhow!("could not schedule the mascot"));
             }
         }
     }
@@ -309,7 +309,7 @@ impl App {
         self.suspend_companion();
         // Never retry a broken graphics/window resource on each render frame.
         self.companion.retry_after = Some(Instant::now() + Duration::from_secs(60));
-        veluna_shell::log::line(&format!("mascota permanente: {error:#}"));
+        veluna_shell::log::line(&format!("permanent mascot: {error:#}"));
     }
 
     pub(super) fn companion_tick(&mut self) -> anyhow::Result<()> {

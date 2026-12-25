@@ -88,7 +88,7 @@ pub(super) fn load_config() -> Config {
         }
         Err(error) => {
             // Do not overwrite it; the user may want to repair the file.
-            eprintln!("veluna: {error}; se usan los valores por defecto");
+            eprintln!("veluna: {error}; using default values");
             Config::default()
         }
     }
@@ -196,7 +196,7 @@ pub(super) fn fixed_item_preference(role: Role) -> Option<&'static str> {
 
 /// Hides only the shortcut. No folder, file or Windows pin is removed.
 pub(super) fn hide_fixed_item(path: &std::path::Path, role: Role) -> Result<Config> {
-    let key = fixed_item_preference(role).context("el elemento no es un acceso fijo")?;
+    let key = fixed_item_preference(role).context("the item is not a fixed shortcut")?;
     let patch = serde_json::Map::from_iter([(key.to_owned(), serde_json::Value::Bool(false))]);
     Ok(veluna_config::update_preferences(path, patch)?)
 }
@@ -438,7 +438,7 @@ impl App {
                 self.config.menu_bar_auto_hide,
                 widgets,
             )
-            .inspect_err(|error| eprintln!("veluna: barra superior: {error:#}"))
+            .inspect_err(|error| eprintln!("veluna: menu bar: {error:#}"))
             .ok();
         }
         if let Some(bar) = &mut self.menubar {
@@ -492,7 +492,7 @@ impl App {
                     bar.set_notifications(&self.gfx, toasts)
                 });
             if let Err(error) = applied {
-                eprintln!("veluna: barra superior: {error:#}");
+                eprintln!("veluna: menu bar: {error:#}");
             }
         }
         // Whether the bar reads them for the Dock too is known only now.
@@ -518,7 +518,7 @@ impl App {
             Vec::new()
         };
         if let Err(error) = bar.set_displays(&self.gfx, &displays) {
-            veluna_shell::log::line(&format!("barra superior en otras pantallas: {error:#}"));
+            veluna_shell::log::line(&format!("menu bar on other displays: {error:#}"));
         }
     }
 

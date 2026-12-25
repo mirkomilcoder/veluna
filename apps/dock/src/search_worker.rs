@@ -65,6 +65,6 @@ fn start() {
             .spawn()
     });
     if let Err(error) = started {
-        veluna_shell::log::line(&format!("no se pudo iniciar la búsqueda: {error}"));
+        veluna_shell::log::line(&format!("could not start search: {error}"));
     }
 }

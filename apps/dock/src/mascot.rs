@@ -116,7 +116,7 @@ impl Mascot {
         match Self::build(gfx, character, act, place, scale) {
             Ok(mascot) => Some(mascot),
             Err(error) => {
-                veluna_shell::log::line(&format!("mascota: {error:#}"));
+                veluna_shell::log::line(&format!("mascot: {error:#}"));
                 None
             }
         }

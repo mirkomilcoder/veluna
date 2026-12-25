@@ -260,7 +260,7 @@ impl App {
             // SAFETY: Our own window, on its thread; the same id replaces it.
             unsafe { SetTimer(Some(self.input), CLOCK_TIMER, wait, None) };
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("tarjeta del reloj: {error:#}"));
+            veluna_shell::log::line(&format!("clock card: {error:#}"));
             return;
         }
         self.clock.failed = None;
@@ -494,7 +494,7 @@ impl App {
                             serde_json::to_value(&saved)?,
                         )]),
                     ) {
-                        veluna_shell::log::line(&format!("orden de las tarjetas: {error:#}"));
+                        veluna_shell::log::line(&format!("card order: {error:#}"));
                     }
                 }
             }

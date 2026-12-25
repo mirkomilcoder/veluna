@@ -131,9 +131,8 @@ fn typed(panel: &mut ControlPanel, gfx: &Gfx, text: &str) -> Result<()> {
 const SECOND: Duration = Duration::from_secs(1);
 const MOMENT: Duration = Duration::from_millis(350);
 
-#[test]
-#[ignore = "opens the panel on this screen"]
-fn tour() -> Result<()> {
+/// What the dock sets up before its first window. The queue lives to the end.
+pub(crate) fn prepare() -> Result<windows::System::DispatcherQueueController> {
     use windows::Win32::{
         System::WinRT::{
             CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
@@ -144,14 +143,20 @@ fn tour() -> Result<()> {
         },
     };
     // SAFETY: Before any window of this thread; the queue lives to the end.
-    let _queue = unsafe {
+    Ok(unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CreateDispatcherQueueController(DispatcherQueueOptions {
             dwSize: size_of::<DispatcherQueueOptions>() as u32,
             threadType: DQTYPE_THREAD_CURRENT,
             apartmentType: DQTAT_COM_STA,
         })?
-    };
+    })
+}
+
+#[test]
+#[ignore = "opens the panel on this screen"]
+fn tour() -> Result<()> {
+    let _queue = prepare()?;
     let gfx = Gfx::new()?;
     let place = Place {
         anchor: RECT {
@@ -163,8 +168,9 @@ fn tour() -> Result<()> {
         screen: system::monitor_rects().first().copied().unwrap_or_default(),
         side: Side::Below,
         scale: 1.25,
+        size: FULL,
     };
-    let mut panel = ControlPanel::open(&gfx, place, Page::Main, None)?;
+    let mut panel = ControlPanel::open(&gfx, place, Page::Main, None, Vec::new())?;
     let opened = Instant::now();
     while !panel.state.ready && opened.elapsed() < SECOND * 15 {
         pump(&mut panel, &gfx, Duration::from_millis(20))?;
@@ -305,4 +311,28 @@ fn tour() -> Result<()> {
     assert_eq!(panel.page(), Page::Main);
     assert!(panel.handle(&gfx, Event::Key(VK_ESCAPE.0))?);
     Ok(())
+}
+
+/// The hidden icons' panel with this PC's icons; clicks none of them.
+#[test]
+#[ignore = "Shows a window and reads this PC's notification area"]
+fn hidden_icons() -> Result<()> {
+    let _queue = prepare()?;
+    let gfx = Gfx::new()?;
+    let tray = veluna_shell::tray_icons::hidden().unwrap_or_default();
+    let place = Place {
+        anchor: RECT { left: 1400, top: 0, right: 1440, bottom: 35 },
+        screen: RECT { left: 0, top: 0, right: 1920, bottom: 1080 },
+        side: Side::Below,
+        scale: 1.25,
+        size: tray_size(tray.len()),
+    };
+    let mut panel = ControlPanel::open(&gfx, place, Page::Tray, None, tray)?;
+    settle(Duration::from_millis(700));
+    if let Some(hit) = panel.hits.get(1) {
+        let at = ((hit.left + hit.right) / 2.0, (hit.top + hit.bottom) / 2.0);
+        panel.handle(&gfx, Event::Move(at.0, at.1))?;
+    }
+    settle(Duration::from_millis(300));
+    shoot(&panel, "tray")
 }

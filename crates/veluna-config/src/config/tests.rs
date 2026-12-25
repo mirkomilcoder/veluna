@@ -26,7 +26,7 @@ fn menu_bar_extras_start_on_and_keep_saved_choices() -> Result<(), serde_json::E
     let windows: Config = serde_json::from_str(r#"{"menuBarIcon":"windows"}"#)?;
     assert_eq!(windows.menu_bar_icon, MenuBarIcon::Windows);
     let macos: Config = serde_json::from_str(r#"{"menuBarIcon":"macos"}"#)?;
-    assert_eq!(macos.menu_bar_icon, MenuBarIcon::Macos);
+    assert_eq!(macos.menu_bar_icon, MenuBarIcon::Windows);
     let ring: Config = serde_json::from_str(r#"{"menuBarIcon":"ring"}"#)?;
     assert_eq!(ring.menu_bar_icon, MenuBarIcon::Ring);
     // A look added by a newer version leaves the ring.
@@ -185,6 +185,7 @@ fn supported_languages_round_trip_without_changing_other_settings() -> Result<()
         ("de", Language::De),
         ("zh", Language::Zh),
         ("zh-TW", Language::ZhTw),
+        ("uz", Language::Uz),
         ("hi", Language::Hi),
         ("ar", Language::Ar),
         ("bn", Language::Bn),
@@ -440,7 +441,7 @@ fn max_scale_should_be_one_when_magnification_is_off() {
 fn explorer_and_start_icons_have_their_defaults_and_read_unknown_values_so()
 -> Result<(), serde_json::Error> {
     let older: Config = serde_json::from_str("{}")?;
-    assert_eq!(older.explorer_icon, ExplorerIcon::Native);
+    assert_eq!(older.explorer_icon, ExplorerIcon::Finder);
     assert_eq!(older.start_icon, StartIcon::Logo);
     let chosen: Config = serde_json::from_str(r#"{"explorerIcon":"finder","startIcon":"logo"}"#)?;
     assert_eq!(chosen.explorer_icon, ExplorerIcon::Finder);
@@ -450,7 +451,9 @@ fn explorer_and_start_icons_have_their_defaults_and_read_unknown_values_so()
     assert_eq!(saved["startIcon"], "logo");
     // A value from a newer version falls back to the defaults.
     let newer: Config = serde_json::from_str(r#"{"explorerIcon":"nautilus","startIcon":"glass"}"#)?;
-    assert_eq!(newer.explorer_icon, ExplorerIcon::Native);
+    assert_eq!(newer.explorer_icon, ExplorerIcon::Finder);
+    let windows: Config = serde_json::from_str(r#"{"explorerIcon":"native"}"#)?;
+    assert_eq!(windows.explorer_icon, ExplorerIcon::Native);
     assert_eq!(newer.start_icon, StartIcon::Logo);
     Ok(())
 }

@@ -373,7 +373,7 @@ fn load(path: &Path) -> Option<Config> {
     match veluna_config::load(path) {
         Ok(saved) => Some(saved.unwrap_or_default()),
         Err(error) => {
-            veluna_shell::log::line(&format!("búsqueda: {error}"));
+            veluna_shell::log::line(&format!("search: {error}"));
             None
         }
     }
@@ -1661,7 +1661,7 @@ fn open_settings(window: HWND) {
             .args(["--section", "search"])
             .spawn()
     {
-        veluna_shell::log::line(&format!("búsqueda: no se pudo abrir Ajustes: {error}"));
+        veluna_shell::log::line(&format!("search: could not open Settings: {error}"));
     }
     hide(window);
 }

@@ -1,16 +1,21 @@
 :root {
   color-scheme: light dark;
-  --accent: #0a84ff;
+  /* Veluna's own colours. The Windows accent shows only where a setting
+     offers it. */
+  --accent: #5b67f6;
+  --brand: linear-gradient(120deg, #6f63ff, #3b8cff);
+  --windows-accent: #0a84ff;
+  --ease: cubic-bezier(0.3, 0.7, 0.2, 1);
   --text: rgba(0, 0, 0, 0.88);
   --text-dim: rgba(0, 0, 0, 0.55);
-  --sidebar: rgba(246, 246, 248, 0.55);
-  --content: rgba(255, 255, 255, 0.86);
-  --card: rgba(255, 255, 255, 0.8);
-  --line: rgba(0, 0, 0, 0.08);
+  --sidebar: rgba(255, 255, 255, 0.62);
+  --content: rgba(243, 243, 247, 0.92);
+  --card: rgba(255, 255, 255, 0.86);
+  --line: rgba(20, 20, 50, 0.07);
   --track: rgba(0, 0, 0, 0.16);
   --slider-bg: rgba(0, 0, 0, 0.045);
-  --slider-fill: rgba(0, 0, 0, 0.14);
-  --slider-fill-active: rgba(0, 0, 0, 0.18);
+  --slider-fill: color-mix(in srgb, var(--accent) 34%, transparent);
+  --slider-fill-active: color-mix(in srgb, var(--accent) 44%, transparent);
   --slider-dot: rgba(0, 0, 0, 0.24);
   --slider-handle: #111113;
   --hover: rgba(0, 0, 0, 0.06);
@@ -23,20 +28,19 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --accent: #7680ff;
     --text: rgba(255, 255, 255, 0.92);
     --text-dim: rgba(255, 255, 255, 0.55);
-    --sidebar: rgba(40, 40, 44, 0.5);
-    --content: rgba(30, 30, 32, 0.88);
-    --card: rgba(255, 255, 255, 0.06);
-    --line: rgba(255, 255, 255, 0.09);
+    --sidebar: rgba(255, 255, 255, 0.055);
+    --content: rgba(25, 25, 31, 0.92);
+    --card: rgba(255, 255, 255, 0.05);
+    --line: rgba(255, 255, 255, 0.075);
     --track: rgba(255, 255, 255, 0.2);
     --slider-bg: rgba(255, 255, 255, 0.06);
-    --slider-fill: rgba(255, 255, 255, 0.18);
-    --slider-fill-active: rgba(255, 255, 255, 0.23);
     --slider-dot: rgba(255, 255, 255, 0.28);
     --slider-handle: #f5f5f7;
     --hover: rgba(255, 255, 255, 0.08);
-    --segment: rgba(255, 255, 255, 0.22);
+    --segment: rgba(255, 255, 255, 0.16);
     --preview-sky: #283d59;
     --preview-land: #4b3e66;
   }
@@ -66,7 +70,9 @@ button {
 }
 
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -74,26 +80,37 @@ input:focus-visible {
 .window {
   position: relative;
   display: grid;
-  grid-template-columns: 200px 1fr;
+  grid-template-columns: 220px minmax(0, 1fr);
   /* One row exactly as tall as the window, so the content scrolls inside it
      instead of growing past the bottom edge. */
   grid-template-rows: minmax(0, 1fr);
   height: 100%;
   overflow: clip;
+  background: var(--content);
 }
 
-/* The sidebar lets the window's acrylic blur show through. */
+/* A glass panel floating on the window, as in macOS Tahoe. */
 .sidebar {
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--sidebar);
-  border-inline-end: 1px solid var(--line);
-  padding: 46px 10px 14px;
+  margin: 8px;
+  margin-inline-end: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 16px rgba(0, 0, 0, 0.08);
+  padding: 48px 9px 14px;
 }
 
 .sidebar nav {
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* Room for the focus ring, which the scrolling would cut. */
+  margin: -3px;
+  padding: 3px;
   overflow-y: auto;
 }
 
@@ -134,8 +151,8 @@ input:focus-visible {
 
 .traffic {
   position: absolute;
-  top: 14px;
-  left: 16px;
+  top: 21px;
+  left: 18px;
   z-index: 20;
   flex-shrink: 0;
   display: flex;
@@ -202,7 +219,8 @@ input:focus-visible {
   gap: 8px;
   width: 100%;
   padding: 6px 8px;
-  border-radius: 7px;
+  border-radius: 10px;
+  transition: background 0.14s ease;
   text-align: start;
 }
 
@@ -211,8 +229,10 @@ input:focus-visible {
 }
 
 .nav-item[aria-current="page"] {
-  background: var(--accent);
+  background: var(--brand);
   color: #fff;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 3px rgba(70, 80, 220, 0.3);
 }
 
 .nav-icon {
@@ -230,7 +250,8 @@ input:focus-visible {
 }
 
 .card-title {
-  margin: 0 0 6px 4px;
+  margin: 0 0 7px;
+  margin-inline-start: 14px;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-dim);
@@ -239,7 +260,6 @@ input:focus-visible {
 .content {
   display: flex;
   flex-direction: column;
-  background: var(--content);
   min-width: 0;
   min-height: 0;
   overflow: clip;
@@ -251,9 +271,46 @@ input:focus-visible {
 }
 
 .content-title {
-  padding: 16px var(--gutter) 10px;
-  font-size: 15px;
+  padding: 20px var(--gutter) 12px;
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-size: 23px;
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.content-title span {
+  display: inline-block;
+  animation: title-in 0.18s var(--ease);
+}
+
+@keyframes title-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* Thin and without a track, close to macOS's overlay scrollbar. */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  min-height: 36px;
+  border: 3px solid transparent;
+  border-radius: 99px;
+  background: var(--track) content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-dim);
 }
 
 .content-body {
@@ -271,10 +328,10 @@ input:focus-visible {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   column-gap: 12px;
-  margin: 0 24px 14px;
+  margin: 0 0 14px;
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-  border-radius: 10px;
+  border-radius: 16px;
   background: color-mix(in srgb, var(--accent) 12%, var(--card));
 }
 
@@ -380,7 +437,7 @@ input:focus-visible {
 .card {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 16px;
   margin-bottom: 16px;
 }
 
@@ -460,7 +517,7 @@ input:focus-visible {
   min-width: 0;
   padding: 4px 8px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--content);
   color: inherit;
   font: inherit;
@@ -503,8 +560,8 @@ input:focus-visible {
   display: grid;
   grid-template-rows: 1fr;
   transition:
-    grid-template-rows 0.24s cubic-bezier(0.3, 0.7, 0.2, 1),
-    opacity 0.2s ease;
+    grid-template-rows 0.18s var(--ease),
+    opacity 0.16s ease;
 }
 
 .row-sub[data-open="false"] {
@@ -577,11 +634,11 @@ input:focus-visible {
   border-radius: 11px;
   background: var(--track);
   padding: 2px;
-  transition: background 0.18s ease;
+  transition: background 0.16s ease;
 }
 
 .toggle[aria-checked="true"] {
-  background: #34c759;
+  background: var(--brand);
 }
 
 .toggle:disabled {
@@ -601,7 +658,7 @@ input:focus-visible {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 0.18s ease;
+  transition: transform 0.18s var(--ease);
 }
 
 .toggle[aria-checked="true"] .toggle-knob {
@@ -623,7 +680,7 @@ input:focus-visible {
   flex: 1;
   min-width: 72px;
   height: 28px;
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--slider-bg);
   box-shadow: inset 0 0 0 1px var(--line);
   overflow: hidden;
@@ -821,7 +878,7 @@ input:focus-visible {
   height: 100%;
   padding: 8px 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 12px;
   background: var(--card);
   transition: border-color 0.16s ease, background 0.16s ease;
 }
@@ -920,7 +977,7 @@ input:focus-visible {
   height: 72px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: 8px;
   background: linear-gradient(155deg, var(--preview-sky) 20%, var(--preview-land));
 }
 
@@ -1311,7 +1368,7 @@ input:focus-visible {
 .segmented {
   display: flex;
   background: var(--hover);
-  border-radius: 7px;
+  border-radius: 10px;
   padding: 2px;
 }
 
@@ -1319,12 +1376,13 @@ input:focus-visible {
   position: relative;
   cursor: default;
   padding: 5px 9px;
-  border-radius: 5px;
+  border-radius: 8px;
+  transition: background 0.14s ease;
 }
 
 @media (max-width: 740px) {
   .window {
-    grid-template-columns: 180px minmax(0, 1fr);
+    grid-template-columns: 196px minmax(0, 1fr);
   }
 
   .content-title {
@@ -1365,12 +1423,17 @@ input:focus-visible {
 }
 
 .push {
-  padding: 4px 14px;
-  border-radius: 6px;
+  padding: 5px 14px;
+  border-radius: 99px;
+  transition: filter 0.14s ease;
   background: var(--segment);
   box-shadow:
     0 0 0 0.5px var(--line),
     0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.push:hover:not(:disabled) {
+  filter: brightness(1.06);
 }
 
 .push:disabled {
@@ -1388,7 +1451,7 @@ input:focus-visible {
 }
 
 .push-primary {
-  background: var(--accent);
+  background: var(--brand);
   color: #fff;
 }
 
@@ -1424,13 +1487,19 @@ input:focus-visible {
   .toggle,
   .toggle-knob,
   .row-sub,
+  .nav-item,
+  .segment,
+  .push,
+  .select-control,
+  .feature-tile,
   .visual-choice-body,
   .viz-bars,
   .update-progress span {
     transition: none;
   }
 
-  .update-progress.is-unknown span {
+  .update-progress.is-unknown span,
+  .content-title span {
     animation: none;
   }
 }
@@ -1451,7 +1520,8 @@ input:focus-visible {
   padding: 6px 10px;
   padding-inline-end: 30px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 9px;
+  transition: border-color 0.14s ease;
   background: var(--segment);
   color: var(--text);
   font: inherit;
@@ -1517,6 +1587,12 @@ input:focus-visible {
   transition: transform 140ms ease;
 }
 
+/* Veluna's art fills its whole square: cut to the Dock's tile. */
+.dock-item[data-tile],
+.preview-icon-style[data-style="original"] .icon-style-item[data-own]>img {
+  border-radius: 23%;
+}
+
 .icon-style-item {
   display: grid;
   place-items: center;
@@ -1576,16 +1652,14 @@ input:focus-visible {
 }
 
 /* Art that is a tile of its own is cut to the Dock's tile, not framed on
- * one (Finder's art spans 236 of its 256 pixels), and dims on a dark tile
- * as the Dock's `darken` does. */
+ * one, and dims on a dark tile as the Dock's `darken` does. */
 .preview-icon-style[data-tiles] .icon-style-item[data-own] {
   overflow: hidden;
 }
 
 .preview-icon-style[data-tiles] .icon-style-item[data-own]>* {
-  width: 108.5%;
-  height: 108.5%;
-  max-width: none;
+  width: 100%;
+  height: 100%;
 }
 
 .preview-icon-style[data-style="light"] .icon-style-item[data-own] {
@@ -1619,20 +1693,12 @@ input:focus-visible {
 }
 
 
-/* Masonry: independent vertical stacks, assigned by preview height. */
+/* Equal 16:9 tiles, as many to a row as fit. */
 .wallpaper-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: start;
-  gap: 10px;
-  padding: 10px 14px;
-}
-
-.wallpaper-column {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+  padding: 14px;
 }
 
 .wallpaper-choice {
@@ -1654,7 +1720,8 @@ input:focus-visible {
   overflow: hidden;
   aspect-ratio: 16 / 9;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 12px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
   background: var(--hover);
 }
 
@@ -1663,11 +1730,11 @@ input:focus-visible {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.35s ease;
+  transition: transform 0.18s ease;
 }
 
 .wallpaper-choice:hover .wallpaper-image img {
-  transform: scale(1.04);
+  transform: scale(1.03);
 }
 
 .wallpaper-choice:hover .wallpaper-image {
@@ -1707,13 +1774,39 @@ input:focus-visible {
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.62));
   opacity: 0;
   transform: translateY(6px);
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity 0.16s ease, transform 0.16s ease;
 }
 
 .wallpaper-choice:hover .wallpaper-name,
 .wallpaper-choice:focus-visible .wallpaper-name {
   opacity: 1;
   transform: none;
+}
+
+/* The first tile of the user's pictures: adds one. */
+.wallpaper-add .wallpaper-image {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  border-style: dashed;
+  border-color: var(--track);
+  color: var(--text-dim);
+  font-size: 12px;
+  text-align: center;
+}
+
+.wallpaper-add svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+}
+
+.card-note + .wallpaper-grid {
+  padding-top: 0;
 }
 
 .wallpaper-check {
@@ -1726,7 +1819,7 @@ input:focus-visible {
   height: 18px;
   border-radius: 50%;
   color: #fff;
-  background: var(--accent);
+  background: var(--brand);
   box-shadow: 0 1px 3px #0004;
 }
 
@@ -1774,6 +1867,7 @@ input:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
 
+  .wallpaper-image,
   .wallpaper-image img,
   .wallpaper-name {
     transition: none;
@@ -1800,7 +1894,7 @@ input:focus-visible {
   min-width: 0;
   padding: 8px 8px 9px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 12px;
   background: var(--card);
   color: inherit;
   font: inherit;
@@ -1877,7 +1971,7 @@ input:focus-visible {
 }
 
 .feature-tile[data-on] .feature-switch {
-  background: var(--accent);
+  background: var(--brand);
 }
 
 .feature-tile[data-on] .feature-switch i {
@@ -3298,8 +3392,8 @@ input:focus-visible {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 10px;
-  border: 1px solid var(--card-border);
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   background: color-mix(in srgb, var(--card) 65%, transparent);
 }
 
@@ -3334,7 +3428,7 @@ input:focus-visible {
   min-width: 0;
   flex: 1;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 9px;
   padding: 8px 10px;
   background: var(--hover);
   color: inherit;
@@ -3408,7 +3502,7 @@ input.tint-swatch::-webkit-color-swatch {
   width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #14112a center / cover;
 }
 

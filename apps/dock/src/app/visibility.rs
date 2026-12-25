@@ -379,7 +379,7 @@ impl App {
         let remembered = remembered_display(self.dock_display, &monitors);
         if remembered != self.dock_display {
             veluna_shell::log::line(&format!(
-                "pantallas: {}; el dock vuelve a la pantalla principal",
+                "displays: {}; the dock returns to the primary display",
                 monitors.len()
             ));
         }
@@ -415,7 +415,7 @@ impl App {
         if enabled && self.edge_watch.is_none() {
             self.edge_watch = EdgeWatch::start(self.input)
                 .inspect_err(|error| {
-                    veluna_shell::log::line(&format!("bordes de pantalla: {error:#}"))
+                    veluna_shell::log::line(&format!("screen edges: {error:#}"))
                 })
                 .ok();
         } else if !enabled && self.edge_watch.take().is_some() {
@@ -500,23 +500,23 @@ impl App {
         let mouse_down = mouse_down();
         // Why the dock stays away, if it does.
         let refused = if self.config.dock_monitor.is_some() && self.dock_display != Some(screen) {
-            Some("pantalla no seleccionada")
+            Some("display not selected")
         } else if !self.config.hides_automatically() {
-            Some("no se oculta")
+            Some("does not hide")
         } else if self.hovering {
-            Some("puntero sobre el dock")
+            Some("pointer over the dock")
         } else if self.menu_open || self.press.is_some() || self.drag_over || self.drag.is_some() {
-            Some("menú o arrastre en curso")
+            Some("menu or drag in progress")
         } else if self.switching {
             Some("Alt+Tab")
         } else if !self.flights.is_empty() {
-            Some("animación de ventana")
+            Some("window animation")
         } else if mouse_down {
-            Some("botón del ratón pulsado")
+            Some("mouse button held")
         } else if monitor_at(point).is_none_or(|monitor| monitor.screen != screen) {
-            Some("el puntero ya no está en esa pantalla")
+            Some("the pointer is no longer on that display")
         } else if tracker::foreground_is_fullscreen(screen) {
-            Some("pantalla completa")
+            Some("full screen")
         } else {
             None
         };
@@ -529,7 +529,7 @@ impl App {
                 .is_some_and(|stage| stage.key.screen != screen)
             {
                 veluna_shell::log::line(&format!(
-                    "el dock no pasa a la pantalla {},{}: {reason} (al frente: {})",
+                    "the dock does not move to display {},{}: {reason} (in front: {})",
                     screen.left,
                     screen.top,
                     tracker::foreground_class()
@@ -549,7 +549,7 @@ impl App {
             self.weather_environment_changed(true);
             self.dock_display = Some(screen);
             veluna_shell::log::line(&format!(
-                "el dock pasa a la pantalla {},{} {}x{}",
+                "the dock moves to display {},{} {}x{}",
                 screen.left,
                 screen.top,
                 screen.right - screen.left,
@@ -745,7 +745,7 @@ impl App {
                 .and_then(|()| bar.set_visible(!bar_display_fullscreen))
             {
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("visibilidad de la barra superior: {error:#}"));
+                veluna_shell::log::line(&format!("menu bar visibility: {error:#}"));
             }
             // Runs when a window comes to the front and once it stops moving:
             // its title bar must not open, or be dropped, under the bar.
@@ -759,7 +759,7 @@ impl App {
                 && tracker::visible_rect(front)
                     .is_some_and(|rect| rects_overlap(bar.bounds(), rect));
             if let Err(error) = bar.set_covered(&self.gfx, covered) {
-                veluna_shell::log::line(&format!("ocultación inteligente de la barra: {error:#}"));
+                veluna_shell::log::line(&format!("smart bar hiding: {error:#}"));
             }
             // The copies on the other displays, each for its own display.
             let front_rect = (self.config.menu_bar_smart_hide
@@ -779,7 +779,7 @@ impl App {
                         )
                     });
                 if let Err(error) = result {
-                    veluna_shell::log::line(&format!("barra superior en otra pantalla: {error:#}"));
+                    veluna_shell::log::line(&format!("menu bar on another display: {error:#}"));
                 }
             }
             bar.sync_music_meter();
@@ -802,8 +802,8 @@ impl App {
         }
         if fullscreen != self.fullscreen {
             veluna_shell::log::line(&format!(
-                "{} por pantalla completa (al frente: {})",
-                if fullscreen { "se oculta" } else { "vuelve" },
+                "{} for full screen (in front: {})",
+                if fullscreen { "hiding" } else { "returning" },
                 tracker::foreground_class()
             ));
             let previous = self.fullscreen;
@@ -854,7 +854,7 @@ impl App {
         // Updating an app name can fail transiently; it must never prevent
         // the dock or bar from returning after full-screen mode.
         if let Err(error) = self.update_menu_bar_app() {
-            eprintln!("veluna: nombre de la barra superior: {error:#}");
+            eprintln!("veluna: menu bar name: {error:#}");
         }
         self.sync_companion();
         self.sync_weather();
@@ -876,7 +876,7 @@ impl App {
             match crate::desktop_corner::DesktopCorner::create() {
                 Ok(corner) => self.desktop_corner = Some(corner),
                 Err(error) => {
-                    veluna_shell::log::line(&format!("esquina mostrar escritorio: {error:#}"));
+                    veluna_shell::log::line(&format!("show desktop corner: {error:#}"));
                     return;
                 }
             }
@@ -884,7 +884,7 @@ impl App {
         if let Some(corner) = &mut self.desktop_corner
             && let Err(error) = corner.sync(monitor.screen, monitor.scale, visible)
         {
-            veluna_shell::log::line(&format!("esquina mostrar escritorio: {error:#}"));
+            veluna_shell::log::line(&format!("show desktop corner: {error:#}"));
         }
     }
 

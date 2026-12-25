@@ -62,6 +62,6 @@ fn main() {
     if let Err(error) = resources.compile() {
         // The icon and manifest are cosmetic during non-Windows builds or missing rc:
         // a missing resource compiler must not block the build.
-        println!("cargo:warning=no se pudieron incrustar los recursos: {error}");
+        println!("cargo:warning=could not embed resources: {error}");
     }
 }

@@ -361,7 +361,15 @@ pub fn pick_file(owner: isize, initial: Option<&str>, apps: &str, all: &str) -> 
 /// Initializes COM on the calling thread for the duration of the call.
 #[must_use]
 pub fn pick_image(owner: isize, images: &str) -> Option<String> {
-    pick_with(owner, None, Pick::Image { images })
+    let types = w!("*.png;*.ico;*.jpg;*.jpeg;*.bmp");
+    pick_with(owner, None, Pick::Image { images, types })
+}
+
+/// Like `pick_image`, for a wallpaper: no icons, and WebP too.
+#[must_use]
+pub fn pick_wallpaper(owner: isize, images: &str) -> Option<String> {
+    let types = w!("*.jpg;*.jpeg;*.png;*.bmp;*.webp");
+    pick_with(owner, None, Pick::Image { images, types })
 }
 
 /// What the standard dialog asks for.
@@ -375,6 +383,7 @@ enum Pick<'a> {
     },
     Image {
         images: &'a str,
+        types: PCWSTR,
     },
 }
 
@@ -431,12 +440,12 @@ fn pick_in_apartment(
                 ];
                 dialog.SetFileTypes(&types)?;
             }
-            Pick::Image { images } => {
+            Pick::Image { images, types } => {
                 dialog.SetOptions(options | FOS_FILEMUSTEXIST)?;
                 let images = HSTRING::from(images);
                 dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
                     pszName: PCWSTR(images.as_ptr()),
-                    pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.bmp"),
+                    pszSpec: types,
                 }])?;
             }
         }

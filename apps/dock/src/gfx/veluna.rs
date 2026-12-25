@@ -45,44 +45,47 @@ const FRONT_CURVES: [Curve; 11] = [
     [(180.0, 130.0), (130.0, 70.0), (32.0, 36.0)],
 ];
 
+/// Draws the mark centred in a square of `size`, `fraction` of its side wide.
+pub(super) fn fill_mark(dc: &ID2D1DeviceContext, size: f32, fraction: f32, ink: Ink) -> Result<()> {
+    let k = size * fraction / WIDTH;
+    let (left, top) = ((size - WIDTH * k) / 2.0, (size - HEIGHT * k) / 2.0);
+    let at = |(x, y): (f32, f32)| Vector2 {
+        X: left + (x - LEFT) * k,
+        Y: top + (y - TOP) * k,
+    };
+    // One colour in three strengths, so the fold still reads.
+    for (start, curves, strength) in [
+        (BACK, BACK_CURVES.as_slice(), 0.86),
+        (FOLD, FOLD_CURVES.as_slice(), 0.45),
+        (FRONT, FRONT_CURVES.as_slice(), 1.0),
+    ] {
+        let mut color = ink.color();
+        color.a *= strength;
+        // SAFETY: The geometry, sink and brush live through the calls.
+        unsafe {
+            let shape = dc.GetFactory()?.CreatePathGeometry()?;
+            let sink = shape.Open()?;
+            sink.BeginFigure(at(start), D2D1_FIGURE_BEGIN_FILLED);
+            for [a, b, end] in curves {
+                sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                    point1: at(*a),
+                    point2: at(*b),
+                    point3: at(*end),
+                });
+            }
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink.Close()?;
+            let brush = dc.CreateSolidColorBrush(&color, None)?;
+            dc.FillGeometry(&shape, &brush, None);
+        }
+    }
+    Ok(())
+}
+
 impl Gfx {
     /// The mark centred in a square, `fraction` of its side wide.
     pub fn veluna_brush(&self, side: u32, fraction: f32, ink: Ink) -> Result<CompositionSurfaceBrush> {
-        let size = side.max(1) as f32;
-        let k = size * fraction / WIDTH;
-        let (left, top) = ((size - WIDTH * k) / 2.0, (size - HEIGHT * k) / 2.0);
-        let at = |(x, y): (f32, f32)| Vector2 {
-            X: left + (x - LEFT) * k,
-            Y: top + (y - TOP) * k,
-        };
-        self.draw(side.max(1), side.max(1), |dc| {
-            // One colour in three strengths, so the fold still reads.
-            for (start, curves, strength) in [
-                (BACK, BACK_CURVES.as_slice(), 0.86),
-                (FOLD, FOLD_CURVES.as_slice(), 0.45),
-                (FRONT, FRONT_CURVES.as_slice(), 1.0),
-            ] {
-                let mut color = ink.color();
-                color.a *= strength;
-                // SAFETY: The geometry, sink and brush live through the calls.
-                unsafe {
-                    let shape = dc.GetFactory()?.CreatePathGeometry()?;
-                    let sink = shape.Open()?;
-                    sink.BeginFigure(at(start), D2D1_FIGURE_BEGIN_FILLED);
-                    for [a, b, end] in curves {
-                        sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                            point1: at(*a),
-                            point2: at(*b),
-                            point3: at(*end),
-                        });
-                    }
-                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                    sink.Close()?;
-                    let brush = dc.CreateSolidColorBrush(&color, None)?;
-                    dc.FillGeometry(&shape, &brush, None);
-                }
-            }
-            Ok(())
-        })
+        let side = side.max(1);
+        self.draw(side, side, |dc| fill_mark(dc, side as f32, fraction, ink))
     }
 }

@@ -32,7 +32,7 @@ pub(super) fn read_credentials(path: &Path, provider: Provider) -> Result<Value,
             State::SignIn
         } else {
             veluna_shell::log::line(&format!(
-                "uso IA {}: lectura de sesión no disponible ({:?})",
+                "Claude usage {}: session read not available ({:?})",
                 provider.name(),
                 error.kind()
             ));
@@ -45,7 +45,7 @@ pub(super) fn read_credentials(path: &Path, provider: Provider) -> Result<Value,
     // Bound reads even if the client replaces the file while we read it.
     serde_json::from_reader(file.take(MAX_JSON_BYTES)).map_err(|_| {
         veluna_shell::log::line(&format!(
-            "uso IA {}: formato de sesión no disponible",
+            "Claude usage {}: session format not available",
             provider.name()
         ));
         State::Unavailable
@@ -62,7 +62,7 @@ pub(super) fn response_json(
     if !status.is_success() {
         // Never record tokens, response bodies, account names or paths.
         veluna_shell::log::line(&format!(
-            "uso IA {}: consulta de cuota HTTP {}",
+            "Claude usage {}: quota request HTTP {}",
             provider.name(),
             status.as_u16()
         ));

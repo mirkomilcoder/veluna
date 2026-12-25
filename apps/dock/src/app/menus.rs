@@ -41,7 +41,7 @@ pub(super) fn run_outside(outside: Outside) {
     let submit = |action| {
         let result = shell_work::dispatch(action);
         if let Err(error) = result {
-            eprintln!("veluna: operación no iniciada: {error:#}");
+            eprintln!("veluna: operation not started: {error:#}");
             shell_work::notify_not_started();
         }
     };
@@ -147,13 +147,13 @@ pub(super) fn run_outside(outside: Outside) {
                 strings::text().keyboard_settings,
             ));
             let owner = main_window();
-            with_app("abrir selector de teclado", |app| {
+            with_app("open keyboard picker", |app| {
                 app.menu_open = true;
                 app.suspend_companion();
                 Ok(())
             });
             let chosen = menu::show(&gfx, owner, &items, anchor, look, placement);
-            with_app("cerrar selector de teclado", App::after_menu);
+            with_app("close keyboard picker", App::after_menu);
             if chosen == Some(SETTINGS) {
                 submit(ShellAction::Open {
                     id: "ms-settings:regionlanguage".into(),
@@ -165,7 +165,7 @@ pub(super) fn run_outside(outside: Outside) {
                     .and_then(|index| choices.get(index as usize)),
             ) && let Err(error) = context.choose(layout, mode)
             {
-                veluna_shell::log::line(&format!("cambiar teclado: {error}"));
+                veluna_shell::log::line(&format!("switch keyboard: {error}"));
                 shell_work::notify_not_started();
             }
             menu_bar_refresh();
@@ -200,15 +200,15 @@ pub(super) fn run_outside(outside: Outside) {
                 MenuItem::Separator,
                 MenuItem::action(SETTINGS, text.island_settings),
             ];
-            with_app("abrir menú de la isla", |app| {
+            with_app("open island menu", |app| {
                 app.menu_open = true;
                 app.suspend_companion();
                 Ok(())
             });
             let chosen = menu::show_below(&gfx, main_window(), &items, anchor, look);
-            with_app("cerrar menú de la isla", App::after_menu);
+            with_app("close island menu", App::after_menu);
             match chosen {
-                Some(HIDE) => with_app("ocultar parte de la isla", |app| {
+                Some(HIDE) => with_app("hide part of the island", |app| {
                     app.hide_island_section(section)
                 }),
                 Some(SETTINGS) => submit(ShellAction::Settings {
@@ -226,7 +226,7 @@ pub(super) fn run_outside(outside: Outside) {
                 .name("veluna-end-task".into())
                 .spawn(move || {
                     if let Err(error) = target.terminate() {
-                        veluna_shell::log::line(&format!("finalizar tarea: {error}"));
+                        veluna_shell::log::line(&format!("end task: {error}"));
                         shell_work::notify_end_task_failed();
                     }
                 });
@@ -236,14 +236,14 @@ pub(super) fn run_outside(outside: Outside) {
         }
         Outside::SystemMenu(request) => {
             let next = system_menu::show(request, main_window());
-            with_app("menú del sistema cerrado", App::system_menu_closed);
+            with_app("system menu closed", App::system_menu_closed);
             if let Some(next) = next {
                 run_outside(next);
             }
         }
         Outside::Menu(request) => {
             let owner = HWND(MAIN_WINDOW.load(Ordering::Relaxed) as *mut _);
-            with_app("abrir menú", |app| {
+            with_app("open menu", |app| {
                 app.menu_open = true;
                 app.render()
             });
@@ -255,9 +255,9 @@ pub(super) fn run_outside(outside: Outside) {
                 request.look,
                 request.placement,
             );
-            with_app("menú cerrado", App::after_menu);
+            with_app("menu closed", App::after_menu);
             if let Some(command) = chosen {
-                with_app_then("orden del menú", |app| {
+                with_app_then("menu order", |app| {
                     app.on_command(request.target, command, request.anchor)
                 });
             }
@@ -269,24 +269,24 @@ pub(super) fn run_outside(outside: Outside) {
             placement,
             dark,
         } => {
-            with_app("abrir carpeta de accesos directos", |app| {
+            with_app("open shortcut folder", |app| {
                 app.menu_open = true;
                 app.render()
             });
             let chosen =
                 folder_menu::show_sorted(main_window(), &folder, sort, anchor, dark, placement);
-            with_app("menú cerrado", App::after_menu);
+            with_app("menu closed", App::after_menu);
             if let Some(path) = chosen {
                 submit(ShellAction::Open { id: path });
             }
         }
         Outside::PickPinnedFolder => {
-            with_app("elegir carpeta para el dock", |app| {
+            with_app("choose folder for the dock", |app| {
                 app.menu_open = true;
                 app.render()
             });
             let chosen = folder::pick(main_window().0 as isize, None);
-            with_app("selector de carpeta cerrado", |app| {
+            with_app("folder picker closed", |app| {
                 app.after_menu()?;
                 if let Some(path) = chosen {
                     app.pin_folder(path)?;
@@ -295,12 +295,12 @@ pub(super) fn run_outside(outside: Outside) {
             });
         }
         Outside::PickIconColor { id, initial } => {
-            with_app("elegir color del icono", |app| {
+            with_app("choose icon color", |app| {
                 app.menu_open = true;
                 app.render()
             });
             let chosen = icon_tiles::pick_color(main_window(), initial);
-            with_app("color del icono elegido", |app| {
+            with_app("icon color chosen", |app| {
                 app.after_menu()?;
                 match chosen {
                     Some(color) => {
@@ -312,7 +312,7 @@ pub(super) fn run_outside(outside: Outside) {
         }
         Outside::DragFile(path) => {
             if let Err(error) = folder::drag_file(&path) {
-                veluna_shell::log::line(&format!("arrastrar archivo `{path}`: {error}"));
+                veluna_shell::log::line(&format!("drag file `{path}`: {error}"));
             }
         }
     }

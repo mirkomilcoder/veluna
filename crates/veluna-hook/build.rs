@@ -11,6 +11,6 @@ fn main() {
     resources.set("OriginalFilename", "veluna_hook.dll");
     resources.set("InternalName", "veluna_hook");
     if let Err(error) = resources.compile() {
-        println!("cargo:warning=no se pudieron incrustar los recursos: {error}");
+        println!("cargo:warning=could not embed resources: {error}");
     }
 }

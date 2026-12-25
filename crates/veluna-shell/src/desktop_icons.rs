@@ -100,7 +100,7 @@ pub fn hold() {
     state.before = Some(icons);
     if !state.running {
         state.running = thread::Builder::new()
-            .name("iconos del escritorio".into())
+            .name("desktop icons".into())
             .spawn(put_back_when_settled)
             .is_ok();
     }
@@ -127,7 +127,7 @@ fn shutting_down() -> bool {
 fn read_with_limit() -> Option<Vec<Icon>> {
     let (send, receive) = mpsc::channel();
     thread::Builder::new()
-        .name("iconos del escritorio".into())
+        .name("desktop icons".into())
         .spawn(move || {
             let _com = Mta::enter();
             let _ = send.send(Desktop::open().map(|desktop| desktop.icons()));
@@ -292,7 +292,7 @@ impl Desktop {
             });
         }
         crate::log::line(&format!(
-            "iconos del escritorio devueltos a su pantalla: {}",
+            "desktop icons returned to their display: {}",
             moves.len()
         ));
     }

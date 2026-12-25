@@ -1208,7 +1208,7 @@ pub(crate) fn with_app_then(what: &str, action: impl FnOnce(&mut App) -> Result<
             // lacks), so a dropped click or animation end shows in bug reports.
             let dropped = DROPPED_EVENTS.fetch_add(1, Ordering::Relaxed) + 1;
             veluna_shell::log::line(&format!(
-                "{what}: el dock estaba ocupado; se ignora (descartados: {dropped})"
+                "{what}: the dock was busy; ignored (dropped: {dropped})"
             ));
             return None;
         };
@@ -1218,7 +1218,7 @@ pub(crate) fn with_app_then(what: &str, action: impl FnOnce(&mut App) -> Result<
         {
             app.live = None;
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("orol: {error:#}"));
+            veluna_shell::log::line(&format!("clock: {error:#}"));
         }
         match result {
             Some(Ok(outside)) => outside,

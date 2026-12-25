@@ -197,7 +197,7 @@ fn show_at(
     match Popup::open(gfx, owner, items, anchor, look, placement, origin) {
         Ok(popup) => popup.run(),
         Err(error) => {
-            eprintln!("veluna: menú: {error:#}");
+            eprintln!("veluna: menu: {error:#}");
             show_native(owner, items, anchor, !look.light, placement)
         }
     }

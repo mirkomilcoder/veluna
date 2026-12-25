@@ -55,7 +55,7 @@ use windows::{
 };
 
 #[derive(Debug, Error)]
-#[error("no se pudo abrir `{id}` (código {code} del shell)")]
+#[error("could not open `{id}` (shell code {code})")]
 pub struct LaunchError {
     id: String,
     code: isize,
@@ -1778,7 +1778,7 @@ pub fn activate(windows: &[isize]) {
                 activate_with(&windows, |front| unsafe { bring_to_front(front) });
             })
         {
-            crate::log::line(&format!("cerrar panel de Windows: {error}"));
+            crate::log::line(&format!("close Windows panel: {error}"));
         }
         return;
     }

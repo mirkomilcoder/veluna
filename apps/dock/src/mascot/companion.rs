@@ -310,7 +310,7 @@ impl Companion {
         } = Geometry::new(character, place, scale);
         anyhow::ensure!(
             turn.width >= crab.0,
-            "no hay espacio para la mascota en ese borde"
+            "no room for the mascot on that edge"
         );
         let on_bar = matches!(place, Place::Bar { .. });
         // Reserve the largest workout footprint even before its art is cached.
@@ -321,7 +321,7 @@ impl Companion {
             let (left, right) = insets;
             anyhow::ensure!(
                 room >= left + right,
-                "no hay espacio para las pesas en ese borde"
+                "no room for the weights on that edge"
             );
             (left, (room - right).max(left))
         } else {
@@ -463,7 +463,7 @@ impl Companion {
     /// companion with no timer. Restarts from its entrance after saver or
     /// reduced-motion changes; never catches up missed acts.
     pub fn set_motion(&mut self, enabled: bool) -> Result<Option<Duration>> {
-        anyhow::ensure!(!self.is_paused(), "la mascota está pausada");
+        anyhow::ensure!(!self.is_paused(), "the mascot is paused");
         self.reset_pose()?;
         self.motion = enabled;
         self.script.clear();
@@ -529,7 +529,7 @@ impl Companion {
 
     /// Runs the next act, only at an act's boundary, never per frame.
     pub fn advance(&mut self, gfx: &Gfx) -> Result<Next> {
-        anyhow::ensure!(!self.is_paused(), "la mascota está pausada");
+        anyhow::ensure!(!self.is_paused(), "the mascot is paused");
         if !self.motion {
             // Only a reaction asked for this: back to its usual face.
             self.reset_pose()?;

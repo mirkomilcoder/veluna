@@ -99,14 +99,14 @@ fn take_over_taskbars(bars: &[HWND], file: &std::path::Path) -> bool {
     let saved = match read_original(file) {
         Ok(saved) => saved,
         Err(error) => {
-            crate::log::line(&format!("respaldo de la barra no disponible: {error}"));
+            crate::log::line(&format!("taskbar backup not available: {error}"));
             return false;
         }
     };
     let preference = original_preference(saved, remembered(), autohide);
     if saved.is_none() {
         if remembered().is_some() {
-            crate::log::line("respaldo de la barra borrado por otro proceso; se repone");
+            crate::log::line("taskbar backup deleted by another process; writing it again");
         }
         let original = if preference { "1" } else { "0" };
         let written = file
@@ -124,7 +124,7 @@ fn take_over_taskbars(bars: &[HWND], file: &std::path::Path) -> bool {
             // Never hide the system taskbar unless the guard can restore its
             // original state after a crash or hang.
             crate::log::line(&format!(
-                "no se pudo guardar el estado de la barra: {error}"
+                "could not save the taskbar state: {error}"
             ));
             return false;
         }
@@ -157,7 +157,7 @@ pub fn give_back_on_exit() {
         return;
     }
     if !give_back() {
-        crate::log::line("no se confirmó la restauración de la barra; se conserva el respaldo");
+        crate::log::line("taskbar restore not confirmed; keeping the backup");
     }
 }
 

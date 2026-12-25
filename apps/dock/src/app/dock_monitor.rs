@@ -122,7 +122,7 @@ impl App {
             if let Err(error) = card.reposition(key) {
                 self.suspend_dock_monitor();
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("posición monitor del dock: {error:#}"));
+                veluna_shell::log::line(&format!("dock monitor position: {error:#}"));
             }
             return;
         }
@@ -137,7 +137,7 @@ impl App {
         if let Err(error) = result {
             self.suspend_dock_monitor();
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("tarjeta monitor del dock: {error:#}"));
+            veluna_shell::log::line(&format!("dock monitor card: {error:#}"));
             return;
         }
         self.queue_weather_graphics_trim();

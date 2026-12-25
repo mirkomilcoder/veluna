@@ -259,7 +259,7 @@ impl EdgeWatch {
             }
             result => {
                 let _ = join.join();
-                Err(anyhow::anyhow!("no se pudo observar el borde: {result:?}"))
+                Err(anyhow::anyhow!("could not watch the edge: {result:?}"))
             }
         }
     }

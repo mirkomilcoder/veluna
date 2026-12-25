@@ -180,7 +180,7 @@ impl App {
         };
         if let Err(error) = result {
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("aviso de Claude Code en el dock: {error:#}"));
+            veluna_shell::log::line(&format!("Claude Code notice on the dock: {error:#}"));
         }
     }
 

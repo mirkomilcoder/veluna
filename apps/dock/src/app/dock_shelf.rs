@@ -133,7 +133,7 @@ impl App {
         if let Err(error) = result {
             self.suspend_dock_shelf();
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("tarjeta de la estantería: {error:#}"));
+            veluna_shell::log::line(&format!("shelf card: {error:#}"));
             return;
         }
         if !moved {
@@ -157,7 +157,7 @@ impl App {
             && let Err(error) = popup.update(&self.gfx, context, &state.snapshot, state.accepts)
         {
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("estantería del dock: {error:#}"));
+            veluna_shell::log::line(&format!("dock shelf: {error:#}"));
             self.close_dock_shelf_popup();
         }
     }
@@ -248,7 +248,7 @@ impl App {
             }
             Err(error) => {
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("abrir estantería del dock: {error:#}"));
+                veluna_shell::log::line(&format!("open dock shelf: {error:#}"));
             }
         }
         self.render()
@@ -369,7 +369,7 @@ impl App {
                 };
                 if let Err(error) = launcher::open_from(&path.to_string_lossy(), origin) {
                     veluna_shell::log::line(&format!(
-                        "estantería: abrir `{}`: {error}",
+                        "shelf: open `{}`: {error}",
                         path.display()
                     ));
                 }

@@ -61,7 +61,7 @@ fn set_locked(exe: Option<&str>, sid: &str) -> windows::core::Result<()> {
         Some(exe) => {
             if let Err(error) = register_task(exe, sid) {
                 crate::log::line(&format!(
-                    "inicio automático: tarea no disponible, se usa Run: {error}"
+                    "autostart: task not available, using Run: {error}"
                 ));
                 set_run_value(exe)?;
                 set_marker(true)?;
@@ -100,7 +100,7 @@ pub fn is_enabled() -> bool {
 pub fn migrate() {
     if let Err(error) = migrate_inner() {
         crate::log::line(&format!(
-            "migración del inicio automático pendiente: {error}"
+            "autostart migration pending: {error}"
         ));
     }
 }
@@ -227,7 +227,7 @@ fn upgrade_task(
                 TASK_LOGON_INTERACTIVE_TOKEN,
                 &none,
             )?;
-            crate::log::line("inicio automático: recuperación tras error actualizada");
+            crate::log::line("autostart: recovery after error updated");
         }
         Ok(true)
     }

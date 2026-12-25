@@ -56,7 +56,8 @@ import {
 import { type SectionId, SectionIcon } from "./icons";
 import { SearchSection } from "./SearchSection";
 import { WallpaperGallery } from "./WallpaperGallery";
-import velunaWallpaper from "./assets/wallpapers/desktop-25.jpg";
+import { OwnWallpapers } from "./OwnWallpapers";
+import velunaWallpaper from "./assets/wallpapers/desktop-01.jpg";
 import { DockQuoteRows, QuotesCard } from "./QuotesCard";
 import { WeatherSettings } from "./WeatherSettings";
 import veluna from "./assets/veluna.png";
@@ -84,6 +85,7 @@ export function App() {
   const [importText, setImportText] = useState("");
   const [importState, setImportState] = useState<"" | "done" | "empty" | "invalid" | "error">("");
   const [wallpaper, setWallpaper] = useState<string | null>(null);
+  const [wallpaperChanges, setWallpaperChanges] = useState(0);
   const wallpaperRevision = useRef(0);
   const pending = useRef<Partial<Config> | null>(null);
   const pendingMascotPreview = useRef(false);
@@ -408,6 +410,14 @@ export function App() {
     preview: <ThemePreview appearance={theme} wallpaper={wallpaper} />,
   }));
   const appWindow = getCurrentWindow();
+  const wallpaperApplied = (image: string | null) => {
+    wallpaperRevision.current += 1;
+    setWallpaper(image);
+    // Both galleries read again which picture is the chosen one.
+    setWallpaperChanges((changes) => changes + 1);
+    // The chosen picture would stay hidden under the living one.
+    if (config.liveWallpaper) update({ liveWallpaper: false });
+  };
 
   return (
     <div className="window" lang={language} dir={language === "ar" || language === "fa" ? "rtl" : "ltr"}>
@@ -480,7 +490,7 @@ export function App() {
 
       <main className="content">
         <header className="content-title" data-tauri-drag-region>
-          {sectionTitle(t, section)}
+          <span key={section}>{sectionTitle(t, section)}</span>
         </header>
         <div className="content-body" key={section}>
           {section === "appearance" ? (
@@ -536,12 +546,8 @@ export function App() {
                 />
                 <p className="card-note row-hint">{t.wallpaperLivingHint}</p>
               </Card>
-              <WallpaperGallery texts={t} onApplied={(image) => {
-                wallpaperRevision.current += 1;
-                setWallpaper(image);
-                // The chosen picture would stay hidden under the living one.
-                if (config.liveWallpaper) update({ liveWallpaper: false });
-              }} />
+              <WallpaperGallery texts={t} selectionRevision={wallpaperChanges} onApplied={wallpaperApplied} />
+              <OwnWallpapers texts={t} selectionRevision={wallpaperChanges} onApplied={wallpaperApplied} />
             </>
           ) : section === "dock" ? (
             <>
@@ -648,7 +654,7 @@ export function App() {
                       ["dark", t.iconStyleDark, undefined],
                       ["tinted", t.iconStyleTinted, undefined],
                     ] as const
-                  ).map(([value, label, hint]) => ({ value, label, hint, preview: <IconStylePreview style={value} tint={config.iconTint ?? ""} tileScale={config.iconTileScale ?? ICON_TILE_SCALE.default} start={config.startIcon ?? "logo"} explorer={config.explorerIcon ?? "native"} /> }))}
+                  ).map(([value, label, hint]) => ({ value, label, hint, preview: <IconStylePreview style={value} tint={config.iconTint ?? ""} tileScale={config.iconTileScale ?? ICON_TILE_SCALE.default} start={config.startIcon ?? "logo"} explorer={config.explorerIcon ?? "finder"} /> }))}
                   onChange={(style) => update(style === "original" ? { iconTiles: false } : { iconTiles: true, iconTileStyle: style })}
                 />
                 <SubRow label={t.iconTint} open={Boolean(config.iconTiles) && config.iconTileStyle === "tinted"}>
@@ -693,7 +699,7 @@ export function App() {
                 </SubRow>
                 <VisualChoices<ExplorerIcon>
                   label={t.explorerIcon}
-                  value={config.explorerIcon ?? "native"}
+                  value={config.explorerIcon ?? "finder"}
                   options={[
                     { value: "native", label: t.explorerIconNative, preview: <DockIconPreview item="explorer" /> },
                     { value: "finder", label: t.explorerIconFinder, preview: <DockIconPreview item="finder" /> },
@@ -1208,7 +1214,6 @@ export function App() {
                         options={[
                           { value: "ring", label: t.menuBarIconRing, preview: <MenuIconPreview icon="ring" /> },
                           { value: "windows", label: t.menuBarIconWindows, preview: <MenuIconPreview icon="windows" /> },
-                          { value: "macos", label: t.menuBarIconMacos, preview: <MenuIconPreview icon="macos" /> },
                           { value: "custom", label: t.menuBarIconCustom, preview: <MenuIconPreview icon="custom" picture={iconPreview} /> },
                         ]}
                         onChange={(menuBarIcon) => { setIconProblem(null); update({ menuBarIcon }); }}

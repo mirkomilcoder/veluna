@@ -2341,7 +2341,6 @@ fn native_the_icon_builds_in_every_look_and_opens_its_menu() -> Result<()> {
     for icon in [
         MenuBarIcon::Ring,
         MenuBarIcon::Windows,
-        MenuBarIcon::Macos,
         MenuBarIcon::Custom,
     ] {
         bar.set_widgets(
@@ -2375,7 +2374,6 @@ fn menu_bar_icon_spacing_clears_pressed_pill_before_app_name() {
     for icon in [
         MenuBarIcon::Ring,
         MenuBarIcon::Windows,
-        MenuBarIcon::Macos,
         MenuBarIcon::Custom,
     ] {
         let icon_left = ICON_MARGIN;

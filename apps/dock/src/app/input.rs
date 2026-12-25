@@ -427,7 +427,7 @@ impl App {
             // Uninstalled while the dock was running: it leaves the dock
             // instead of failing to open.
             if let Err(error) = self.forget_missing_app(id) {
-                veluna_shell::log::line(&format!("app desinstalada: {error:#}"));
+                veluna_shell::log::line(&format!("app uninstalled: {error:#}"));
             }
             None
         } else if windows.is_empty() {

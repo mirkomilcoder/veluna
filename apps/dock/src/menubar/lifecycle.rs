@@ -624,7 +624,7 @@ impl MenuBar {
                 bar.follow(gfx, &look, active)
             });
             if let Err(error) = result {
-                veluna_shell::log::line(&format!("barra superior en otra pantalla: {error:#}"));
+                veluna_shell::log::line(&format!("menu bar on another display: {error:#}"));
             }
         }
         self.look = Some(look);
@@ -738,7 +738,7 @@ impl MenuBar {
                 .SetOffset(Vector3::new(0.0, -self.reveal_lift(), 0.0))?;
             self.surface.SetOpacity(0.0)?;
             if let Err(error) = self.animate_visibility(gfx, true) {
-                veluna_shell::log::line(&format!("animación de barra superior: {error:#}"));
+                veluna_shell::log::line(&format!("menu bar animation: {error:#}"));
                 self.reset_surface()?;
             }
         }
@@ -845,7 +845,7 @@ impl MenuBar {
             ACCESSORIES_CHANGED,
             self.visible && (!self.auto_hide || self.revealed),
         )
-        .inspect_err(|error| eprintln!("veluna: accesorios: {error:#}"))
+        .inspect_err(|error| eprintln!("veluna: accessories: {error:#}"))
         .ok();
         self.refresh(gfx)
     }
@@ -874,9 +874,7 @@ impl MenuBar {
         // take this one with it when its animation ends.
         self.cancel_panel_close();
         // The panel tells the figure: the tip over its icon goes.
-        if let Some(tip) = &mut self.status_tip {
-            tip.cover(None, 0, String::new);
-        }
+        self.hide_status_tip(gfx);
         self.panel = Some(island);
         let mut track = TRACKMOUSEEVENT {
             cbSize: size_of::<TRACKMOUSEEVENT>() as u32,

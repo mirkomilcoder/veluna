@@ -84,7 +84,7 @@ impl App {
             self.switch_keys =
                 switch_keys::SwitchKeys::watch(self.input, super::SWITCH_COMMAND);
             if self.switch_keys.is_none() {
-                veluna_shell::log::line("Alt+Tab: el gancho de teclado no se pudo poner");
+                veluna_shell::log::line("Alt+Tab: the keyboard hook could not be set");
             }
         }
     }
@@ -225,7 +225,7 @@ impl App {
                 }
                 let took = start.elapsed().as_millis();
                 if took > 60 {
-                    veluna_shell::log::line(&format!("Alt+Tab: {took} ms en aparecer"));
+                    veluna_shell::log::line(&format!("Alt+Tab: {took} ms to appear"));
                 }
             }
             switcher::Outcome::Choose(hwnd) => {

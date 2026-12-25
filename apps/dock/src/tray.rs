@@ -204,7 +204,7 @@ impl Watch {
                                 && let Err(error) = native::Client::invoke(button, context)
                             {
                                 veluna_shell::log::line(&format!(
-                                    "bandeja: acción no disponible ({:?})",
+                                    "tray: action not available ({:?})",
                                     error.code()
                                 ));
                             }

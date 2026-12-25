@@ -236,13 +236,13 @@ unsafe extern "system" fn mirror_dock_wndproc(
 ) -> LRESULT {
     match msg {
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
-        WM_MOUSEMOVE => with_app("dock secundario", |app| app.mirror_mouse_move(hwnd)),
-        WM_MOUSELEAVE => with_app("dock secundario", |app| app.mirror_mouse_leave(hwnd)),
-        WM_LBUTTONUP => with_app_then("clic dock secundario", |app| app.mirror_click(hwnd)),
-        WM_MBUTTONUP => with_app_then("clic central dock secundario", |app| {
+        WM_MOUSEMOVE => with_app("secondary dock", |app| app.mirror_mouse_move(hwnd)),
+        WM_MOUSELEAVE => with_app("secondary dock", |app| app.mirror_mouse_leave(hwnd)),
+        WM_LBUTTONUP => with_app_then("secondary dock click", |app| app.mirror_click(hwnd)),
+        WM_MBUTTONUP => with_app_then("secondary dock middle click", |app| {
             app.mirror_middle_click(hwnd)
         }),
-        WM_RBUTTONUP => with_app_then("menú dock secundario", |app| app.mirror_right_click(hwnd)),
+        WM_RBUTTONUP => with_app_then("secondary dock menu", |app| app.mirror_right_click(hwnd)),
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     }
     LRESULT(0)

@@ -306,21 +306,32 @@ impl Visuals {
     }
 }
 
-/// macOS's Finder, for File Explorer: 256 pixels, the largest the Dock draws
-/// an icon at. Decoded once, from the program itself.
+/// Veluna's folder, for File Explorer: 256 pixels, the largest the Dock draws
+/// an icon at. Already cut to a tile's shape, for a Dock without tiles.
+/// Decoded once, from the program itself.
 pub fn finder_icon() -> Option<&'static IconImage> {
     static FINDER: std::sync::OnceLock<Option<IconImage>> = std::sync::OnceLock::new();
     FINDER
-        .get_or_init(|| decode_png(include_bytes!("../../../assets/icons/finder.png")))
+        .get_or_init(|| {
+            let art = finder_art()?;
+            let glyph = crate::tiles::Glyph::measure(art)?;
+            let light = crate::tiles::Style::Light;
+            Some(crate::tiles::compose(art, &glyph, art.width, None, light))
+        })
         .as_ref()
+}
+
+/// The same folder as a full square, which a Dock with tiles cuts itself.
+pub fn finder_art() -> Option<&'static IconImage> {
+    system_art("explorer.exe", "")
 }
 
 /// Veluna's own pictures for what Windows draws in its own style: folders,
 /// the terminal, the recycle bin, screenshots and Excel. Full squares, which
 /// the Dock cuts to its tile's shape.
 pub fn system_art(id: &str, variant: &str) -> Option<&'static IconImage> {
-    static ART: [std::sync::OnceLock<Option<IconImage>>; 6] =
-        [const { std::sync::OnceLock::new() }; 6];
+    static ART: [std::sync::OnceLock<Option<IconImage>>; 7] =
+        [const { std::sync::OnceLock::new() }; 7];
     let id = id.to_lowercase();
     let program = id.rsplit(['\\', '/']).next().unwrap_or_default();
     let (at, bytes): (usize, &[u8]) = if id == veluna_shell::recycle_bin::PARSING_NAME.to_lowercase()
@@ -336,6 +347,7 @@ pub fn system_art(id: &str, variant: &str) -> Option<&'static IconImage> {
             "cmd.exe" | "powershell.exe" | "pwsh.exe" | "windowsterminal.exe" => {
                 (1, include_bytes!("../../../assets/icons/terminal.png"))
             }
+            "downloads" => (6, include_bytes!("../../../assets/icons/yuklama.png")),
             "xlicons.exe" => (3, include_bytes!("../../../assets/icons/jadval.png")),
             _ if id.starts_with("microsoft.screensketch_") => {
                 (2, include_bytes!("../../../assets/icons/kamera.png"))

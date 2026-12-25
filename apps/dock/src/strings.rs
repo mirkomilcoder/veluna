@@ -19,6 +19,7 @@ mod ko;
 mod pt;
 mod ru;
 mod tr;
+mod uz;
 mod zh;
 mod zh_tw;
 
@@ -193,6 +194,7 @@ pub fn set_language(language: Language) {
         Language::Ko => UiLanguage::Korean,
         Language::Fa => UiLanguage::Persian,
         Language::Tr => UiLanguage::Turkish,
+        Language::Uz => UiLanguage::Uzbek,
     };
     let stored = match chosen {
         UiLanguage::Spanish => 1,
@@ -208,6 +210,7 @@ pub fn set_language(language: Language) {
         UiLanguage::Korean => 10,
         UiLanguage::Persian => 11,
         UiLanguage::Turkish => 13,
+        UiLanguage::Uzbek => 15,
         UiLanguage::German => 12,
     };
     LANGUAGE.store(stored, Ordering::Relaxed);
@@ -237,6 +240,7 @@ pub fn text() -> &'static Strings {
         10 => &ko::TEXT,
         11 => &fa::TEXT,
         13 => &tr::TEXT,
+        15 => &uz::TEXT,
         12 => &de::TEXT,
         _ => &en::TEXT,
     }
@@ -258,6 +262,7 @@ pub fn install_now() -> &'static str {
         Language::Ko => "설치",
         Language::Fa => "نصب",
         Language::Tr => "Yükle",
+        Language::Uz => "O‘rnatish",
         Language::En | Language::Auto => "Install",
     }
 }
@@ -278,6 +283,7 @@ pub fn desktop_name(number: usize) -> String {
         Language::Ko => "데스크톱",
         Language::Fa => "میز کار",
         Language::Tr => "Masaüstü",
+        Language::Uz => "Ish stoli",
         Language::En | Language::Auto => "Desktop",
     };
     format!("{word} {number}")
@@ -299,6 +305,7 @@ pub fn no_windows() -> &'static str {
         Language::Ko => "열린 창 없음",
         Language::Fa => "پنجره‌ای باز نیست",
         Language::Tr => "Açık pencere yok",
+        Language::Uz => "Ochiq oyna yo‘q",
         Language::En | Language::Auto => "No open windows",
     }
 }
@@ -319,6 +326,7 @@ pub fn language() -> Language {
         10 => Language::Ko,
         11 => Language::Fa,
         13 => Language::Tr,
+        15 => Language::Uz,
         12 => Language::De,
         _ => Language::En,
     }

@@ -6,11 +6,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MenuBarIcon {
+    /// Veluna's mark. Also what the removed `macos` choice reads as.
     #[default]
-    /// Windows' four squares.
+    #[serde(alias = "macos")]
     Windows,
-    /// The macOS silhouette.
-    Macos,
     /// The user's own picture (`Config::menu_bar_icon_file`); the ring while
     /// there is none that can be read.
     Custom,

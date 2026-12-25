@@ -22,7 +22,7 @@ impl App {
             .then(|| Instant::now() + Duration::from_secs(300));
         if first_failure && self.weather.network.is_none() {
             veluna_shell::log::line(
-                "clima: suscripción de red no disponible; reintento visible en 5 min",
+                "weather: network subscription not available; visible retry in 5 min",
             );
         }
     }

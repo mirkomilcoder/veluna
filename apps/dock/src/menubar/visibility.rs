@@ -47,6 +47,9 @@ use super::{
 impl MenuBar {
     /// The pointer reached the top edge or left the bar.
     pub fn hover(&mut self, gfx: &Gfx, inside: bool) -> Result<()> {
+        if !inside {
+            self.hide_status_tip(gfx);
+        }
         if (self.volume_drag.is_some()
             || self.seeking()
             || self.library_drag.is_some()
@@ -84,7 +87,7 @@ impl MenuBar {
         }
         self.place()?;
         if animated && let Err(error) = self.animate_visibility(gfx, inside) {
-            veluna_shell::log::line(&format!("animación de barra superior: {error:#}"));
+            veluna_shell::log::line(&format!("menu bar animation: {error:#}"));
             self.hide_until = None;
             self.reset_surface()?;
             self.place()?;
@@ -334,25 +337,26 @@ impl MenuBar {
             // catch it mid-air and spring it smoothly back to full scale!
             self.catch_closing_panel(gfx)?;
         }
-        self.update_status_tip(x, y);
+        self.update_status_tip(gfx, x, y);
         self.update_island_hover(x, y)?;
         self.hover(gfx, true)
     }
 
     /// The tip on `tip`'s icon, if the pointer rests there, says `text` now.
-    pub(super) fn retell_status_tip(&mut self, tip: Tip, text: impl FnOnce() -> String) {
-        let height = self.bounds.bottom - self.bounds.top;
+    pub(super) fn retell_status_tip(&mut self, gfx: &Gfx, tip: Tip, text: impl FnOnce() -> String) {
+        let place = (self.bounds, self.scale);
         if let Some(status_tip) = &mut self.status_tip
             && status_tip.showing() == Some(tip)
+            && let Err(error) = status_tip.retell(gfx, place, text())
         {
-            status_tip.retell(height, text());
+            eprintln!("veluna: menu bar tip: {error:#}");
         }
     }
 
     /// The battery, the speaker and a clock that shows only the time tell
-    /// their figure in Windows' own tooltip while pointed at, with no panel
+    /// their figure in a tip of their own while pointed at, with no panel
     /// open: the bar itself is left as it is.
-    fn update_status_tip(&mut self, x: f32, y: f32) {
+    fn update_status_tip(&mut self, gfx: &Gfx, x: f32, y: f32) {
         let height = self.bounds.bottom - self.bounds.top;
         let at = if self.held.is_some() || self.panel.is_some() || y < 0.0 || y >= height as f32 {
             None
@@ -383,12 +387,12 @@ impl MenuBar {
             return;
         }
         if self.status_tip.is_none() {
-            self.status_tip = StatusTip::new(self.hwnd);
+            self.status_tip = StatusTip::new(gfx).ok();
         }
         let battery = self.look.as_ref().and_then(|look| look.battery);
         let volume = self.status.volume;
         if let Some(status_tip) = &mut self.status_tip {
-            status_tip.cover(at, height, || match at.map(|(tip, _)| tip) {
+            let covered = status_tip.cover(gfx, at, (self.bounds, self.scale), || match at.map(|(tip, _)| tip) {
                 Some(Tip::Date) => super::clock::long_date(),
                 Some(Tip::Battery) => {
                     battery.map_or_else(String::new, |b| format!("{}%", b.percent))
@@ -396,6 +400,16 @@ impl MenuBar {
                 Some(Tip::Volume) => volume.map_or_else(String::new, |v| format!("{}%", v.percent)),
                 None => String::new(),
             });
+            if let Err(error) = covered {
+                eprintln!("veluna: menu bar tip: {error:#}");
+            }
+        }
+    }
+
+    /// The pointer left the icons, or something opened over them.
+    pub(super) fn hide_status_tip(&mut self, gfx: &Gfx) {
+        if let Some(tip) = &mut self.status_tip {
+            let _ = tip.cover(gfx, None, (self.bounds, self.scale), String::new);
         }
     }
 

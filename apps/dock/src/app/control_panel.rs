@@ -6,7 +6,7 @@ use veluna_core::frame::DockEdge;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 
 use super::App;
-use crate::control_panel::{ControlPanel, Event, Page, Place, Side};
+use crate::control_panel::{ControlPanel, Event, FULL, Page, Place, Side, tray_size};
 
 /// The screen that shows `anchor`.
 fn screen_of(anchor: RECT) -> RECT {
@@ -38,21 +38,33 @@ impl App {
                 self.close_control_panel();
                 return Ok(());
             }
-            return panel.show_page(&self.gfx, page);
+            // The hidden icons have a smaller panel of their own.
+            if page != Page::Tray && panel.page() != Page::Tray {
+                return panel.show_page(&self.gfx, page);
+            }
+            self.close_control_panel();
         }
+        let tray = match page {
+            Page::Tray => veluna_shell::tray_icons::hidden().unwrap_or_default(),
+            _ => Vec::new(),
+        };
         self.close_card_popups();
         let place = Place {
             anchor,
             screen: screen_of(anchor),
             side: dock.map_or(Side::Below, Side::Dock),
             scale,
+            size: match page {
+                Page::Tray => tray_size(tray.len()),
+                _ => FULL,
+            },
         };
         let media = self.menubar.as_ref().and_then(|bar| bar.media_watch());
-        match ControlPanel::open(&self.gfx, place, page, media) {
+        match ControlPanel::open(&self.gfx, place, page, media, tray) {
             Ok(panel) => self.control_panel = Some(panel),
             Err(error) => {
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("abrir el panel de control: {error:#}"));
+                veluna_shell::log::line(&format!("open control panel: {error:#}"));
             }
         }
         Ok(())
@@ -70,7 +82,7 @@ impl App {
                             .map(|_| ())
                     });
                 if let Err(error) = cleared {
-                    veluna_shell::log::line(&format!("barra superior: {error:#}"));
+                    veluna_shell::log::line(&format!("menu bar: {error:#}"));
                 }
             }
             self.queue_weather_graphics_trim();

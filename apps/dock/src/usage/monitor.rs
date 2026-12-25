@@ -295,7 +295,7 @@ pub(super) fn fetch_in_child() -> Snapshot {
         WaitForSingleObject(HANDLE(child.as_raw_handle()), WORKER_DEADLINE_MS) == WAIT_TIMEOUT
     };
     if timed_out {
-        veluna_shell::log::line("uso de IA: el proceso auxiliar no terminó en 60 s; se detuvo");
+        veluna_shell::log::line("AI usage: the helper process did not finish in 60 s; stopped");
         // Killing closes the pipe, which also ends the reader thread.
         let _ = child.kill();
     }

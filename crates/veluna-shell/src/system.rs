@@ -783,6 +783,7 @@ pub enum UiLanguage {
     Korean,
     Persian,
     Turkish,
+    Uzbek,
 }
 
 /// The Windows display language, or English when Veluna has no text in it.
@@ -813,6 +814,7 @@ fn ui_language_from_id(language: u16) -> UiLanguage {
         0x12 => UiLanguage::Korean,
         0x29 => UiLanguage::Persian,
         0x1F => UiLanguage::Turkish,
+        0x43 => UiLanguage::Uzbek,
         _ => UiLanguage::English,
     }
 }
@@ -1012,6 +1014,7 @@ mod language_tests {
             (0x0404, UiLanguage::ChineseTraditional),
             (0x0C04, UiLanguage::ChineseTraditional),
             (0x0439, UiLanguage::Hindi),
+            (0x0443, UiLanguage::Uzbek),
             (0x0401, UiLanguage::Arabic),
             (0x0C01, UiLanguage::Arabic),
             (0x0445, UiLanguage::Bengali),

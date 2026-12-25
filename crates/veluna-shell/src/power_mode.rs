@@ -276,7 +276,7 @@ pub fn restore_saver() {
     if write_threshold(original) {
         forget_original();
     } else {
-        crate::log::line("ahorro de batería: no se pudo restaurar el umbral original");
+        crate::log::line("battery saver: could not restore the original threshold");
     }
 }
 

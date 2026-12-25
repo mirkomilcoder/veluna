@@ -198,7 +198,7 @@ pub(super) fn query_bin_in_background() {
         });
     if let Err(error) = spawned {
         BIN_QUERY.reset();
-        eprintln!("veluna: no se pudo consultar la Papelera: {error}");
+        eprintln!("veluna: could not query the Recycle Bin: {error}");
     }
 }
 
@@ -242,7 +242,7 @@ impl App {
             self.slide.target = 0.0;
             self.last_frame = Instant::now();
             if let Err(error) = self.place_windows().and_then(|()| self.render()) {
-                veluna_shell::log::line(&format!("mostrar el dock para la mascota: {error:#}"));
+                veluna_shell::log::line(&format!("show the dock for the mascot: {error:#}"));
                 self.stop_mascot();
             }
         }

@@ -65,7 +65,7 @@ async fn set_config(
             preview_mascot.unwrap_or(false) && patch.contains_key("mascotCharacter");
         let config = veluna_config::update_preferences(&veluna_config::default_path(), patch)
             .map_err(|error| {
-                veluna_shell::log::line(&format!("guardar ajustes: {error}"));
+                veluna_shell::log::line(&format!("save settings: {error}"));
                 error.to_string()
             })?;
         dock_link::notify_config_changed_with_preview(preview_mascot);
@@ -170,7 +170,7 @@ async fn get_autostart() -> Result<bool, String> {
         Ok(
             autostart::enabled_for(&dock.to_string_lossy()).unwrap_or_else(|error| {
                 veluna_shell::log::line(&format!(
-                    "no se pudo consultar el inicio automático: {error}"
+                    "could not query autostart: {error}"
                 ));
                 // The cached choice still lets Settings open if the scheduler
                 // service is unavailable. An explicit change reports its error.
@@ -206,7 +206,7 @@ async fn wallpaper_preview(window: tauri::WebviewWindow) -> Option<String> {
 }
 
 /// A picture as a data URI, which the window may show.
-fn data_uri(image: veluna_shell::icons::IconImage) -> Option<String> {
+pub(crate) fn data_uri(image: veluna_shell::icons::IconImage) -> Option<String> {
     use base64::Engine;
     let mut rgba = image.bgra;
     for pixel in rgba.as_chunks_mut::<4>().0 {
@@ -301,7 +301,7 @@ fn show_window(app: &AppHandle, point: Option<(i32, i32)>) {
                         let y = monitor.work_top + ((height - size.height as i32) / 2).max(0);
                         if let Err(error) = window.set_position(tauri::PhysicalPosition::new(x, y))
                         {
-                            veluna_shell::log::line(&format!("settings: colocar ventana: {error}"));
+                            veluna_shell::log::line(&format!("settings: place window: {error}"));
                             break;
                         }
                     }
@@ -320,7 +320,7 @@ fn main() {
     if !dock_link::is_running()
         && let Err(error) = dock_exe().and_then(|dock| Command::new(dock).spawn())
     {
-        eprintln!("veluna-settings: no se pudo abrir el dock: {error}");
+        eprintln!("veluna-settings: could not open the dock: {error}");
     }
     let result = tauri::Builder::default()
         // First, so a second launch exits before doing anything else.
@@ -375,6 +375,11 @@ fn main() {
             wallpaper_preview,
             wallpapers::wallpaper_selection,
             wallpapers::apply_wallpaper,
+            wallpapers::own::own_wallpapers,
+            wallpapers::own::own_wallpaper_preview,
+            wallpapers::own::own_wallpaper_selection,
+            wallpapers::own::apply_own_wallpaper,
+            wallpapers::own::add_own_wallpaper,
             search::search_status,
             search::suspend_search_hotkey,
             search::rebuild_search_index,

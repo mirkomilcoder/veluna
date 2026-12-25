@@ -417,12 +417,12 @@ fn apply_settings(enabled: bool) {
     let exe = exe.to_string_lossy().into_owned();
     match edit_file(&folder.join("settings.json"), enabled.then_some(&exe)) {
         Ok(true) => veluna_shell::log::line(if enabled {
-            "avisos de Claude Code: activados en su configuración"
+            "Claude Code notices: enabled in its settings"
         } else {
-            "avisos de Claude Code: quitados de su configuración"
+            "Claude Code notices: removed from its settings"
         }),
         Ok(false) => {}
-        Err(error) => veluna_shell::log::line(&format!("avisos de Claude Code: {error}")),
+        Err(error) => veluna_shell::log::line(&format!("Claude Code notices: {error}")),
     }
 }
 
@@ -435,9 +435,9 @@ fn edit_file(path: &Path, exe: Option<&String>) -> Result<bool, String> {
         Err(error) => return Err(error.to_string()),
     };
     let mut root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| format!("settings.json no es JSON válido: {error}"))?;
+        .map_err(|error| format!("settings.json is not valid JSON: {error}"))?;
     let Some(object) = root.as_object_mut() else {
-        return Err("settings.json no es un objeto".into());
+        return Err("settings.json is not an object".into());
     };
     let before = object.clone();
     edit(object, exe.map(String::as_str))?;
@@ -464,7 +464,7 @@ fn ours(hook: &Value) -> bool {
 /// everyone else's.
 fn edit(root: &mut Map<String, Value>, exe: Option<&str>) -> Result<(), String> {
     if let Some(hooks) = root.get_mut("hooks") {
-        let events = hooks.as_object_mut().ok_or("\"hooks\" no es un objeto")?;
+        let events = hooks.as_object_mut().ok_or("\"hooks\" is not an object")?;
         let mut emptied = Vec::new();
         for (event, groups) in events.iter_mut() {
             let Some(groups) = groups.as_array_mut() else {
@@ -498,7 +498,7 @@ fn edit(root: &mut Map<String, Value>, exe: Option<&str>) -> Result<(), String> 
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
-        .ok_or("\"hooks\" no es un objeto")?;
+        .ok_or("\"hooks\" is not an object")?;
     for (event, timeout) in HOOKS {
         let hook = json!({
             "type": "command",
@@ -511,7 +511,7 @@ fn edit(root: &mut Map<String, Value>, exe: Option<&str>) -> Result<(), String> 
             .entry(event)
             .or_insert_with(|| Value::Array(Vec::new()))
             .as_array_mut()
-            .ok_or_else(|| format!("hooks.{event} no es una lista"))?
+            .ok_or_else(|| format!("hooks.{event} is not a list"))?
             .push(json!({ "hooks": [hook] }));
     }
     Ok(())
@@ -551,7 +551,7 @@ mod tests {
             let text = serde_json::to_string(&notice)?;
             write_atomic(&ask_path(&dir, &notice.key), &text)?;
         }
-        assert_eq!(pick(&dir, 60).context("sin aviso")?.key, "done");
+        assert_eq!(pick(&dir, 60).context("no notice")?.key, "done");
         assert!(!ask_path(&dir, "old").exists());
         assert_eq!(pick(&dir, 100), None);
         let _ = std::fs::remove_dir_all(dir);
@@ -571,7 +571,7 @@ mod tests {
         assert_eq!(
             added["hooks"]["Stop"]
                 .as_array()
-                .context("sin lista")?
+                .context("no list")?
                 .len(),
             2
         );

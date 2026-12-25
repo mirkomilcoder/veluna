@@ -20,7 +20,7 @@ impl Gfx {
         if veluna_shell::system::is_windows_11()
             && !veluna_shell::system::enable_host_backdrop(hwnd.0 as isize)
         {
-            anyhow::bail!("no se pudo restablecer el cristal de la ventana en DWM");
+            anyhow::bail!("could not restore the window glass in DWM");
         }
         self.refresh_backdrops(root)
     }
@@ -34,7 +34,7 @@ impl Gfx {
         if veluna_shell::system::is_windows_11()
             && !veluna_shell::system::reset_host_backdrop(hwnd.0 as isize)
         {
-            anyhow::bail!("no se pudo reiniciar el cristal de la ventana en DWM");
+            anyhow::bail!("could not reset the window glass in DWM");
         }
         self.refresh_backdrops(root)
     }

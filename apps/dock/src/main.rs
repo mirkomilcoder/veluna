@@ -118,38 +118,38 @@ fn main() -> Result<()> {
             app::request_quit();
             if !taskbar::give_back() {
                 bail!(
-                    "no se confirmó la restauración de la barra de Windows; se conserva el respaldo"
+                    "Windows taskbar restore not confirmed; keeping the backup"
                 );
             }
             Ok(())
         }
         ["--autostart", "on"] => {
-            let exe = env::current_exe().context("no se pudo localizar veluna.exe")?;
+            let exe = env::current_exe().context("could not locate veluna.exe")?;
             Ok(autostart::set(Some(&exe.to_string_lossy()))?)
         }
         ["--autostart", "off"] => Ok(autostart::set(None)?),
-        [guard::FLAG, pid] => guard::run(pid.parse().context("pid no válido")?, false),
+        [guard::FLAG, pid] => guard::run(pid.parse().context("invalid pid")?, false),
         [guard::FLAG, pid, recovery::RECOVERED_FLAG] => {
-            guard::run(pid.parse().context("pid no válido")?, true)
+            guard::run(pid.parse().context("invalid pid")?, true)
         }
         [guard::LAUNCH_FLAG, pid] => {
-            guard::launch_detached(pid.parse().context("pid no válido")?, false)
+            guard::launch_detached(pid.parse().context("invalid pid")?, false)
         }
         [guard::LAUNCH_FLAG, pid, recovery::RECOVERED_FLAG] => {
-            guard::launch_detached(pid.parse().context("pid no válido")?, true)
+            guard::launch_detached(pid.parse().context("invalid pid")?, true)
         }
         [update::RECOVER_FLAG] => update::recover(),
         [update::FLAG, install] => update::apply(std::path::Path::new(install)),
-        [wallpaper::FLAG, dock] => wallpaper::run(dock.parse().context("pid no válido")?),
+        [wallpaper::FLAG, dock] => wallpaper::run(dock.parse().context("invalid pid")?),
         ["--usage-worker"] => usage::worker_main(),
         [accessories::FLAG] => accessories::worker_main(None),
         [accessories::FLAG, visibility] => accessories::worker_main(Some(visibility)),
         [accessories::USB_FLAG] => accessories::usb_worker_main(),
         [shell_work::FLAG] => shell_work::worker_main(),
         [veluna_search::FLAG, dock] => {
-            Ok(veluna_search::run(dock.parse().context("pid no válido")?)?)
+            Ok(veluna_search::run(dock.parse().context("invalid pid")?)?)
         }
-        _ => bail!("uso: veluna [--quit | --restore | --autostart on|off]"),
+        _ => bail!("usage: veluna [--quit | --restore | --autostart on|off]"),
     }
 }
 
@@ -165,7 +165,7 @@ fn run_dock(recovered: bool) -> Result<()> {
     recovery::configure(recovered);
     let startup = std::time::Instant::now();
     veluna_shell::log::line(&format!(
-        "proceso iniciado, versión {}; Windows lo creó hace {} ms",
+        "process started, version {}; Windows created it {} ms ago",
         env!("CARGO_PKG_VERSION"),
         launch_delay_ms().map_or_else(|| "?".to_owned(), |ms| ms.to_string())
     ));
@@ -176,21 +176,21 @@ fn run_dock(recovered: bool) -> Result<()> {
     let (shell_state, shell_wait) = veluna_shell::system::wait_for_shell_ready();
     match shell_state {
         veluna_shell::system::ShellWaitOutcome::ShuttingDown => {
-            veluna_shell::log::line("sesión cerrándose durante la espera al shell; salida limpia");
+            veluna_shell::log::line("session ending while waiting for the shell; clean exit");
             veluna_shell::log::flush();
             return Ok(());
         }
         veluna_shell::system::ShellWaitOutcome::Ready => {
             if shell_wait.as_millis() >= 20 {
                 veluna_shell::log::line(&format!(
-                    "inicio: shell de Windows listo tras {} ms",
+                    "start: Windows shell ready after {} ms",
                     shell_wait.as_millis()
                 ));
             }
         }
         veluna_shell::system::ShellWaitOutcome::TimedOut => {
             veluna_shell::log::line(&format!(
-                "inicio: espera al shell agotada tras {} ms; se continúa",
+                "start: shell wait timed out after {} ms; continuing",
                 shell_wait.as_millis()
             ));
         }
@@ -202,7 +202,7 @@ fn run_dock(recovered: bool) -> Result<()> {
     if let Err(error) = &result {
         recovery::graphics_error(error);
         veluna_shell::log::line(&format!(
-            "el dock falló tras {} ms desde el inicio del proceso: {error:#}",
+            "the dock failed {} ms after process start: {error:#}",
             startup.elapsed().as_millis()
         ));
     }
@@ -260,7 +260,7 @@ fn launch_delay_ms() -> Option<u64> {
 fn keep_mta_alive() -> Result<()> {
     // SAFETY: No arguments; the cookie is dropped without decrementing.
     unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }
-        .context("no se pudo mantener el apartamento COM multihilo")?;
+        .context("could not keep the multithreaded COM apartment")?;
     Ok(())
 }
 

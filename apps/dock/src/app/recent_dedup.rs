@@ -13,8 +13,10 @@
 
 use std::{
     collections::HashMap,
+    fs::File,
+    io::{Read, Seek, SeekFrom},
     path::Path,
-    sync::OnceLock,
+    sync::{LazyLock, Mutex, OnceLock, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -109,7 +111,7 @@ impl RecentDedup {
             let candidate_name = display_name(candidate)
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            if is_installer_or_updater(candidate, candidate_name) {
+            if is_installer_or_updater(candidate, candidate_name) || is_console_helper(candidate) {
                 forget.push(candidate.clone());
                 continue;
             }
@@ -302,13 +304,51 @@ fn is_stub_stem(stem: &str) -> bool {
 /// updater, temporary binary, or a self-deleted local executable that should
 /// vanish from the Dock immediately instead of landing in Recent Apps.
 pub(super) fn should_remember_recent(id: &str, display_name: Option<&str>) -> bool {
-    if is_installer_or_updater(id, display_name) {
+    if is_installer_or_updater(id, display_name) || is_console_helper(id) {
         return false;
     }
     if is_filesystem_binary(id) && is_local_drive_path(id) && !Path::new(id).exists() {
         return false;
     }
     true
+}
+
+/// A command-line program that showed a window for another one, such as Git's
+/// sign-in: opened by itself it only prints its usage and closes, so a click
+/// on it seems to do nothing. Windows' own shells do stay open.
+fn is_console_helper(id: &str) -> bool {
+    static KNOWN: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Mutex::default);
+    if !is_filesystem_binary(id) || !is_local_drive_path(id) || is_windows_path(id) {
+        return false;
+    }
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(&console) = known.get(id) {
+        return console;
+    }
+    let console = is_console_program(Path::new(id)).unwrap_or(false);
+    known.insert(id.to_owned(), console);
+    console
+}
+
+fn is_windows_path(id: &str) -> bool {
+    normalize_slashes_lower(id)
+        .get(1..)
+        .is_some_and(|rest| rest.starts_with(r":\windows\"))
+}
+
+/// The subsystem in the program's header; `None` when it cannot be read.
+fn is_console_program(path: &Path) -> Option<bool> {
+    const CONSOLE: u16 = 3;
+    let mut file = File::open(path).ok()?;
+    let mut word = [0; 4];
+    file.seek(SeekFrom::Start(0x3C)).ok()?;
+    file.read_exact(&mut word).ok()?;
+    // The signature, the file header, then 68 bytes into the optional one.
+    file.seek(SeekFrom::Start(u64::from(u32::from_le_bytes(word)) + 24 + 68))
+        .ok()?;
+    let mut subsystem = [0; 2];
+    file.read_exact(&mut subsystem).ok()?;
+    Some(u16::from_le_bytes(subsystem) == CONSOLE)
 }
 
 /// Identifies one-shot Windows installers, uninstallers, updaters, and
@@ -744,6 +784,15 @@ mod tests {
             _ => None,
         });
         assert_eq!(forget, vec![setup.to_owned(), inno.to_owned()]);
+    }
+
+    #[test]
+    fn tells_command_line_programs_from_windowed_ones() {
+        let system = std::path::PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32");
+        assert_eq!(is_console_program(&system.join("cmd.exe")), Some(true));
+        assert_eq!(is_console_program(&system.join("mspaint.exe")).unwrap_or(false), false);
+        assert_eq!(is_console_program(&system.join("notepad.exe")), Some(false));
+        assert!(!is_console_helper(r"C:\Windows\System32\cmd.exe"));
     }
 
     #[test]

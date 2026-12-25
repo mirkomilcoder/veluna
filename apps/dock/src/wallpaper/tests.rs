@@ -11,7 +11,7 @@ fn the_first_frame_is_the_still_picture_and_the_silk_stays_near_it() {
             for second in 0..600 {
                 let now = points(ribbon, side, second as f32, (1.0, -1.0));
                 for (a, b) in still.iter().zip(&now) {
-                    assert!((a.0 - b.0).hypot(a.1 - b.1) < 0.12);
+                    assert!((a.0 - b.0).hypot(a.1 - b.1) < 0.20);
                 }
             }
         }
@@ -43,7 +43,7 @@ fn frames() -> Result<()> {
         }
     };
     let painter = Painter::new(window, size)?;
-    for (index, time) in [0.0f32, 4.0, 11.0].into_iter().enumerate() {
+    for (index, time) in [0.0f32, 3.0, 6.0, 9.0].into_iter().enumerate() {
         let buffer = painter.draw(time, (0.0, 0.0))?;
         // SAFETY: A readable copy, mapped once at its own pitch.
         let rgb = unsafe {

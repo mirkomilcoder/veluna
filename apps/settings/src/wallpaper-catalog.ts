@@ -1,4 +1,5 @@
-// The gallery: Veluna's own pictures. Only these small previews are bundled.
+// The gallery: Veluna's own pictures. The window shows these small previews;
+// the originals come with the program.
 import preview1 from "./assets/wallpapers/desktop-01.jpg";
 import preview2 from "./assets/wallpapers/desktop-02.jpg";
 import preview3 from "./assets/wallpapers/desktop-03.jpg";

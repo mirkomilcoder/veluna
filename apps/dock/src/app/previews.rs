@@ -155,7 +155,7 @@ impl App {
         };
         self.cancel_preview_dwell();
         if let Err(error) = self.show_preview(id.to_owned(), index) {
-            veluna_shell::log::line(&format!("selector de ventanas al hacer clic: {error:#}"));
+            veluna_shell::log::line(&format!("window switcher on click: {error:#}"));
         }
         self.preview.is_some()
     }

@@ -116,14 +116,14 @@ impl Act {
             Self::SignOut => session::sign_out(),
             Self::ForceQuit(_, target) => {
                 if let Err(error) = target.terminate() {
-                    veluna_shell::log::line(&format!("forzar salida: {error}"));
+                    veluna_shell::log::line(&format!("force quit: {error}"));
                     shell_work::notify_end_task_failed();
                 }
                 return;
             }
         };
         if let Err(error) = done {
-            veluna_shell::log::line(&format!("menú del sistema: {error}"));
+            veluna_shell::log::line(&format!("system menu: {error}"));
             shell_work::notify_not_started();
         }
     }
@@ -147,7 +147,7 @@ impl Act {
                 self.run();
             });
         if let Err(error) = started {
-            veluna_shell::log::line(&format!("menú del sistema: {error}"));
+            veluna_shell::log::line(&format!("system menu: {error}"));
             shell_work::notify_not_started();
         }
     }

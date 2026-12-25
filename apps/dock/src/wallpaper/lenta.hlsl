@@ -19,7 +19,7 @@ float4 curve(float u) {
     return (g * g * g * edge[i] + (3 * f * f * f - 6 * f * f + 4) * edge[i + 1]
         + (-3 * f * f * f + 3 * f * f + 3 * f + 1) * edge[i + 2] + f * f * f * edge[i + 3]) / 6;
 }
-static const uint ALONG = 160, ACROSS = 6;
+static const uint ALONG = 288, ACROSS = 8;
 Pixel sheet(uint id : SV_VertexID) {
     uint quad = id / 6, corner = id % 6;
     uint2 cell = uint2(quad / ACROSS, quad % ACROSS);
@@ -44,7 +44,11 @@ float vignette(float2 p) {
     return (.8 + .2 * g) * (.8 + .2 * saturate((p.x - .05) / .45));
 }
 // Breaks the bands that slow dark gradients show in eight bits.
-float grain(float2 at) { return frac(52.9829189 * frac(dot(at, float2(.06711056, .00583715)))) - .5; }
+// A different value for each colour, so what is left of it has no tint.
+float3 grain(float2 at) {
+    float3 n = frac(52.9829189 * frac(dot(at, float2(.06711056, .00583715)) + float3(0, .347, .691)));
+    return n - .5;
+}
 float bump(float2 d) { return exp(-dot(d, d)); }
 
 float4 night(Pixel i) : SV_Target {
@@ -59,16 +63,28 @@ float4 night(Pixel i) : SV_Target {
 float4 silk(Pixel i) : SV_Target {
     float2 p = i.at.xy / frame.xy;
     float u = i.uv.x, v = i.uv.y;
-    float drift = frame.w * (.42 * sin(frame.z * .17) + .22 * sin(frame.z * .31 + 3.1 * u) - .22 * sin(3.1 * u));
+    float t = frame.z;
+    float drift = frame.w * (.62 * sin(t * .33) + .34 * (sin(t * .52 - 4.2 * u) - sin(-4.2 * u)));
     float th = light.y + drift + light.x * u * 3.14159 + (v - .5) * 2.1 + .35 * sin(6.9115 * u);
     float lit = .5 + .5 * cos(th), sheen = pow(saturate(cos(th)), 9);
     float at = saturate(.72 * lit + .28 * u);
     float3 c = ramp[0].rgb;
     [unroll] for (int k = 0; k < 3; k++)
         c = at > ramp[k].w ? lerp(ramp[k].rgb, ramp[k + 1].rgb, saturate((at - ramp[k].w) / max(ramp[k + 1].w - ramp[k].w, 1e-4))) : c;
+    // Threads of the weave: seen only where the light rakes across the sheet,
+    // and never finer than the pixels can show.
+    float w = v * 150 + 1.6 * sin(5 * u), fine = saturate(1.2 - fwidth(w) * .9);
+    sheen *= 1 + .10 * fine * sin(w * 6.2832);
     c += sheen * float3(62, 64, 96);
+    // A band of light that travels down the ribbon now and then.
+    float run = u * 1.15 + (v - .5) * .16 - (frac(t * .055 + light.y * .13) * 2.6 - .8);
+    float ray = exp(-run * run / .016) * saturate(t * .5);
+    c += ray * (.35 + .65 * lit) * float3(52, 58, 104);
     float2 side = saturate(float2(v, 1 - v));
-    float2 glow = exp(-side / .012) * .9 + exp(-side / .075) * .42;
+    // The rim is never thinner than a pixel and a half: it cannot crawl.
+    float thin = max(.012, fwidth(v) * 1.5);
+    float2 glow = exp(-side / thin) * .9 + exp(-side / .075) * .42;
+    glow *= 1 + .9 * ray;
     c += dot(glow, light.zw) * lerp(float3(150, 140, 255), float3(110, 225, 255), u);
     return float4((c * vignette(p) + grain(i.at.xy)) / 255, 1);
 }

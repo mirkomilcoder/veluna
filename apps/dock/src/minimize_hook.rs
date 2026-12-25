@@ -89,7 +89,7 @@ pub fn set_enabled(on: bool) {
 fn start() -> Option<Hook> {
     let path = std::env::current_exe().ok()?.with_file_name(DLL);
     if !path.is_file() {
-        veluna_shell::log::line("genio: falta veluna_hook.dll; solo el evento de minimizar");
+        veluna_shell::log::line("genie: veluna_hook.dll missing; minimize event only");
         return None;
     }
     let (sender, started) = mpsc::channel();
@@ -116,7 +116,7 @@ fn run(path: &std::path::Path, started: &mpsc::Sender<Option<u32>>) {
         // Makes the queue `set_enabled` posts to.
         let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
         let Ok(library) = LoadLibraryW(&HSTRING::from(path.as_os_str())) else {
-            veluna_shell::log::line("genio: no se pudo cargar veluna_hook.dll");
+            veluna_shell::log::line("genie: could not load veluna_hook.dll");
             let _ = started.send(None);
             return;
         };
@@ -128,12 +128,12 @@ fn run(path: &std::path::Path, started: &mpsc::Sender<Option<u32>>) {
             SetWindowsHookExW(WH_CBT, procedure, Some(library.into()), 0).ok()
         });
         let Some(hook) = hook else {
-            veluna_shell::log::line("genio: no se pudo instalar el gancho de minimizar");
+            veluna_shell::log::line("genie: could not install the minimize hook");
             let _ = FreeLibrary(library);
             let _ = started.send(None);
             return;
         };
-        veluna_shell::log::line("genio: gancho de minimizar activo");
+        veluna_shell::log::line("genie: minimize hook active");
         let _ = started.send(Some(GetCurrentThreadId()));
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
         stop(hook);

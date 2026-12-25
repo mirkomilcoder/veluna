@@ -15,7 +15,8 @@ export type Language =
   | "ru"
   | "ko"
   | "fa"
-  | "tr";
+  | "tr"
+  | "uz";
 export type IslandStyle = "notch" | "bubble";
 export type PlayerStyle = "classic" | "card";
 export type IslandPosition = "left" | "center" | "right";
@@ -137,7 +138,7 @@ export const SEARCH_LIMITS = {
 } as const;
 
 /** Mirrors `veluna_config::MenuBarIcon`. */
-export type MenuBarIcon = "ring" | "windows" | "macos" | "custom";
+export type MenuBarIcon = "ring" | "windows" | "custom";
 /** Why a picture was refused: `veluna_shell::menu_icon::Problem` codes. */
 export type IconProblem = "format" | "size" | "square" | "dimensions" | "save";
 
@@ -408,6 +409,18 @@ export const loadWallpaperSelection = () => {
 };
 export const applyWallpaper = async (id: number) => {
   await invoke<void>("apply_wallpaper", { id });
+  wallpaperRequest = undefined;
+  wallpaperSelectionRequest = undefined;
+};
+
+/** The user's own pictures, by file name, from the Veluna folder in Pictures. */
+export const loadOwnWallpapers = () => invoke<string[]>("own_wallpapers");
+export const loadOwnWallpaperPreview = (name: string) => invoke<string | null>("own_wallpaper_preview", { name });
+export const loadOwnWallpaperSelection = () => invoke<string | null>("own_wallpaper_selection");
+/** `images` names the dialog's file type; null when the user cancels. */
+export const addOwnWallpaper = (images: string) => invoke<string | null>("add_own_wallpaper", { images });
+export const applyOwnWallpaper = async (name: string) => {
+  await invoke<void>("apply_own_wallpaper", { name });
   wallpaperRequest = undefined;
   wallpaperSelectionRequest = undefined;
 };

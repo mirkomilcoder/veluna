@@ -376,7 +376,7 @@ impl LocalPlayer {
                                 .map(|s| s.to_string_lossy())
                                 .unwrap_or_default();
                             veluna_shell::log::line(&format!(
-                                "música local: error al reproducir ({code:?}): {msg}"
+                                "local music: playback error ({code:?}): {msg}"
                             ));
                         }
                         failed_flag.store(true, Ordering::Release);
@@ -431,7 +431,7 @@ impl LocalPlayer {
         };
         let Some(source) = Self::open_source(&song.path) else {
             veluna_shell::log::line(&format!(
-                "música local: no se pudo abrir {}",
+                "local music: could not open {}",
                 song.path.display()
             ));
             return false;

@@ -81,7 +81,7 @@ impl App {
             && let Err(error) = bar.tick(&self.gfx)
         {
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("barra superior (uso de IA): {error:#}"));
+            veluna_shell::log::line(&format!("menu bar (AI usage): {error:#}"));
         }
         self.take_bar_cue();
         self.update_dock_usage()
@@ -173,7 +173,7 @@ impl App {
         if let Err(error) = result {
             self.suspend_dock_usage();
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("tarjeta de uso de IA: {error:#}"));
+            veluna_shell::log::line(&format!("AI usage card: {error:#}"));
             return;
         }
         if !moved {
@@ -197,7 +197,7 @@ impl App {
             && let Err(error) = popup.update(&self.gfx, context, &reading)
         {
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("panel de uso de IA: {error:#}"));
+            veluna_shell::log::line(&format!("AI usage panel: {error:#}"));
             self.close_dock_usage_popup();
         }
     }
@@ -316,7 +316,7 @@ impl App {
             Ok(popup) => self.dock_usage.popup = Some(popup),
             Err(error) => {
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("abrir panel de uso de IA: {error:#}"));
+                veluna_shell::log::line(&format!("open AI usage panel: {error:#}"));
             }
         }
         self.render()

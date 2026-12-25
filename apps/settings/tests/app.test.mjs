@@ -22,7 +22,7 @@ for (const file of readdirSync(source).filter((name) => /\.tsx?$/.test(name))) {
   });
   compiled.set(filename, runInThisContext(`(function(require,module,exports){${code}\n})`, { filename }));
 }
-const texts = Object.fromEntries(["en", "es", "fr", "de", "zh", "zh-TW", "hi", "ar", "bn", "pt", "ru", "ko", "fa", "tr"].map((language) => [
+const texts = Object.fromEntries(["en", "es", "fr", "de", "zh", "zh-TW", "hi", "ar", "bn", "pt", "ru", "ko", "fa", "tr", "uz"].map((language) => [
   language, JSON.parse(readFileSync(path.join(source, "i18n", `${language}.json`), "utf8")),
 ]));
 const base = {
@@ -114,6 +114,9 @@ function fixture(section = "menubar", config = {}, save = async () => { }, galle
           case "menu_icon_preview": return null;
           case "pick_menu_icon": iconPicks.push({ ...args }); if (galleryNative.iconProblem) throw galleryNative.iconProblem; return galleryNative.icon ?? null;
           case "wallpaper_selection": return typeof galleryNative.selection === "function" ? galleryNative.selection() : galleryNative.selection ?? null;
+          case "own_wallpapers": return galleryNative.own ?? [];
+          case "own_wallpaper_selection": case "own_wallpaper_preview": case "add_own_wallpaper": return null;
+          case "apply_own_wallpaper": return;
           case "apply_wallpaper": wallpaperCalls.push({ ...args }); return galleryNative.apply?.(args.id);
           case "wallpaper_slideshow": return typeof galleryNative.slideshow === "function" ? galleryNative.slideshow() : galleryNative.slideshow ?? { enabled: false, intervalMinutes: 4 };
           case "set_wallpaper_slideshow": {
@@ -787,7 +790,7 @@ test("the menu bar icon starts as Windows and a refused picture says why without
     const choose = () => [...elements(view.body())].filter((node) => node.type === "button"
       && node.props.children === texts.en.menuBarIconChoose).at(-1).props.onClick();
     assert.equal(style().props.value, "windows");
-    assert.deepEqual(style().props.options.map((option) => option.value), ["ring", "windows", "macos", "custom"]);
+    assert.deepEqual(style().props.options.map((option) => option.value), ["ring", "windows", "custom"]);
     assert.equal(style().props.columns, 4);
     const rules = () => renderToStaticMarkup(view.body());
     assert.ok(rules().includes("up to 1 MB"), "the size and format rules are shown");

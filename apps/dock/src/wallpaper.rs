@@ -52,13 +52,11 @@ const SHADER: &[u8] = include_bytes!("wallpaper/lenta.hlsl");
 const SAMPLES: u32 = 4;
 /// `Present` says so when nothing of it reaches a screen.
 const DXGI_STATUS_OCCLUDED: windows::core::HRESULT = windows::core::HRESULT(0x087A_0001);
-/// Drawn at this share of the screen's size and stretched: silk has no fine
-/// detail to lose, and half the pixels are half the work.
-const FINE: f32 = 0.7;
-/// Frames a second it moves at, or a little more.
-const RATE: u32 = 30;
+/// Frames a second it moves at, or a little more: as many as a usual screen
+/// shows, so the wave never steps.
+const RATE: u32 = 60;
 /// Vertices of a sheet: `ALONG` × `ACROSS` cells in the shader.
-const VERTICES: u32 = 160 * 6 * 6;
+const VERTICES: u32 = 288 * 8 * 6;
 /// How often it is asked whether the desktop can be seen.
 const LOOK: Duration = Duration::from_millis(400);
 /// An end sooner than this counts as a failure, and so many are enough.
@@ -118,7 +116,7 @@ const RIBBONS: [Ribbon; 4] = [
         phase: 0.6,
         rim: [0.45, 0.05],
         shadow: 0.5,
-        sway: 0.020,
+        sway: 0.034,
         shimmer: 0.8,
         depth: 0.002,
     },
@@ -132,7 +130,7 @@ const RIBBONS: [Ribbon; 4] = [
         phase: 2.4,
         rim: [0.30, 0.25],
         shadow: 0.4,
-        sway: 0.018,
+        sway: 0.032,
         shimmer: 0.8,
         depth: 0.002,
     },
@@ -146,7 +144,7 @@ const RIBBONS: [Ribbon; 4] = [
         phase: 1.9,
         rim: [0.62, 0.40],
         shadow: 0.6,
-        sway: 0.023,
+        sway: 0.024,
         shimmer: 1.0,
         depth: 0.006,
     },
@@ -166,7 +164,7 @@ const RIBBONS: [Ribbon; 4] = [
         phase: -1.75,
         rim: [0.62, 0.50],
         shadow: 0.7,
-        sway: 0.028,
+        sway: 0.050,
         shimmer: 1.0,
         depth: 0.011,
     },
@@ -194,10 +192,12 @@ fn points(ribbon: &Ribbon, side: usize, time: f32, pointer: Point) -> Vec<Point>
         let free = (part * std::f32::consts::PI).sin().max(0.0);
         let step = index as f32 * 0.9 + side as f32 * 0.35;
         let wave = |speed: f32, shift: f32| (time * speed + shift).sin() - shift.sin();
+        // The shift falls along the ribbon, so the wave runs down it like a
+        // breeze through cloth instead of the whole sheet rocking in place.
         let sway = ribbon.sway * free;
         (
-            x + sway * 0.55 * wave(0.19, step) + pointer.0 * ribbon.depth,
-            y + sway * (wave(0.27, step * 1.3) + 0.5 * wave(0.13, step * 2.1 + 1.0))
+            x + sway * 0.5 * wave(0.41, -step * 0.8) + pointer.0 * ribbon.depth,
+            y + sway * (wave(0.62, -step * 1.15) + 0.45 * wave(0.29, 1.0 - step * 1.9))
                 + pointer.1 * ribbon.depth,
         )
     };
@@ -636,8 +636,7 @@ fn share(area: RECT, work: RECT) -> f64 {
     f64::from(width) * f64::from(height) / whole
 }
 
-/// Screen refreshes per frame; `None` to stand still. A slow movement looks
-/// the same at thirty frames a second as at sixty and costs half as much.
+/// Screen refreshes per frame; `None` to stand still.
 fn pace(refresh: u32) -> Option<u32> {
     let mut status = SYSTEM_POWER_STATUS::default();
     // SAFETY: Fills in a structure of ours.
@@ -646,7 +645,8 @@ fn pace(refresh: u32) -> Option<u32> {
         return None;
     }
     let every = (refresh / RATE).clamp(1, 4);
-    Some(if known && status.ACLineStatus == 0 { (every + 1).min(4) } else { every })
+    // On battery, half the frames: the wave is slow enough for thirty.
+    Some(if known && status.ACLineStatus == 0 { (every * 2).min(4) } else { every })
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -729,8 +729,8 @@ pub fn run(dock: u32) -> Result<()> {
         right: monitor.work_right,
         bottom: monitor.work_bottom,
     };
-    let part = |side: u32| ((side as f32 * FINE) as u32).max(1);
-    let painter = Painter::new(window, (part(size.0), part(size.1)))?;
+    // Pixel for pixel: stretching a smaller picture shows on the thin rims.
+    let painter = Painter::new(window, size)?;
     // SAFETY: Reads one number of the screen.
     let refresh = unsafe {
         let screen = windows::Win32::Graphics::Gdi::GetDC(None);

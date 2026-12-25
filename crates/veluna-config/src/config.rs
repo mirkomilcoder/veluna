@@ -32,6 +32,7 @@ pub enum Language {
     Ko,
     Fa,
     Tr,
+    Uz,
     /// Follow the Windows display language. Also what a language added by a
     /// newer version reads as, so the file stays valid for older versions
     /// (serde requires this fallback to be the last variant).
@@ -614,7 +615,7 @@ impl Default for Config {
             icon_size: 48,
             icon_tiles: false,
             icon_tile_style: IconTileStyle::Light,
-            explorer_icon: ExplorerIcon::Native,
+            explorer_icon: ExplorerIcon::Finder,
             start_icon: StartIcon::Logo,
             icon_tint: String::new(),
             icon_tile_colors: std::collections::BTreeMap::new(),

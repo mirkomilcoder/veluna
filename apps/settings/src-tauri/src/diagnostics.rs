@@ -216,7 +216,7 @@ pub async fn import_settings(text: String) -> Result<veluna_config::Config, Stri
                 .map_err(|_| "backup".to_owned())?;
         }
         let config = veluna_config::update_preferences(&path, patch).map_err(|error| {
-            veluna_shell::log::line(&format!("importar ajustes: {error}"));
+            veluna_shell::log::line(&format!("import settings: {error}"));
             "invalid".to_owned()
         })?;
         veluna_shell::dock_link::notify_config_changed();

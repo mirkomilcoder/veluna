@@ -1,12 +1,13 @@
-//! The Start button's two pictures on the Dock (`StartIcon`): the white
-//! Windows logo on a blue tile, or Veluna's mark alone.
+//! The Start button's two pictures on the Dock (`StartIcon`): Veluna's
+//! white mark on a blue tile, or the mark alone.
 
 use super::*;
 
 impl Gfx {
     /// `margin`: the tile's inset as a fraction of `side`, matching the other
     /// tiles while every icon is on one (`tiles::inset_for`).
-    /// `logo_fraction`: the Windows logo's side as a fraction of `side`.
+    /// `logo_fraction`: a square logo's side as a fraction of `side`; the mark is
+    /// wider than tall, so it takes a little more.
     pub fn start_brush(
         &self,
         side: u32,
@@ -66,32 +67,8 @@ impl Gfx {
                     },
                     &gradient,
                 );
-
-                // The Windows logo: four square panes split by a thin gap
-                // (0.85 of 18.5 units in its SVG), on whole pixels so the
-                // edges stay sharp at every icon size.
-                let white = dc.CreateSolidColorBrush(&rgb(1.0, 1.0, 1.0, 0.97), None)?;
-                let logo = (size * logo_fraction).round();
-                let gap = (logo * 0.046).round().max(1.0);
-                let pane = ((logo - gap) / 2.0).floor();
-                let origin = ((size - (2.0 * pane + gap)) / 2.0).round();
-                for row in 0..2 {
-                    for column in 0..2 {
-                        let left = origin + column as f32 * (pane + gap);
-                        let top = origin + row as f32 * (pane + gap);
-                        dc.FillRectangle(
-                            &D2D_RECT_F {
-                                left,
-                                top,
-                                right: left + pane,
-                                bottom: top + pane,
-                            },
-                            &white,
-                        );
-                    }
-                }
             }
-            Ok(())
+            veluna::fill_mark(dc, size, (logo_fraction * 1.4).min(0.8), Ink::Light)
         })
     }
 

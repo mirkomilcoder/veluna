@@ -13,6 +13,7 @@ import ru from "./i18n/ru.json";
 import ko from "./i18n/ko.json";
 import fa from "./i18n/fa.json";
 import tr from "./i18n/tr.json";
+import uz from "./i18n/uz.json";
 
 export type Texts = typeof en;
 export type ResolvedLanguage = Exclude<Language, "auto">;
@@ -31,6 +32,7 @@ const TEXTS: Record<ResolvedLanguage, Texts> = {
   ko,
   fa,
   tr,
+  uz,
 };
 
 /** Autonyms keep the language picker usable after an accidental selection. */
@@ -38,6 +40,7 @@ export const LANGUAGE_OPTIONS: readonly {
   value: ResolvedLanguage;
   label: string;
 }[] = [
+  { value: "uz", label: "O‘zbekcha" },
   { value: "en", label: "English" },
   { value: "es", label: "Español" },
   { value: "fr", label: "Français" },

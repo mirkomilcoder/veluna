@@ -115,7 +115,7 @@ impl App {
                     };
                     if started.elapsed() >= SLOW {
                         veluna_shell::log::line(&format!(
-                            "apps fijadas: leídas en segundo plano en {} ms",
+                            "pinned apps: read in the background in {} ms",
                             started.elapsed().as_millis()
                         ));
                     }
@@ -140,7 +140,7 @@ impl App {
             });
         if let Err(error) = spawned {
             QUERY.reset();
-            veluna_shell::log::line(&format!("apps fijadas: no se pudieron leer: {error}"));
+            veluna_shell::log::line(&format!("pinned apps: could not be read: {error}"));
         }
     }
 

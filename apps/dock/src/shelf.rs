@@ -272,7 +272,7 @@ pub fn add(paths: Vec<String>) {
             .name("veluna-shelf".into())
             .spawn(move || copy_all(jobs));
         if let Err(error) = spawned {
-            veluna_shell::log::line(&format!("estantería: no se pudo copiar: {error}"));
+            veluna_shell::log::line(&format!("shelf: could not copy: {error}"));
             let mut state = state();
             state.entries.retain(|entry| !ids.contains(&entry.item.id));
             state.skipped = Some(Skipped::Failed);
@@ -293,7 +293,7 @@ fn copy_all(jobs: Vec<Job>) {
             .and_then(|()| fs::copy(&job.source, &job.target));
         if let Err(error) = &copied {
             veluna_shell::log::line(&format!(
-                "estantería: no se pudo copiar `{}`: {error}",
+                "shelf: could not copy `{}`: {error}",
                 job.source.display()
             ));
         }
@@ -407,7 +407,7 @@ pub fn drag_out(id: u64) {
     DRAGGING.store(true, Ordering::Relaxed);
     if let Err(error) = veluna_shell::folder::drag_copy(&path.to_string_lossy()) {
         veluna_shell::log::line(&format!(
-            "estantería: arrastrar `{}`: {error}",
+            "shelf: drag `{}`: {error}",
             path.display()
         ));
     }

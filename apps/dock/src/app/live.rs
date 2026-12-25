@@ -18,6 +18,8 @@ impl App {
             .as_ref()
             .filter(|_| self.config.menu_bar_island)
             .and_then(crate::menubar::MenuBar::live_reading);
+        // Windows' own volume flyout stands in while ours cannot be seen.
+        veluna_shell::osd::take_over(seen.as_ref().is_some_and(|(place, _)| place.visible));
         let Some((place, reading)) = seen else {
             self.live = None;
             return Ok(());

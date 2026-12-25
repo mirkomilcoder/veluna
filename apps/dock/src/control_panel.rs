@@ -6,7 +6,10 @@
 //! The panel owns its window. Slow calls run in `quick_controls`; here there
 //! is only drawing and input, and nothing at all while it is closed.
 
-use std::sync::{Arc, OnceLock};
+use std::{
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 
 use anyhow::Result;
 use veluna_core::frame::DockEdge;
@@ -19,6 +22,7 @@ use veluna_shell::{
     quick_controls::{Command, QuickControls, Security, Snapshot, WifiNetwork, valid_password},
     status::{AudioWatch, Volume},
     system,
+    tray_icons::{Click, TrayIcon},
 };
 use windows::{
     UI::Composition::{
@@ -31,7 +35,7 @@ use windows::{
         System::{LibraryLoader::GetModuleHandleW, WinRT::Composition::ICompositorDesktopInterop},
         UI::{
             Input::KeyboardAndMouse::{
-                GetCapture, GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT,
+                GetCapture, GetDoubleClickTime, GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT,
                 TrackMouseEvent, VIRTUAL_KEY, VK_C, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN,
                 VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VK_X,
             },
@@ -41,7 +45,7 @@ use windows::{
                 SWP_NOACTIVATE, SWP_SHOWWINDOW, SetCursor, SetTimer, SetWindowPos, ShowWindow,
                 WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_DISPLAYCHANGE,
                 WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-                WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SETCURSOR, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
+                WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
                 WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
@@ -62,35 +66,58 @@ use crate::{
     },
 };
 
-/// Everything the panel says.
+/// Everything the panel says: in Uzbek, in Russian, and in English for every
+/// other language.
 mod text {
-    pub const OFF: &str = "O'chirilgan";
-    pub const NOT_CONNECTED: &str = "Ulanmagan";
-    pub const CONNECTING: &str = "Ulanmoqda…";
-    pub const NO_ADAPTER: &str = "Qurilma topilmadi";
-    pub const AIRPLANE: &str = "Samolyot";
-    pub const QUIET: &str = "Jim rejim";
-    pub const SAVER: &str = "Tejash";
-    pub const CAST: &str = "Ekran uzatish";
-    pub const CONNECTED_SAFE: &str = "Ulangan";
-    pub const CONNECTED_OPEN: &str = "Ulangan, parolsiz";
-    pub const DISCONNECT: &str = "Uzish";
-    pub const CONNECT: &str = "Ulanish";
-    pub const PASSWORD: &str = "Parol";
-    pub const SAVED: &str = "Saqlangan";
-    pub const TURN_ON: &str = "Tarmoqlarni ko'rish uchun Wi-Fi'ni yoqing";
-    pub const SEARCHING: &str = "Tarmoqlar qidirilmoqda…";
-    pub const FAILED_PASSWORD: &str = "Ulanmadi. Parolni tekshiring";
-    pub const FAILED: &str = "Ulanmadi. Qayta urinib ko'ring";
-    pub const DENIED: &str = "Windows ruxsat bermadi";
-    pub const DISPLAY: &str = "Ekran";
-    pub const SOUND: &str = "Ovoz";
-    pub const NO_MUSIC: &str = "Musiqa yo'q";
-    pub const SETTINGS: &str = "Sozlamalar";
-    pub const SCREENSHOT: &str = "Ekran rasmi";
-    pub const CALCULATOR: &str = "Kalkulyator";
-    pub const CAMERA: &str = "Kamera";
-    pub const WIFI_SETTINGS: &str = "Wi-Fi sozlamalari…";
+    use veluna_config::Language;
+
+    fn pick(uz: &'static str, ru: &'static str, en: &'static str) -> &'static str {
+        match crate::strings::language() {
+            Language::Uz => uz,
+            Language::Ru => ru,
+            _ => en,
+        }
+    }
+
+    macro_rules! words {
+        ($($name:ident: $uz:literal, $ru:literal, $en:literal;)*) => {
+            $(#[allow(non_snake_case)]
+            pub fn $name() -> &'static str {
+                pick($uz, $ru, $en)
+            })*
+        };
+    }
+
+    words! {
+        OFF: "O‘chirilgan", "Выключено", "Off";
+        NOT_CONNECTED: "Ulanmagan", "Не подключено", "Not connected";
+        CONNECTING: "Ulanmoqda…", "Подключение…", "Connecting…";
+        NO_ADAPTER: "Qurilma topilmadi", "Нет адаптера", "No adapter";
+        AIRPLANE: "Samolyot", "В самолёте", "Airplane";
+        QUIET: "Jim rejim", "Не беспокоить", "Do not disturb";
+        SAVER: "Tejash", "Экономия", "Saver";
+        CAST: "Ekran uzatish", "Трансляция", "Cast screen";
+        CONNECTED_SAFE: "Ulangan", "Подключено", "Connected";
+        CONNECTED_OPEN: "Ulangan, parolsiz", "Подключено, без пароля", "Connected, open";
+        DISCONNECT: "Uzish", "Отключить", "Disconnect";
+        CONNECT: "Ulanish", "Подключить", "Connect";
+        PASSWORD: "Parol", "Пароль", "Password";
+        SAVED: "Saqlangan", "Сохранено", "Saved";
+        TURN_ON: "Tarmoqlarni ko‘rish uchun Wi-Fi’ni yoqing", "Включите Wi-Fi, чтобы увидеть сети", "Turn on Wi-Fi to see networks";
+        SEARCHING: "Tarmoqlar qidirilmoqda…", "Поиск сетей…", "Looking for networks…";
+        FAILED_PASSWORD: "Ulanmadi. Parolni tekshiring", "Не удалось. Проверьте пароль", "Could not connect. Check the password";
+        FAILED: "Ulanmadi. Qayta urinib ko‘ring", "Не удалось. Попробуйте снова", "Could not connect. Try again";
+        DENIED: "Windows ruxsat bermadi", "Windows не разрешила", "Windows did not allow it";
+        DISPLAY: "Ekran", "Экран", "Display";
+        SOUND: "Ovoz", "Звук", "Sound";
+        NO_MUSIC: "Musiqa yo‘q", "Нет музыки", "Not playing";
+        SETTINGS: "Sozlamalar", "Параметры", "Settings";
+        SCREENSHOT: "Ekran rasmi", "Снимок экрана", "Screenshot";
+        CALCULATOR: "Kalkulyator", "Калькулятор", "Calculator";
+        CAMERA: "Kamera", "Камера", "Camera";
+        WIFI_SETTINGS: "Wi-Fi sozlamalari…", "Параметры Wi-Fi…", "Wi-Fi settings…";
+        NO_ICONS: "Yashirin ikonka yo‘q", "Нет скрытых значков", "No hidden icons";
+    }
 }
 
 /// One cell of the grid; every tile spans whole cells.
@@ -130,12 +157,15 @@ const CAPTURE_LOST: u32 = WM_APP + 153;
 const MOUSE_LEAVE: u32 = 0x02A3;
 const SLIDER_TIMER: usize = 1;
 const CARET_TIMER: usize = 2;
+const TRAY_TIMER: usize = 3;
 const CARET_MS: u32 = 530;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Main,
     Wifi,
+    /// The notification area's hidden icons.
+    Tray,
 }
 
 /// Which way the panel opens from what was clicked.
@@ -153,12 +183,38 @@ pub struct Place {
     pub screen: RECT,
     pub side: Side,
     pub scale: f32,
+    /// The panel's own size: it depends on what it opens with.
+    pub size: (f32, f32),
+}
+
+/// The size of the panel of controls, and of its list of networks.
+pub const FULL: (f32, f32) = (WIDTH, HEIGHT);
+
+/// One hidden icon's place, and how many stand in a row.
+const TRAY_CELL: f32 = 46.0;
+const TRAY_PAD: f32 = 12.0;
+const TRAY_ROW: usize = 5;
+
+/// The size of the panel for `count` hidden icons.
+#[must_use]
+pub fn tray_size(count: usize) -> (f32, f32) {
+    if count == 0 {
+        return (210.0, 52.0);
+    }
+    let columns = count.min(TRAY_ROW) as f32;
+    let rows = count.div_ceil(TRAY_ROW) as f32;
+    (
+        columns * TRAY_CELL + TRAY_PAD * 2.0,
+        rows * TRAY_CELL + TRAY_PAD * 2.0,
+    )
 }
 
 pub enum Event {
     Press(f32, f32),
     Move(f32, f32),
     Release(f32, f32),
+    /// A right click.
+    Context(f32, f32),
     Leave,
     Wheel(i16),
     Key(u16),
@@ -170,6 +226,8 @@ pub enum Event {
     CaretBlink,
     CaptureLost,
     FocusLost,
+    /// The time for a second click on a hidden icon is over.
+    TrayDone,
     Close,
 }
 
@@ -203,6 +261,7 @@ enum Act {
     Field,
     Reveal,
     Submit,
+    Tray(usize),
 }
 
 struct Hit {
@@ -215,7 +274,7 @@ struct Hit {
     listed: bool,
     glow: Option<ShapeVisual>,
     /// What an icon without a caption is, shown under the pointer.
-    name: Option<&'static str>,
+    name: Option<std::borrow::Cow<'static, str>>,
 }
 
 struct Level {
@@ -280,6 +339,9 @@ pub struct ControlPanel {
     /// Level being dragged, until Windows confirms it.
     target_level: Option<(Slider, u8)>,
     pending: Option<(Slider, u8)>,
+    tray: Vec<TrayIcon>,
+    /// The hidden icon clicked once a moment ago.
+    tray_clicked: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -294,7 +356,7 @@ enum Entrance {
 #[must_use]
 pub fn window_bounds(place: Place) -> (RECT, f32) {
     let px = |value: f32| (value * place.scale).round();
-    let (width, height) = (px(WIDTH), px(HEIGHT));
+    let (width, height) = (px(place.size.0), px(place.size.1));
     let (gap, margin, shadow) = (px(GAP), px(12.0), px(PANEL_SHADOW_MARGIN));
     let screen = place.screen;
     let anchor = place.anchor;
@@ -302,7 +364,7 @@ pub fn window_bounds(place: Place) -> (RECT, f32) {
     let center_y = (anchor.top + anchor.bottom) as f32 / 2.0;
     let (left, top) = match place.side {
         // The icons sit near the right end: most of the panel goes left.
-        Side::Below => (center_x - width * 0.78, anchor.bottom as f32 + gap),
+        Side::Below => (center_x - width * if place.size == FULL { 0.78 } else { 0.5 }, anchor.bottom as f32 + gap),
         Side::Dock(DockEdge::Bottom) => {
             (center_x - width / 2.0, anchor.top as f32 - gap - height)
         }
@@ -351,6 +413,7 @@ impl ControlPanel {
         place: Place,
         page: Page,
         media: Option<Arc<media::Watch>>,
+        tray: Vec<TrayIcon>,
     ) -> Result<Self> {
         // Before our window covers it, and after whatever closed for it left.
         // SAFETY: Waits for one frame at most.
@@ -359,7 +422,7 @@ impl ControlPanel {
         }
         let backdrop = Backdrop::capture(window_bounds(place).0, place.scale)
             .inspect_err(|error| {
-                veluna_shell::log::line(&format!("cristal del panel de control: {error:#}"));
+                veluna_shell::log::line(&format!("control panel glass: {error:#}"));
             })
             .ok();
         let hwnd = create_window()?;
@@ -416,6 +479,8 @@ impl ControlPanel {
             drag: None,
             target_level: None,
             pending: None,
+            tray,
+            tray_clicked: None,
         };
         panel.build(gfx, Entrance::Open)?;
         let (bounds, _) = window_bounds(place);
@@ -520,6 +585,16 @@ impl ControlPanel {
                     return self.act(gfx, act);
                 }
             }
+            Event::Context(x, y) => {
+                if let Some(Act::Tray(index)) = self.hit_at(x, y).map(|hit| &self.hits[hit].act)
+                    && let Some(icon) = self.tray.get(*index)
+                {
+                    // After this panel gave the keyboard back.
+                    icon.click(Click::Right, Duration::from_millis(80));
+                    return Ok(true);
+                }
+            }
+            Event::TrayDone => return Ok(true),
             Event::Wheel(delta) => self.wheel(gfx, delta)?,
             Event::Key(key) => return self.key(gfx, VIRTUAL_KEY(key)),
             Event::Char(unit) => {
@@ -658,19 +733,19 @@ impl ControlPanel {
         let Some((hit, name)) = self
             .hover
             .and_then(|index| self.hits.get(index))
-            .and_then(|hit| hit.name.map(|name| (hit, name)))
+            .and_then(|hit| hit.name.clone().map(|name| (hit, name)))
         else {
             return Ok(());
         };
         let c = &gfx.compositor;
         let px = |value: f32| (value * self.place.scale).round();
-        let label = gfx.text_brush_sized(name, self.place.scale, 12.0, false, Ink::Light)?;
+        let label = gfx.text_brush_sized(&name, self.place.scale, 12.0, false, Ink::Light)?;
         let (width, height) = (label.width + px(18.0), px(24.0));
         let (_, shadow) = window_bounds(self.place);
         let center = (hit.left + hit.right) / 2.0 - shadow;
-        let left = (center - width / 2.0).clamp(0.0, (px(WIDTH) - width).max(0.0));
+        let left = (center - width / 2.0).clamp(0.0, (px(self.place.size.0) - width).max(0.0));
         // Over the tile's lower edge, so it stays inside the panel's window.
-        let top = (hit.bottom - shadow - height * 0.5).min(px(HEIGHT) - height * 0.6);
+        let top = (hit.bottom - shadow - height * 0.5).min(px(self.place.size.1) - height * 0.6);
         let tip = c.CreateContainerVisual()?;
         tip.SetSize(Vector2::new(width, height))?;
         tip.SetOffset(Vector3::new(left.round(), top.round(), 0.0))?;
@@ -773,7 +848,7 @@ impl ControlPanel {
                 if let Some(audio) = &mut self.audio
                     && let Err(error) = audio.set_percent(percent)
                 {
-                    veluna_shell::log::line(&format!("volumen del panel de control: {error}"));
+                    veluna_shell::log::line(&format!("control panel volume: {error}"));
                 }
             }
             None => {}
@@ -981,6 +1056,22 @@ impl ControlPanel {
                 }
             }
             Act::Slide(_) => {}
+            Act::Tray(index) => {
+                let Some(icon) = self.tray.get(index) else {
+                    return Ok(false);
+                };
+                // A second click on it in time is a double click.
+                if self.tray_clicked.take() == Some(index) {
+                    icon.click(Click::Double, Duration::from_millis(60));
+                    return Ok(true);
+                }
+                icon.click(Click::Left, Duration::ZERO);
+                self.tray_clicked = Some(index);
+                // SAFETY: A timer of our own window.
+                unsafe {
+                    SetTimer(Some(self.hwnd), TRAY_TIMER, GetDoubleClickTime(), None);
+                }
+            }
         }
         Ok(false)
     }
@@ -1015,7 +1106,7 @@ impl ControlPanel {
             y: self.place.anchor.bottom,
         };
         if let Err(error) = launcher::open_from(page, origin) {
-            veluna_shell::log::line(&format!("panel de control: {page}: {error}"));
+            veluna_shell::log::line(&format!("control panel: {page}: {error}"));
         }
         true
     }
@@ -1025,6 +1116,10 @@ impl ControlPanel {
     /// Where the glass is on this page, in the panel's units.
     fn tiles(&self) -> Vec<(f32, f32, f32, f32, f32)> {
         let round = CELL / 2.0;
+        if self.page == Page::Tray {
+            let (width, height) = self.place.size;
+            return vec![(0.0, 0.0, width, height, 24.0)];
+        }
         if self.page == Page::Wifi {
             return vec![(0.0, 0.0, WIDTH, HEIGHT, 32.0)];
         }
@@ -1137,7 +1232,7 @@ impl ControlPanel {
             }
         }
         let content = c.CreateContainerVisual()?;
-        content.SetSize(Vector2::new(px(WIDTH), px(HEIGHT)))?;
+        content.SetSize(Vector2::new(px(self.place.size.0), px(self.place.size.1)))?;
         content.SetOffset(Vector3::new(shadow, shadow, 0.0))?;
         below.InsertAtTop(&content)?;
 
@@ -1159,6 +1254,7 @@ impl ControlPanel {
         match self.page {
             Page::Main => self.draw_main(&mut painter)?,
             Page::Wifi => self.draw_wifi(&mut painter)?,
+            Page::Tray => self.draw_tray(&mut painter)?,
         }
         self.hits = painter.hits;
         self.content = Some(content);
@@ -1189,20 +1285,59 @@ impl ControlPanel {
         Ok(())
     }
 
+    fn draw_tray(&self, p: &mut Painter) -> Result<()> {
+        if self.tray.is_empty() {
+            let (width, height) = self.place.size;
+            return p.centered(text::NO_ICONS(), width / 2.0, height / 2.0, 13.0, width - PAD);
+        }
+        for (index, icon) in self.tray.iter().enumerate() {
+            let x = TRAY_PAD + (index % TRAY_ROW) as f32 * TRAY_CELL;
+            let y = TRAY_PAD + (index / TRAY_ROW) as f32 * TRAY_CELL;
+            p.hit(Act::Tray(index), x, y, TRAY_CELL, TRAY_CELL, 13.0)?;
+            if let Some(hit) = p.hits.last_mut()
+                && !icon.name.is_empty()
+            {
+                let first = icon.name.lines().next().unwrap_or_default();
+                let mut name: String = first.chars().take(32).collect();
+                if name.len() < first.len() {
+                    name = format!("{}…", name.trim_end());
+                }
+                hit.name = Some(name.into());
+            }
+            // At its own size, on whole pixels: these pictures are small, and
+            // stretched they blur.
+            let side = icon.image.width.min(p.px(24.0) as u32).max(1);
+            let brush = p.gfx.icon_brush(&icon.image, side)?;
+            let place = |start: f32| {
+                (p.px(start) + (p.px(TRAY_CELL) - side as f32) / 2.0).round()
+            };
+            add_visual(
+                &p.gfx.compositor,
+                &p.layers,
+                &brush.cast()?,
+                place(x),
+                place(y),
+                side as f32,
+                side as f32,
+            )?;
+        }
+        Ok(())
+    }
+
     fn draw_main(&mut self, p: &mut Painter) -> Result<()> {
         let state = &self.state;
         let wifi = if state.denied {
-            text::DENIED
+            text::DENIED()
         } else if state.wifi.is_none() && state.ready {
-            text::NO_ADAPTER
+            text::NO_ADAPTER()
         } else if state.wifi == Some(false) {
-            text::OFF
+            text::OFF()
         } else if state.connecting.is_some() {
-            text::CONNECTING
+            text::CONNECTING()
         } else if let Some(network) = state.current() {
             &network.name
         } else if state.ready {
-            text::NOT_CONNECTED
+            text::NOT_CONNECTED()
         } else {
             ""
         };
@@ -1235,7 +1370,7 @@ impl ControlPanel {
         p.round(
             (STEP, STEP),
             glyph::AIRPLANE,
-            text::AIRPLANE,
+            text::AIRPLANE(),
             state.airplane(),
             Act::Airplane,
         )?;
@@ -1245,17 +1380,17 @@ impl ControlPanel {
         p.rounded(inset, y + inset, DISC, DISC, DISC / 2.0, white(48))?;
         let middle = y + CELL / 2.0;
         p.symbol(MOON, inset + DISC / 2.0, middle, 18.0, Ink::Light, 1.0)?;
-        p.label(text::QUIET, captions, middle, 13.5, true, room)?;
-        p.round((STEP * 2.0, y), CAST, text::CAST, false, Act::Cast)?;
+        p.label(text::QUIET(), captions, middle, 13.5, true, room)?;
+        p.round((STEP * 2.0, y), CAST, text::CAST(), false, Act::Cast)?;
         let saving = power_mode::saver().is_some_and(|saver| saver.enabled);
-        p.round((STEP * 3.0, y), LEAF, text::SAVER, saving, Act::Saver)?;
+        p.round((STEP * 3.0, y), LEAF, text::SAVER(), saving, Act::Saver)?;
 
         let mut y = STEP * 3.0;
         for (slider, percent) in self.sliders() {
             let (name, symbols) = match slider {
-                Slider::Brightness => (text::DISPLAY, (SUN, SUN)),
-                Slider::Volume if percent == 0 => (text::SOUND, (glyph::MUTE, glyph::VOLUME[3])),
-                Slider::Volume => (text::SOUND, (glyph::VOLUME[1], glyph::VOLUME[3])),
+                Slider::Brightness => (text::DISPLAY(), (SUN, SUN)),
+                Slider::Volume if percent == 0 => (text::SOUND(), (glyph::MUTE, glyph::VOLUME[3])),
+                Slider::Volume => (text::SOUND(), (glyph::VOLUME[1], glyph::VOLUME[3])),
             };
             let level = p.slider(y, slider, name, symbols, percent)?;
             self.levels.push(level);
@@ -1265,10 +1400,10 @@ impl ControlPanel {
             y += STEP;
         }
         for (index, (symbol, name, act)) in [
-            (GEAR, text::SETTINGS, Act::Settings),
-            (CROP, text::SCREENSHOT, Act::Screenshot),
-            (CALCULATOR, text::CALCULATOR, Act::Calculator),
-            (glyph::CAMERA, text::CAMERA, Act::Camera),
+            (GEAR, text::SETTINGS(), Act::Settings),
+            (CROP, text::SCREENSHOT(), Act::Screenshot),
+            (CALCULATOR, text::CALCULATOR(), Act::Calculator),
+            (glyph::CAMERA, text::CAMERA(), Act::Camera),
         ]
         .into_iter()
         .enumerate()
@@ -1311,7 +1446,7 @@ impl ControlPanel {
             p.symbol(NOTE, left + middle, middle, 20.0, Ink::Light, 1.0)?;
         }
         let room = DOUBLE - 28.0;
-        let (title, artist) = track.map_or((text::NO_MUSIC, ""), |track| {
+        let (title, artist) = track.map_or((text::NO_MUSIC(), ""), |track| {
             (track_title(track), track.artist.as_str())
         });
         p.label(title, left + 14.0, 76.0, 13.0, true, room)?;
@@ -1370,16 +1505,16 @@ impl ControlPanel {
         let foot = HEIGHT - FOOT;
         p.rounded(PAD, foot, WIDTH - PAD * 2.0, 1.0, 0.5, white(46))?;
         p.hit(Act::WifiSettings, 8.0, foot + 5.0, WIDTH - 16.0, 32.0, 16.0)?;
-        p.label(text::WIFI_SETTINGS, 20.0, foot + 21.0, 13.0, false, 240.0)?;
+        p.label(text::WIFI_SETTINGS(), 20.0, foot + 21.0, 13.0, false, 240.0)?;
 
         let message = match self.state.wifi {
-            None if self.state.ready => Some(text::NO_ADAPTER),
+            None if self.state.ready => Some(text::NO_ADAPTER()),
             Some(false) => Some(if self.state.denied {
-                text::DENIED
+                text::DENIED()
             } else {
-                text::TURN_ON
+                text::TURN_ON()
             }),
-            _ if self.state.networks.is_empty() => Some(text::SEARCHING),
+            _ if self.state.networks.is_empty() => Some(text::SEARCHING()),
             _ => None,
         };
         if let Some(message) = message {
@@ -1396,14 +1531,14 @@ impl ControlPanel {
             let room = button - 8.0 - left;
             p.label(&network.name, left, middle - 8.0, 14.0, true, room)?;
             let safety = if network.security == Security::Open {
-                text::CONNECTED_OPEN
+                text::CONNECTED_OPEN()
             } else {
-                text::CONNECTED_SAFE
+                text::CONNECTED_SAFE()
             };
             p.soft(safety, left, middle + 9.0, room)?;
             p.rounded(button, middle - 15.0, 62.0, 30.0, 15.0, WHITE_20)?;
             p.hit(Act::Disconnect, button, middle - 15.0, 62.0, 30.0, 15.0)?;
-            p.centered_bold(text::DISCONNECT, button + 31.0, middle)?;
+            p.centered_bold(text::DISCONNECT(), button + 31.0, middle)?;
             top += 54.0;
             p.rounded(PAD, top, WIDTH - PAD * 2.0, 1.0, 0.5, white(46))?;
             top += 6.0;
@@ -1445,9 +1580,9 @@ impl ControlPanel {
             p.wifi(network.bars, 34.0, middle, 17.0, Ink::Light)?;
             let locked = network.security != Security::Open;
             let note = if busy {
-                text::CONNECTING
+                text::CONNECTING()
             } else if network.profile.is_some() {
-                text::SAVED
+                text::SAVED()
             } else {
                 ""
             };
@@ -1468,9 +1603,9 @@ impl ControlPanel {
             }
             if failed {
                 let message = if form.is_some() {
-                    text::FAILED_PASSWORD
+                    text::FAILED_PASSWORD()
                 } else {
-                    text::FAILED
+                    text::FAILED()
                 };
                 p.soft(message, 56.0, y + 4.0, WIDTH - 80.0)?;
                 y += FORM_ERROR;
@@ -1760,7 +1895,7 @@ impl Painter<'_> {
         }
         self.hit(act, x, y, CELL, CELL, CELL / 2.0)?;
         if let Some(hit) = self.hits.last_mut() {
-            hit.name = Some(name);
+            hit.name = Some(name.into());
         }
         let ink = if on { Ink::Accent } else { Ink::Light };
         self.symbol(symbol, x + CELL / 2.0, y + CELL / 2.0, 23.0, ink, 1.0)
@@ -1870,7 +2005,7 @@ impl Painter<'_> {
         if typed.is_empty() {
             let label =
                 self.gfx
-                    .text_brush_sized(text::PASSWORD, self.scale, 14.0, false, Ink::Light)?;
+                    .text_brush_sized(text::PASSWORD(), self.scale, 14.0, false, Ink::Light)?;
             add_visual(
                 &c,
                 &inside,
@@ -1948,7 +2083,7 @@ impl Painter<'_> {
         self.rounded(button, y, width, h, h / 2.0, white(255))?;
         let label = self
             .gfx
-            .text_brush_sized(text::CONNECT, self.scale, 14.0, true, Ink::Accent)?;
+            .text_brush_sized(text::CONNECT(), self.scale, 14.0, true, Ink::Accent)?;
         let text_x = button + (width - label.width / self.scale) / 2.0;
         self.brush(&label, text_x, y + h / 2.0)?;
         if ready {
@@ -1989,6 +2124,7 @@ impl Drop for ControlPanel {
         // SAFETY: Our own window and timers.
         unsafe {
             let _ = KillTimer(Some(self.hwnd), CARET_TIMER);
+            let _ = KillTimer(Some(self.hwnd), TRAY_TIMER);
             let _ = DestroyWindow(self.hwnd);
         }
     }
@@ -2056,6 +2192,11 @@ unsafe extern "system" fn panel_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
         WM_MOUSEWHEEL => Event::Wheel((w.0 >> 16) as u16 as i16),
         WM_TIMER if w.0 == SLIDER_TIMER => Event::SliderFlush,
         WM_TIMER if w.0 == CARET_TIMER => Event::CaretBlink,
+        WM_TIMER if w.0 == TRAY_TIMER => Event::TrayDone,
+        WM_RBUTTONUP => {
+            let (x, y) = at();
+            Event::Context(x, y)
+        }
         WM_LBUTTONDOWN => {
             let (x, y) = at();
             Event::Press(x, y)
@@ -2121,6 +2262,7 @@ mod tests {
                     screen: SCREEN,
                     side: Side::Below,
                     scale,
+                    size: FULL,
                 });
                 assert!(r.top >= anchor.bottom, "{scale} {x}: {r:?}");
                 assert!(r.left >= 0 && r.right <= SCREEN.right && r.bottom <= SCREEN.bottom);
@@ -2141,6 +2283,7 @@ mod tests {
                     screen: SCREEN,
                     side: Side::Dock(side),
                     scale,
+                    size: FULL,
                 });
                 assert!(r.left >= 0 && r.right <= SCREEN.right);
                 assert!(r.top >= 0 && r.bottom <= SCREEN.bottom);

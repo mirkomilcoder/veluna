@@ -461,7 +461,7 @@ impl MediaPopup {
             }
         }
         if let Err(error) = self.flush_volume() {
-            veluna_shell::log::line(&format!("ajustar volumen (dock): {error:#}"));
+            veluna_shell::log::line(&format!("adjust volume (dock): {error:#}"));
         }
         self.volume_target = None;
         Ok(true)

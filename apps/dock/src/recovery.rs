@@ -63,14 +63,14 @@ pub fn graphics_error(error: &anyhow::Error) {
     if !device_lost(error) || STOPPING.swap(true, Ordering::Relaxed) {
         return;
     }
-    veluna_shell::log::line(&format!("dispositivo gráfico perdido: {error:#}"));
+    veluna_shell::log::line(&format!("graphics device lost: {error:#}"));
     if can_restart(*recovered, started.elapsed(), STABLE_FOR) {
         if let Err(error) = guard::request_restart(std::process::id()) {
-            veluna_shell::log::line(&format!("no se pudo pedir recuperación: {error:#}"));
+            veluna_shell::log::line(&format!("could not request recovery: {error:#}"));
         }
     } else {
         veluna_shell::log::line(
-            "fallo gráfico repetido antes de 60 s; se detiene Veluna y se devuelve la barra de Windows",
+            "repeated graphics failure within 60 s; stopping Veluna and giving back the Windows taskbar",
         );
     }
     // SAFETY: Drawing and UI dispatch run on the dock's UI thread. Wake its

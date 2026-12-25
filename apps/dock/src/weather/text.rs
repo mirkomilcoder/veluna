@@ -28,6 +28,7 @@ pub fn text(language: Language) -> &'static Text {
         Language::Ko => &KO,
         Language::Fa => &FA,
         Language::Tr => &TR,
+        Language::Uz => &UZ,
         _ => &EN,
     }
 }
@@ -360,6 +361,30 @@ const TR: Text = Text {
     stale: "Önceki veriler",
     settings: "Konum ve hava durumu…",
     disable: "Hava durumunu kapat",
+};
+const UZ: Text = Text {
+    conditions: [
+        "Ochiq",
+        "Biroz bulutli",
+        "Bulutli",
+        "Tuman",
+        "Mayda yomg‘ir",
+        "Yomg‘ir",
+        "Muzli yomg‘ir",
+        "Qor",
+        "Jala",
+        "Momaqaldiroq",
+        "Ob-havo mavjud emas",
+    ],
+    title: "Ob-havo",
+    loading: "Ob-havo olinmoqda…",
+    location_needed: "Joyni tanlang",
+    unavailable: "Ob-havo mavjud emas",
+    current_location: "Joriy joylashuv",
+    saved_location: "Saqlangan joylashuv",
+    stale: "Avvalgi ma’lumot",
+    settings: "Joylashuv va ob-havo…",
+    disable: "Ob-havoni o‘chirish",
 };
 const FA: Text = Text {
     conditions: [

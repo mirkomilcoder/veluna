@@ -271,7 +271,7 @@ pub async fn rebuild_search_index() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
         search_link::send(search_link::REBUILD_INDEX, 0)
             .map(|_| ())
-            .ok_or_else(|| "la búsqueda no está en marcha".to_owned())
+            .ok_or_else(|| "search is not running".to_owned())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -285,7 +285,7 @@ pub async fn clear_search_history() -> Result<(), String> {
             return Ok(());
         }
         if search_link::is_running() {
-            return Err("la búsqueda no responde".to_owned());
+            return Err("search is not responding".to_owned());
         }
         let history = veluna_config::default_path().with_file_name("search-history.tsv");
         match fs::remove_file(history) {

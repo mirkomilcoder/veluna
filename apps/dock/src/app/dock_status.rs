@@ -102,7 +102,7 @@ impl App {
             // The run of cards changes length; a drag holds it as it was.
             self.clock.drag = None;
             if let Err(error) = self.refresh_dock() {
-                veluna_shell::log::line(&format!("tarjeta de estado del dock: {error:#}"));
+                veluna_shell::log::line(&format!("dock status card: {error:#}"));
             }
         } else {
             self.sync_dock_status();
@@ -125,7 +125,7 @@ impl App {
                     shown,
                 )
                 .inspect_err(|error| {
-                    veluna_shell::log::line(&format!("estado del dock (accesorios): {error:#}"));
+                    veluna_shell::log::line(&format!("dock status (accessories): {error:#}"));
                 })
                 .ok();
             }
@@ -199,7 +199,7 @@ impl App {
                 status::watch_taskbar_settings(hwnd, STATUS_REGISTRY_CHANGED);
             self.dock_status.bluetooth = bluetooth::Monitor::new(hwnd, STATUS_BLUETOOTH_CHANGED)
                 .inspect_err(|error| {
-                    veluna_shell::log::line(&format!("estado del dock (bluetooth): {error:#}"));
+                    veluna_shell::log::line(&format!("dock status (bluetooth): {error:#}"));
                 })
                 .ok();
             self.refresh_dock_status_snapshot();
@@ -370,7 +370,7 @@ impl App {
         if let Some(popup) = &mut self.dock_status.volume_popup
             && let Err(error) = popup.update_context(&self.gfx, context)
         {
-            veluna_shell::log::line(&format!("popup volumen del dock: {error:#}"));
+            veluna_shell::log::line(&format!("dock volume popup: {error:#}"));
             self.dock_status.volume_popup = None;
         }
     }
@@ -417,7 +417,7 @@ impl App {
             if let Err(error) = card.reposition(key) {
                 self.suspend_dock_status();
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("posición tarjeta de estado: {error:#}"));
+                veluna_shell::log::line(&format!("status card position: {error:#}"));
             }
         } else {
             let face = StatusFace::new(&self.dock_status.snapshot);
@@ -430,7 +430,7 @@ impl App {
             if let Err(error) = result {
                 self.suspend_dock_status();
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("tarjeta de estado del dock: {error:#}"));
+                veluna_shell::log::line(&format!("dock status card: {error:#}"));
                 return;
             }
             self.queue_weather_graphics_trim();
@@ -565,7 +565,7 @@ impl App {
             }
             Err(error) => {
                 crate::recovery::graphics_error(&error);
-                veluna_shell::log::line(&format!("abrir volumen del dock: {error:#}"));
+                veluna_shell::log::line(&format!("open dock volume: {error:#}"));
             }
         }
         Ok(())
@@ -691,6 +691,10 @@ impl App {
                 StatusAction::QuickSettings => {
                     self.dock_status.volume_popup = None;
                     self.toggle_control_panel_from(cell, Page::Main)?;
+                }
+                StatusAction::HiddenIcons if veluna_shell::tray_icons::readable() => {
+                    self.dock_status.volume_popup = None;
+                    self.toggle_control_panel_from(cell, Page::Tray)?;
                 }
                 StatusAction::HiddenIcons => {
                     self.dock_status.volume_popup = None;

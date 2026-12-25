@@ -2,6 +2,7 @@
 
 mod cache;
 mod catalog;
+pub(crate) mod own;
 pub(crate) mod slideshow;
 
 use catalog::entry;

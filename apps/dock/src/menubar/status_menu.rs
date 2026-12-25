@@ -63,6 +63,7 @@ impl MenuBar {
                     Page::Main
                 }
                 Action::Network => Page::Wifi,
+                Action::HiddenIcons if veluna_shell::tray_icons::readable() => Page::Tray,
                 _ => return None,
             };
             (x >= *left && x < *right).then(|| {
@@ -97,6 +98,7 @@ impl MenuBar {
                     | Action::Bluetooth
                     | Action::Power
                     | Action::Network
+                    | Action::HiddenIcons
             )
         };
         if self.held == held || held.is_none() && !self.held.is_some_and(ours) {

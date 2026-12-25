@@ -63,7 +63,7 @@ fn to_srgb(value: f32) -> f32 {
 /// black.
 fn read_screen(area: RECT) -> Result<Vec<u8>> {
     let (w, h) = (area.right - area.left, area.bottom - area.top);
-    ensure!(w > 0 && h > 0 && w <= 16_384 && h <= 16_384, "área vacía");
+    ensure!(w > 0 && h > 0 && w <= 16_384 && h <= 16_384, "empty area");
     let mut pixels = vec![0u8; w as usize * h as usize * 4];
     // SAFETY: Every handle made here is released here, and the buffer holds
     // `w` by `h` pixels of 32 bits.
@@ -100,7 +100,7 @@ fn read_screen(area: RECT) -> Result<Vec<u8>> {
         ReleaseDC(None, screen);
         copied.is_ok() && rows == h
     };
-    ensure!(copied, "no se pudo leer la pantalla");
+    ensure!(copied, "could not read the screen");
     Ok(pixels)
 }
 

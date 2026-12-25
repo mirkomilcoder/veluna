@@ -288,7 +288,7 @@ fn prepare_start(anchor: StartAnchor) {
             continue;
         }
         if let Err(error) = move_host(host, window, anchor) {
-            crate::log::line(&format!("inicio: no se pudo mover: {error}"));
+            crate::log::line(&format!("start: could not move: {error}"));
         }
     }
 }
@@ -431,7 +431,7 @@ fn restore(host: &Host) {
         return;
     }
     if let Err(error) = set_position(host, window, home) {
-        crate::log::line(&format!("inicio: no se pudo devolver: {error}"));
+        crate::log::line(&format!("start: could not return: {error}"));
     }
 }
 
@@ -506,7 +506,7 @@ pub fn follow_panel(window: HWND) {
     };
     if let Err(error) = placed {
         cancel(); // A denied/native placement must not generate an event/log loop.
-        crate::log::line(&format!("panel de Windows: no se pudo colocar: {error}"));
+        crate::log::line(&format!("Windows panel: could not place it: {error}"));
     }
 }
 

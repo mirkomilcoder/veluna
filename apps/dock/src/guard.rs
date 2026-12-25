@@ -86,7 +86,7 @@ pub fn request_restart(pid: u32) -> Result<()> {
         // covers device creation failing before the child guard has started.
         anyhow::ensure!(
             WaitForSingleObject(*ready, 2_000) == WAIT_OBJECT_0,
-            "el guardián de Veluna no confirmó que esté preparado"
+            "the Veluna guard did not confirm it is ready"
         );
         let event = Owned::new(OpenEventW(EVENT_MODIFY_STATE, false, &recovery_event(pid))?);
         SetEvent(*event)?;
@@ -104,15 +104,15 @@ pub fn recover_existing() -> Result<()> {
             unsafe {
                 GetWindowThreadProcessId(window, Some(&mut pid));
             }
-            request_restart(pid).context("no se pudo recuperar la instancia de Veluna")?;
+            request_restart(pid).context("could not recover the Veluna instance")?;
             veluna_shell::log::line(
-                "segunda apertura: se solicita recuperar la instancia existente",
+                "second launch: asking to recover the existing instance",
             );
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    anyhow::bail!("Veluna aún está iniciándose o cerrándose; vuelve a abrirlo en unos segundos")
+    anyhow::bail!("Veluna is still starting or closing; open it again in a few seconds")
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -189,7 +189,7 @@ pub fn spawn(recovered: bool) -> Result<Channels> {
             &ready_event(std::process::id()),
         )?)
     };
-    let exe = env::current_exe().context("no se pudo localizar veluna.exe")?;
+    let exe = env::current_exe().context("could not locate veluna.exe")?;
     // Creating a process maps and scans its image synchronously; just after
     // sign-in, while antivirus is still starting, that took 1.6 s on the UI's
     // critical path. The dock does not need the guard to draw: it only hides
@@ -199,10 +199,10 @@ pub fn spawn(recovered: bool) -> Result<Channels> {
         .name("veluna-guard-launch".into())
         .spawn(move || {
             if let Err(error) = spawn_detached(&exe, LAUNCH_FLAG, pid, recovered) {
-                veluna_shell::log::line(&format!("no se pudo lanzar el proceso guardián: {error}"));
+                veluna_shell::log::line(&format!("could not launch the guard process: {error}"));
             }
         })
-        .context("no se pudo lanzar el proceso guardián")?;
+        .context("could not launch the guard process")?;
     Ok(Channels {
         _restart: event,
         _ready: ready,
@@ -213,8 +213,8 @@ pub fn spawn(recovered: bool) -> Result<Channels> {
 /// from the dock's process tree and job object, then exits immediately so the
 /// watchdog survives Task Manager's "End task" on the dock group.
 pub fn launch_detached(pid: u32, recovered: bool) -> Result<()> {
-    let exe = env::current_exe().context("no se pudo localizar veluna.exe")?;
-    spawn_detached(&exe, FLAG, pid, recovered).context("no se pudo lanzar el guardián desacoplado")
+    let exe = env::current_exe().context("could not locate veluna.exe")?;
+    spawn_detached(&exe, FLAG, pid, recovered).context("could not launch the detached guard")
 }
 
 fn spawn_detached(
@@ -279,7 +279,7 @@ pub fn run(pid: u32, recovered: bool) -> Result<()> {
         Ok(process) => unsafe { Owned::new(process) },
         Err(error) => {
             veluna_shell::log::line(&format!(
-                "el guardián no pudo abrir el dock (pid {pid}): {error}"
+                "the guard could not open the dock (pid {pid}): {error}"
             ));
             restore_desktop();
             veluna_shell::log::flush();
@@ -303,13 +303,13 @@ pub fn run(pid: u32, recovered: bool) -> Result<()> {
         Ok(event) => event,
         Err(error) => {
             restore_desktop();
-            return Err(error.context("no se pudo abrir el canal de recuperación"));
+            return Err(error.context("could not open the recovery channel"));
         }
     };
     let restart = match watch(pid, *process, *recovery, recovered) {
         Ok(restart) => restart,
         Err(error) => {
-            veluna_shell::log::line(&format!("no se pudo supervisar Veluna: {error:#}"));
+            veluna_shell::log::line(&format!("could not supervise Veluna: {error:#}"));
             false
         }
     };
@@ -319,15 +319,15 @@ pub fn run(pid: u32, recovered: bool) -> Result<()> {
     // Never race the previous instance's mutex or the old guard's restoration.
     // A logoff/shutdown must not start a replacement during session teardown.
     if restart && unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) } == 0 {
-        let exe = env::current_exe().context("no se pudo localizar veluna.exe")?;
+        let exe = env::current_exe().context("could not locate veluna.exe")?;
         Command::new(exe)
             .arg(crate::recovery::RECOVERED_FLAG)
             // The guard runs at IDLE priority; the replacement UI must not
             // inherit it or its animations/startup would be starved under load.
             .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | NORMAL_PRIORITY_CLASS.0)
             .spawn()
-            .context("no se pudo reiniciar Veluna tras recuperar el escritorio")?;
-        veluna_shell::log::line("escritorio recuperado; se inicia una interfaz gráfica nueva");
+            .context("could not restart Veluna after recovering the desktop")?;
+        veluna_shell::log::line("desktop recovered; starting a new graphical interface");
     }
     veluna_shell::log::flush();
     Ok(())
@@ -348,10 +348,10 @@ fn watch(pid: u32, process: HANDLE, recovery: HANDLE, recovered: bool) -> Result
             // second automatic retry policy on top of Task Scheduler.
             match unsafe { GetExitCodeProcess(process, &mut code) } {
                 Ok(()) if code != 0 => veluna_shell::log::line(&format!(
-                    "el dock terminó de forma anormal (pid {pid}), código 0x{code:08X}"
+                    "the dock ended abnormally (pid {pid}), code 0x{code:08X}"
                 )),
                 Err(error) => veluna_shell::log::line(&format!(
-                    "no se pudo leer el estado final del dock: {error}"
+                    "could not read the dock's final state: {error}"
                 )),
                 _ => {}
             }
@@ -359,17 +359,17 @@ fn watch(pid: u32, process: HANDLE, recovery: HANDLE, recovered: bool) -> Result
             return Ok(unsafe { WaitForSingleObject(recovery, 0) } == WAIT_OBJECT_0);
         }
         if wait.0 == WAIT_OBJECT_0.0 + 1 {
-            veluna_shell::log::line("recuperación solicitada; se cierra la instancia anterior");
+            veluna_shell::log::line("recovery requested; closing the previous instance");
             return stop_dock(pid, process, CLOSE_TIMEOUT_MS);
         }
         if wait != WAIT_TIMEOUT {
-            anyhow::bail!("el guardián no pudo esperar al dock: {wait:?}");
+            anyhow::bail!("the guard could not wait for the dock: {wait:?}");
         }
         match health.observe(probe(pid)) {
             Verdict::Fine => {}
             Verdict::RestoreTaskbar => {
                 veluna_shell::log::line(
-                    "la interfaz dejó de responder; se restaura la barra de Windows",
+                    "the interface stopped responding; restoring the Windows taskbar",
                 );
                 // Keep monitoring this process. An unrelated hung app must not
                 // hold the guard in window enumeration while it repairs the shell.
@@ -380,16 +380,16 @@ fn watch(pid: u32, process: HANDLE, recovery: HANDLE, recovered: bool) -> Result
             Verdict::Replace if debugger_attached(process) => {
                 // Stopped at a breakpoint, not hung: never kill a debugged dock.
                 veluna_shell::log::line(
-                    "la interfaz sigue sin responder, pero hay un depurador; no se reemplaza",
+                    "the interface still does not respond, but a debugger is attached; not replacing it",
                 );
             }
             Verdict::Replace => {
                 let relaunch =
                     crate::recovery::can_restart(recovered, started.elapsed(), REPLACE_AGAIN_AFTER);
                 veluna_shell::log::line(if relaunch {
-                    "la interfaz sigue sin responder; se reemplaza el dock"
+                    "the interface still does not respond; replacing the dock"
                 } else {
-                    "la interfaz de reemplazo volvió a bloquearse; se cierra sin relanzar"
+                    "the replacement interface hung again; closing without relaunch"
                 });
                 let stopped = stop_dock(pid, process, HUNG_CLOSE_TIMEOUT_MS)?;
                 return Ok(stopped && relaunch);
@@ -423,7 +423,7 @@ fn stop_dock(pid: u32, process: HANDLE, timeout: u32) -> Result<bool> {
             WAIT_OBJECT_0 => Ok(true),
             WAIT_TIMEOUT => {
                 veluna_shell::log::line(
-                    "cierre de recuperación agotó su plazo; se finaliza solo la instancia anterior de Veluna",
+                    "recovery shutdown timed out; ending only the previous Veluna instance",
                 );
                 if let Err(error) = TerminateProcess(process, 1)
                     && WaitForSingleObject(process, 0) != WAIT_OBJECT_0
@@ -432,7 +432,7 @@ fn stop_dock(pid: u32, process: HANDLE, timeout: u32) -> Result<bool> {
                 }
                 Ok(WaitForSingleObject(process, CLOSE_TIMEOUT_MS) == WAIT_OBJECT_0)
             }
-            other => anyhow::bail!("no se pudo esperar el cierre del dock: {other:?}"),
+            other => anyhow::bail!("could not wait for the dock to close: {other:?}"),
         }
     }
 }

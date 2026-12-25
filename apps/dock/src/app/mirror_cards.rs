@@ -204,7 +204,7 @@ impl App {
                 }
                 (Err(error), _) => {
                     crate::recovery::graphics_error(&error);
-                    veluna_shell::log::line(&format!("tarjeta en otra pantalla: {error:#}"));
+                    veluna_shell::log::line(&format!("card on another display: {error:#}"));
                 }
                 (Ok(_), None) => {}
             }
@@ -214,7 +214,7 @@ impl App {
     fn drop_mirror_card(&mut self, index: usize, at: usize, error: &anyhow::Error) {
         self.dock_mirrors[index].cards.remove(at);
         crate::recovery::graphics_error(error);
-        veluna_shell::log::line(&format!("tarjeta en otra pantalla: {error:#}"));
+        veluna_shell::log::line(&format!("card on another display: {error:#}"));
     }
 
     /// Every card there, after those Docks were drawn or moved.

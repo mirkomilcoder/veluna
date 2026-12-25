@@ -142,7 +142,7 @@ impl App {
             && let Err(error) = popup.update(&self.gfx, context, data.as_ref())
         {
             crate::recovery::graphics_error(&error);
-            veluna_shell::log::line(&format!("popup del clima: {error:#}"));
+            veluna_shell::log::line(&format!("weather popup: {error:#}"));
             self.close_weather_popup();
         }
     }
@@ -172,7 +172,7 @@ impl App {
                     && let Err(error) = popup.update(&self.gfx, context, Some(&data))
                 {
                     crate::recovery::graphics_error(&error);
-                    veluna_shell::log::line(&format!("popup del clima: {error:#}"));
+                    veluna_shell::log::line(&format!("weather popup: {error:#}"));
                     self.close_weather_popup();
                 }
             }
