@@ -56,7 +56,14 @@ fn tour() -> Result<()> {
         island.handle(&gfx, Event::Click(from + left - 20.0 * scale, y))?,
         Outcome::Stay
     ));
-    island.tell(&gfx, Activity::Update("0.2.0".into()))?;
+    // Missed, it waits as a dot; a click on the resting island offers it again.
+    island.offer(&gfx, "0.2.0".into())?;
+    settle(Duration::from_millis(400));
+    island.handle(&gfx, Event::Timer(BACK))?;
+    settle(Duration::from_millis(700));
+    shoot_area(area, "o11-nuqta")?;
+    island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;
+    assert_eq!(island.scene, Scene::Pill(Activity::Update("0.2.0".into())));
     settle(Duration::from_millis(550));
     assert!(matches!(
         island.handle(&gfx, Event::Click(from + left + width / 2.0, y))?,

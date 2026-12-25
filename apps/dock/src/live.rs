@@ -204,7 +204,7 @@ pub struct LiveIsland {
     hits: Vec<(Hit, (f32, f32, f32, f32))>,
     /// When the running focus timer ends.
     ends: Option<Instant>,
-    /// Shown again after another activity, until it is clicked or expires.
+    /// Waits as a dot in the resting island until it is answered.
     update: Option<String>,
     /// When it last had something to tell.
     told: Option<Instant>,
@@ -510,10 +510,20 @@ impl LiveIsland {
     }
 
     fn draw_idle(&self, pen: &Pen, size: (f32, f32)) -> Result<()> {
+        let middle = pen.px(size.1 / 2.0);
         let Some(ends) = self.ends else {
+            if self.update.is_some() {
+                // A new version still waits; a click offers it again.
+                let side = pen.px(7.0).round();
+                pen.boxed(
+                    (pen.px(size.0 - 12.0) - side, (middle - side / 2.0).round(), side, side),
+                    side / 2.0,
+                    VIOLET,
+                    None,
+                )?;
+            }
             return Ok(());
         };
-        let middle = pen.px(size.1 / 2.0);
         pen.boxed(
             (pen.px(10.0), middle - pen.px(4.0), pen.px(8.0), pen.px(8.0)),
             pen.px(4.0),
@@ -629,6 +639,13 @@ impl LiveIsland {
                 return Ok(Outcome::Install);
             }
             crate::update::later();
+            return Ok(Outcome::Stay);
+        }
+        if matches!(self.scene, Scene::Idle { .. })
+            && self.ends.is_none()
+            && let Some(version) = self.update.clone()
+        {
+            self.tell(gfx, Activity::Update(version))?;
             return Ok(Outcome::Stay);
         }
         if self.scene != Scene::Card {

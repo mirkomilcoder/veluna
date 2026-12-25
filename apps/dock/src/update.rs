@@ -201,11 +201,11 @@ pub fn look() {
             veluna_shell::power::set_thread_efficiency(true);
             match find() {
                 Ok(Some(ready)) => {
-                    log::line(&format!("yangilanish tayyor: {}", ready.version));
+                    log::line(&format!("update ready: {}", ready.version));
                     *READY.lock().unwrap_or_else(PoisonError::into_inner) = Some(ready);
                 }
-                Ok(None) => log::line("yangilanish: yangi versiya yo'q"),
-                Err(error) => log::line(&format!("yangilanish: {error:#}")),
+                Ok(None) => log::line("update: this is the newest version"),
+                Err(error) => log::line(&format!("update: {error:#}")),
             }
             LOOKING.store(false, Ordering::Release);
         });
@@ -332,7 +332,7 @@ pub fn install() {
         Ok(())
     })();
     if let Err(error) = started {
-        log::line(&format!("yangilanishni boshlash: {error:#}"));
+        log::line(&format!("update could not start: {error:#}"));
     }
 }
 
@@ -652,7 +652,7 @@ pub fn apply(install: &Path) -> Result<()> {
         .and_then(|()| swap(install))
         .and_then(|()| note(&home, Some((WATCHING, install))));
     if let Err(error) = swapped {
-        log::line(&format!("yangilanish {version}: {error:#}; eskisi qoldi"));
+        log::line(&format!("update to {version}: {error:#}; kept the version before"));
         if !install.join("veluna.exe").exists() {
             put_back(install)?;
         }
@@ -674,7 +674,7 @@ fn watch(install: &Path, home: &Path) -> Result<()> {
         });
     if healthy {
         note(home, None)?;
-        log::line(&format!("yangilanish: {version} o'rnatildi"));
+        log::line(&format!("update: {version} installed"));
         log::flush();
         return Ok(());
     }
@@ -720,7 +720,7 @@ pub fn recover() -> Result<()> {
     };
     let (step, install) = journal.split_once('\n').context("jurnal buzilgan")?;
     let install = Path::new(install.trim());
-    log::line(&format!("yangilanish uzilib qolgan edi ({step}), davom etadi"));
+    log::line(&format!("update was interrupted ({step}), going on"));
     if step == WATCHING && install.join("veluna.exe").is_file() {
         return watch(install, &home);
     }
