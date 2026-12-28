@@ -1,0 +1,54 @@
+name: Tekshiruv
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tekshiruv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sozlamalar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/settings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx -y pnpm@10 install --frozen-lockfile
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      # Nomi yozilmagan: keyingi bosqichlarda qo'shilgan crate ham sinaladi.
+      - name: Testlar
+        run: cargo test --workspace --exclude veluna-settings --exclude veluna-setup
+      - name: Reliz yig'ish
+        run: cargo build --release -p veluna -p veluna-hook -p veluna-setup
+      # Bu mashinada ekran kartasi yo'q: rasm chiqmasa ham PR to'xtamaydi.
+      - name: Rasmlar
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p shots
+          export VELUNA_SHOTS="$(cygpath -w "$PWD/shots")"
+          cargo test -p veluna tour -- --ignored --test-threads=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rasmlar
+          path: shots
+          if-no-files-found: ignore
