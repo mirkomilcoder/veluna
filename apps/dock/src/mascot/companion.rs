@@ -10,6 +10,7 @@
 use super::{
     Character, Face, Gfx, Place, create_window,
     groove::{self, Groove},
+    mood::{Mood, Sign, Spot as SignSpot},
     placement::Geometry,
     pose_image, pose_image_sized, sprite,
     workout::{self, Workout},
@@ -40,7 +41,7 @@ use windows::{
                 MA_NOACTIVATE, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_HIDEWINDOW,
                 SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetCursor,
                 SetWindowPos, ShowWindow, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-                WM_SETCURSOR, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+                WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
                 WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
@@ -58,6 +59,10 @@ const SMILE: Duration = Duration::from_millis(1200);
 const HOP: Duration = Duration::from_millis(420);
 const APPEAR: Duration = Duration::from_millis(650);
 const LEAVE: Duration = Duration::from_millis(600);
+/// Between a mood and its rounds again.
+const MOOD_OVER: Duration = Duration::from_millis(900);
+/// How far it walks each way while it thinks, in logical pixels.
+const PACE: f32 = 70.0;
 /// Walking speed, in logical pixels a second.
 const SPEED: f32 = 55.0;
 /// `WM_MOUSELEAVE`, which the bindings keep with the common controls.
@@ -145,6 +150,10 @@ unsafe extern "system" fn hit_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
             crate::app::companion_poke(Poke::Click);
             LRESULT(0)
         }
+        WM_RBUTTONUP => {
+            crate::app::companion_menu();
+            LRESULT(0)
+        }
         // SAFETY: Default handling for our own window.
         _ => unsafe { DefWindowProcW(hwnd, msg, w, l) },
     }
@@ -169,6 +178,23 @@ pub enum Next {
     Wait(Duration),
     /// The companion left: show it at the other place (dock or menu bar).
     Travel,
+}
+
+/// A walk under way, to know where it is if something interrupts it.
+#[derive(Clone, Copy, Debug)]
+struct Stride {
+    from: f32,
+    to: f32,
+    began: Instant,
+    time: Duration,
+}
+
+impl Stride {
+    fn at(&self, now: Instant) -> f32 {
+        let part = now.saturating_duration_since(self.began).as_secs_f32()
+            / self.time.as_secs_f32().max(0.001);
+        self.from + (self.to - self.from) * part.min(1.0)
+    }
 }
 
 /// Where a walk ends.
@@ -287,6 +313,11 @@ pub struct Companion {
     /// The app's say: the next dock round ends with a visit to the menu bar.
     trip_due: bool,
     motion: bool,
+    stride: Option<Stride>,
+    /// What it shows while something goes on, in place of its rounds.
+    sign: Option<Sign>,
+    /// The sign before, folding away until the next change.
+    leaving: Option<Sign>,
 }
 
 impl Companion {
@@ -407,6 +438,9 @@ impl Companion {
                 script: VecDeque::new(),
                 trip_due: false,
                 motion: false,
+                stride: None,
+                sign: None,
+                leaving: None,
             })
         };
         match built() {
@@ -464,6 +498,7 @@ impl Companion {
     /// reduced-motion changes; never catches up missed acts.
     pub fn set_motion(&mut self, enabled: bool) -> Result<Option<Duration>> {
         anyhow::ensure!(!self.is_paused(), "the mascot is paused");
+        self.remove_signs()?;
         self.reset_pose()?;
         self.motion = enabled;
         self.script.clear();
@@ -494,7 +529,97 @@ impl Companion {
         self.motion
     }
 
+    pub fn mood(&self) -> Option<Mood> {
+        self.sign.as_ref().map(|sign| sign.mood)
+    }
+
+    /// Shows `mood`, or goes back to its rounds, from wherever it stands or
+    /// walks now. How long until its next act, if there is one.
+    pub fn set_mood(&mut self, gfx: &Gfx, mood: Option<Mood>) -> Result<Option<Duration>> {
+        anyhow::ensure!(!self.is_paused(), "the mascot is paused");
+        // Stops where it is seen, not where its walk was to end.
+        if let Some(stride) = self.stride {
+            self.x = stride.at(Instant::now());
+        }
+        let unseen = self.script.front() == Some(&Act::Appear);
+        self.reset_pose()?;
+        self.script.clear();
+        if let Some(gone) = self.leaving.take() {
+            self.path.Children()?.Remove(&gone.root)?;
+        }
+        if let Some(old) = self.sign.take() {
+            if self.motion {
+                old.leave(gfx)?;
+                self.leaving = Some(old);
+            } else {
+                self.path.Children()?.Remove(&old.root)?;
+            }
+        }
+        if unseen {
+            self.fade(gfx, &[(0.0, 0.0), (1.0, 1.0)], Duration::from_millis(250))?;
+        }
+        self.place_hit(true);
+        let Some(mood) = mood else {
+            return Ok(self.motion.then_some(MOOD_OVER));
+        };
+        let geometry = Geometry::new(self.character, self.place, self.scale);
+        // In the menu bar, on the side with room for it.
+        let beside = self
+            .on_bar()
+            .then(|| self.x + self.size.0 * 2.0 > geometry.turn.width);
+        let sign = Sign::new(
+            gfx,
+            self.character,
+            mood,
+            &SignSpot {
+                cell: geometry.cell,
+                body: self.size,
+                beside,
+            },
+            self.motion,
+        )?;
+        self.path.Children()?.InsertAtTop(&sign.root)?;
+        self.sign = Some(sign);
+        match mood.face() {
+            Face::Happy => self.show(&self.happy)?,
+            Face::Sleep => self.show(&self.blink)?,
+            // Drawn with the sign: no other act has a sad face.
+            Face::Sad => self.neutral.SetOpacity(0.0)?,
+            _ => {}
+        }
+        if self.motion && mood.hops() > 0 {
+            self.hops(gfx, mood.hops())?;
+        }
+        if self.motion && mood == Mood::Thinking {
+            return self.pace(gfx).map(Some);
+        }
+        Ok(None)
+    }
+
+    /// Thinking, it walks to and fro around where it is.
+    fn pace(&mut self, gfx: &Gfx) -> Result<Duration> {
+        self.reset_pose()?;
+        let (low, high) = (self.home.min(self.away), self.home.max(self.away));
+        let step = PACE * self.scale;
+        // Turns back at the end of its room.
+        let to = if self.x - step >= low {
+            self.x - step
+        } else {
+            (self.x + step).min(high)
+        };
+        self.place_hit(false);
+        self.walk(gfx, to)
+    }
+
+    fn remove_signs(&mut self) -> Result<()> {
+        for sign in [self.sign.take(), self.leaving.take()].into_iter().flatten() {
+            self.path.Children()?.Remove(&sign.root)?;
+        }
+        Ok(())
+    }
+
     fn reset_pose(&mut self) -> Result<()> {
+        self.stride = None;
         if let Some(workout) = &self.workout {
             workout.stop()?;
         }
@@ -530,6 +655,13 @@ impl Companion {
     /// Runs the next act, only at an act's boundary, never per frame.
     pub fn advance(&mut self, gfx: &Gfx) -> Result<Next> {
         anyhow::ensure!(!self.is_paused(), "the mascot is paused");
+        if let Some(mood) = self.mood() {
+            return Ok(Next::Wait(if mood == Mood::Thinking && self.motion {
+                self.pace(gfx)?
+            } else {
+                Duration::MAX
+            }));
+        }
         if !self.motion {
             // Only a reaction asked for this: back to its usual face.
             self.reset_pose()?;
@@ -681,7 +813,8 @@ impl Companion {
     /// and two hops. How long it takes, or none when it is busy (walking)
     /// or was just hovered.
     pub fn react(&mut self, gfx: &Gfx, poke: Poke) -> Result<Option<Duration>> {
-        if self.is_paused() || !self.still {
+        // Something more important than play is on.
+        if self.is_paused() || !self.still || self.sign.is_some() {
             return Ok(None);
         }
         let now = Instant::now();
@@ -783,6 +916,12 @@ impl Companion {
             }
             pose.StartAnimation(h!("Opacity"), &steps)?;
         }
+        self.stride = Some(Stride {
+            from: self.x,
+            to,
+            began: Instant::now(),
+            time,
+        });
         self.x = to;
         Ok(time)
     }

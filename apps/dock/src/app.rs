@@ -19,7 +19,7 @@ mod assets;
 mod backdrops;
 mod clock;
 mod companion;
-pub(crate) use companion::companion_poke;
+pub(crate) use companion::{companion_menu, companion_poke};
 mod control_panel;
 mod display_apps;
 mod dock_media;
@@ -541,6 +541,8 @@ fn window_of(id: &str) -> Option<isize> {
 /// loop (a menu, shell error dialog, or recycle bin confirmation) that dispatches
 /// messages back to the dock.
 pub(crate) enum Outside {
+    /// The companion's right-click menu.
+    CompanionMenu(Box<companion::MenuRequest>),
     Open(String),
     /// Start, beside the dock icon it was opened from when there is one.
     OpenStart(Option<launcher::StartAnchor>),

@@ -887,9 +887,14 @@ pub fn menu_bar_island_hover_tick() {
 
 pub fn menu_bar_claude_changed() {
     with_app("Claude Code notices", |app| match &mut app.menubar {
-        Some(bar) => bar.claude_changed(&app.gfx),
+        Some(bar) => {
+            let changed = bar.claude_changed(&app.gfx);
+            app.act_out_notice();
+            changed
+        }
         None => {
             app.show_claude_notice();
+            app.act_out_notice();
             Ok(())
         }
     });

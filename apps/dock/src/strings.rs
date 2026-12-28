@@ -52,6 +52,11 @@ pub struct Strings {
     pub usage_refresh: &'static str,
     pub claude_permission: &'static str,
     pub claude_question: &'static str,
+    pub companion_look: &'static str,
+    /// Santa, crab, cat, fox, capybara, mochi, girl: as in Settings.
+    pub companion_names: [&'static str; 7],
+    pub companion_open_claude: &'static str,
+    pub companion_hide: &'static str,
     pub claude_done: &'static str,
     pub notice_open: &'static str,
     pub usage_refreshing: &'static str,

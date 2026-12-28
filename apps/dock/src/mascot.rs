@@ -33,6 +33,8 @@ mod girl;
 pub(crate) mod groove;
 #[path = "mascot/mochi.rs"]
 mod mochi;
+#[path = "mascot/mood.rs"]
+pub mod mood;
 #[path = "mascot/placement.rs"]
 mod placement;
 #[cfg(test)]

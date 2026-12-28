@@ -38,6 +38,13 @@ jobs:
         run: cargo test --workspace --exclude veluna-settings --exclude veluna-setup
       - name: Reliz yig'ish
         run: cargo build --release -p veluna -p veluna-hook -p veluna-setup
+      # Haqiqiy oyna va kompozitorda: o'tmasa, PR ham o'tmaydi.
+      - name: Yordamchi holatlari
+        shell: bash
+        run: |
+          mkdir -p shots
+          export VELUNA_SHOTS="$(cygpath -w "$PWD/shots")"
+          cargo test -p veluna -- --ignored --test-threads=1 mood_tour signs_sheet native_companions native_alt_tab_retains native_resumed_bar
       # Bu mashinada ekran kartasi yo'q: rasm chiqmasa ham PR to'xtamaydi.
       - name: Rasmlar
         continue-on-error: true
@@ -45,7 +52,7 @@ jobs:
         run: |
           mkdir -p shots
           export VELUNA_SHOTS="$(cygpath -w "$PWD/shots")"
-          cargo test -p veluna tour -- --ignored --test-threads=1
+          cargo test -p veluna -- --ignored --test-threads=1 tour --skip mood_tour --skip icon_tour
       - uses: actions/upload-artifact@v4
         if: always()
         with:

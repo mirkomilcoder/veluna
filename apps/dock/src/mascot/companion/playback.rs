@@ -15,6 +15,7 @@ struct Fit {
 pub(super) struct Playback {
     root: ContainerVisual,
     paused: Option<Vec<AnimationController>>,
+    paused_at: Instant,
     fit: Option<Fit>,
 }
 
@@ -48,6 +49,7 @@ impl Playback {
         Ok(Self {
             root,
             paused: None,
+            paused_at: Instant::now(),
             fit,
         })
     }
@@ -103,6 +105,7 @@ impl Companion {
             controller.Pause()?;
         }
         self.playback.paused = Some(paused);
+        self.playback.paused_at = Instant::now();
         // Hide the hit window without forgetting whether the current act is still.
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
@@ -125,6 +128,10 @@ impl Companion {
         };
         for controller in paused {
             controller.Resume()?;
+        }
+        // The walk goes on from where it stopped.
+        if let Some(stride) = &mut self.stride {
+            stride.began += self.playback.paused_at.elapsed();
         }
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);

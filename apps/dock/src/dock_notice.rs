@@ -62,6 +62,10 @@ impl NoticePopup {
         )
     }
 
+    pub fn notice(&self) -> &Notice {
+        &self.notice
+    }
+
     pub fn hwnd(&self) -> HWND {
         self.popup.hwnd()
     }

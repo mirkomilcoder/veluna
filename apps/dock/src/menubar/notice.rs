@@ -84,6 +84,11 @@ impl MenuBar {
         }
     }
 
+    /// The notice on screen, for the companion to act out.
+    pub fn shown_notice(&self) -> Option<&Notice> {
+        self.notice.as_ref().filter(|_| !self.notice_closing)
+    }
+
     /// Whether a notice is up, so pointer movements must not close the popup.
     pub(super) fn holds_notice(&self) -> bool {
         self.notice.is_some() && !self.notice_closing

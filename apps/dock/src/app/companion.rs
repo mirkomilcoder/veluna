@@ -3,12 +3,21 @@
 //! dock and now and then visits the menu bar (see `mascot::companion`).
 
 use std::time::{Duration, Instant};
-use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+use windows::Win32::{
+    Foundation::{LPARAM, POINT, WPARAM},
+    UI::WindowsAndMessaging::{GetCursorPos, KillTimer, PostMessageW, SetTimer},
+};
 
-use super::{App, COMPANION_TIMER};
-use crate::mascot::{
-    Place,
-    companion::{Companion, Entrance, Next, Poke},
+use super::{App, COMPANION_TIMER, Outside};
+use crate::{
+    claude::{self, Kind, Notice},
+    mascot::{
+        Character, Place,
+        companion::{Companion, Entrance, Next, Poke},
+        mood::Mood,
+    },
+    menu::{self, Entry, MenuItem},
+    strings,
 };
 
 /// The pointer came over the companion or clicked it (see
@@ -18,6 +27,98 @@ pub(crate) fn companion_poke(poke: Poke) {
         app.poke_companion(poke);
         Ok(())
     });
+}
+
+/// A right-click on the companion.
+pub(crate) fn companion_menu() {
+    super::with_app_then("mascot menu", |app| Ok(app.companion_menu_request()));
+}
+
+/// What the menu needs, read while the app state is at hand.
+pub(crate) struct MenuRequest {
+    gfx: crate::gfx::Gfx,
+    look: crate::appearance::Look,
+    character: Character,
+    notice: Option<Notice>,
+}
+
+const OPEN_CLAUDE: u32 = 1;
+const SETTINGS: u32 = 2;
+const HIDE: u32 = 3;
+const FIRST_CHARACTER: u32 = 10;
+
+/// In the order of `Strings::companion_names`.
+const CHARACTERS: [(Character, &str); 7] = [
+    (Character::Santa, "santa"),
+    (Character::Crab, "crab"),
+    (Character::Cat, "cat"),
+    (Character::Fox, "fox"),
+    (Character::Capybara, "capybara"),
+    (Character::Mochi, "mochi"),
+    (Character::Girl, "girl"),
+];
+
+fn menu_rows(current: Character, notice: bool) -> Vec<MenuItem> {
+    let text = strings::text();
+    let looks = CHARACTERS
+        .iter()
+        .zip(text.companion_names)
+        .zip(FIRST_CHARACTER..)
+        .map(|((&(character, _), name), command)| {
+            Entry::choice(command, name, character == current).into()
+        })
+        .collect();
+    let mut rows: Vec<MenuItem> = Vec::new();
+    if notice {
+        rows.push(Entry::action(OPEN_CLAUDE, '\u{E8A7}', text.companion_open_claude).into());
+        rows.push(MenuItem::Separator);
+    }
+    rows.push(Entry::submenu('\u{E790}', text.companion_look, looks).into());
+    rows.push(Entry::action(SETTINGS, '\u{E713}', text.system_veluna_settings).into());
+    rows.push(MenuItem::Separator);
+    rows.push(Entry::action(HIDE, '\u{ED1A}', text.companion_hide).into());
+    rows
+}
+
+/// Shows the menu and does what was chosen, with the app state released.
+pub(super) fn run_menu(request: MenuRequest) -> Option<Outside> {
+    let mut at = POINT::default();
+    // SAFETY: Writes only to the point.
+    unsafe { GetCursorPos(&mut at).ok()? };
+    let rows = menu_rows(request.character, request.notice.is_some());
+    let chosen = menu::show_at_pointer(
+        &request.gfx,
+        super::lifecycle::main_window(),
+        &rows,
+        at,
+        request.look,
+    )?;
+    let patch = match chosen {
+        OPEN_CLAUDE => {
+            if let Some(notice) = &request.notice {
+                claude::open(notice);
+                super::menu_bar_claude_changed();
+            }
+            return None;
+        }
+        SETTINGS => {
+            return Some(Outside::OpenSettings {
+                page: crate::shell_work::SettingsPage::Any,
+                point: at,
+            });
+        }
+        HIDE => ("mascotAlwaysVisible", serde_json::Value::Bool(false)),
+        other => {
+            let place = other.checked_sub(FIRST_CHARACTER)? as usize;
+            ("mascotCharacter", CHARACTERS.get(place)?.1.into())
+        }
+    };
+    super::with_app("mascot choice", |app| {
+        let patch = serde_json::Map::from_iter([(patch.0.to_owned(), patch.1)]);
+        let saved = veluna_config::update_preferences(&veluna_config::default_path(), patch)?;
+        app.apply_saved_config(saved)
+    });
+    None
 }
 
 #[derive(Default)]
@@ -37,6 +138,22 @@ pub(super) struct State {
     wake: Option<Instant>,
     /// A retained Alt+Tab view: deadlines shift by the time spent hidden.
     paused_at: Option<Instant>,
+    /// Claude Code's notice on screen, which it acts out.
+    notice: Option<Notice>,
+}
+
+fn mood_of(notice: &Notice) -> Mood {
+    match notice.kind {
+        Kind::Permission => Mood::Permission,
+        Kind::Question => Mood::Question,
+        Kind::Done => Mood::Done,
+    }
+}
+
+impl State {
+    fn mood(&self) -> Option<Mood> {
+        self.notice.as_ref().map(mood_of)
+    }
 }
 
 /// Between two visits to the menu bar.
@@ -179,7 +296,10 @@ impl App {
         let entrance = std::mem::take(&mut self.companion.entrance);
         let built = (|| -> anyhow::Result<_> {
             let mut view = Companion::new(&self.gfx, character, place, scale, entrance, owner)?;
-            let delay = view.set_motion(companion_motion())?;
+            let mut delay = view.set_motion(companion_motion())?;
+            if let Some(mood) = self.companion.mood() {
+                delay = view.set_mood(&self.gfx, Some(mood))?;
+            }
             Ok((view, delay))
         })();
         match built {
@@ -252,6 +372,8 @@ impl App {
                 .next_trip
                 .map(|due| now + due.saturating_duration_since(at));
             self.arm_companion(wait);
+            // What came or went under the switcher.
+            self.show_companion_mood()?;
         }
         Ok(true)
     }
@@ -349,8 +471,70 @@ impl App {
         Ok(())
     }
 
+    /// Claude Code's notice came, changed or went: the companion acts it out
+    /// wherever it is, and nothing changes while it shows the same.
+    pub(super) fn act_out_notice(&mut self) {
+        let notice = match &self.menubar {
+            Some(bar) => bar.shown_notice(),
+            None => self.dock_moments.notice.as_ref().map(|shown| shown.notice()),
+        }
+        .cloned();
+        if self.companion.notice == notice {
+            return;
+        }
+        self.companion.notice = notice;
+        if let Err(error) = self.show_companion_mood() {
+            self.companion_failed(&error);
+        }
+    }
+
+    fn show_companion_mood(&mut self) -> anyhow::Result<()> {
+        let mood = self.companion.mood();
+        let Some(view) = self
+            .companion
+            .view
+            .as_mut()
+            .filter(|view| !view.is_paused() && view.mood() != mood)
+        else {
+            return Ok(());
+        };
+        let delay = view.set_mood(&self.gfx, mood)?;
+        self.arm_companion(delay);
+        Ok(())
+    }
+
+    fn companion_menu_request(&self) -> Option<Outside> {
+        if self.companion.paused_at.is_some() || self.switching || self.menu_open {
+            return None;
+        }
+        let look = self.stage.as_ref()?.key.look;
+        Some(Outside::CompanionMenu(Box::new(MenuRequest {
+            gfx: self.gfx.clone(),
+            look,
+            character: self.config.mascot_character,
+            notice: self.companion.notice.clone(),
+        })))
+    }
+
     fn poke_companion(&mut self, poke: Poke) {
         if self.companion.paused_at.is_some() || self.switching {
+            return;
+        }
+        if let Some(notice) = self.companion.notice.clone() {
+            // As the notice's own button: only opens where Claude Code runs.
+            if poke == Poke::Click {
+                claude::open(&notice);
+                // Once this click is over: the bar redraws itself.
+                // SAFETY: A message without data to our own window.
+                unsafe {
+                    let _ = PostMessageW(
+                        Some(self.input),
+                        claude::CHANGED,
+                        WPARAM(0),
+                        LPARAM(0),
+                    );
+                }
+            }
             return;
         }
         let Some(view) = &mut self.companion.view else {
@@ -411,7 +595,12 @@ impl App {
                     self.sync_companion();
                     return;
                 }
-                match view.set_motion(enabled) {
+                let mood = self.companion.notice.as_ref().map(mood_of);
+                let delay = view.set_motion(enabled).and_then(|delay| match mood {
+                    Some(mood) => view.set_mood(&self.gfx, Some(mood)),
+                    None => Ok(delay),
+                });
+                match delay {
                     Ok(delay) => self.arm_companion(delay),
                     Err(error) => self.companion_failed(&error),
                 }

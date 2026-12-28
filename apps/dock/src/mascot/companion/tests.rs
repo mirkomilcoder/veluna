@@ -237,3 +237,110 @@ fn native_companions_greet_walk_visit_the_bar_and_release_their_windows() -> Res
     assert_eq!(unsafe { GetForegroundWindow() }, foreground);
     Ok(())
 }
+
+#[test]
+fn a_walk_knows_where_it_is_when_it_is_interrupted() {
+    let began = Instant::now();
+    let stride = Stride {
+        from: 100.0,
+        to: 20.0,
+        began,
+        time: Duration::from_secs(4),
+    };
+    assert_eq!(stride.at(began), 100.0);
+    assert!((stride.at(began + Duration::from_secs(1)) - 80.0).abs() < 0.01);
+    assert_eq!(stride.at(began + Duration::from_secs(9)), 20.0);
+}
+
+/// Every mood on the real screen, on the dock's rim and in the menu bar.
+/// `VELUNA_SHOTS=<folder> cargo test -p veluna mood_tour -- --ignored`
+#[test]
+#[ignore = "Shows the real companion on this screen"]
+fn mood_tour() -> Result<()> {
+    use crate::{
+        control_panel::tour::{settle, shoot_area},
+        mascot::mood::tests::MOODS,
+    };
+    use veluna_core::frame::DockEdge;
+    use windows::Win32::{
+        Foundation::RECT,
+        UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_NONE},
+    };
+    let _queue = crate::overlay::test_queue()?;
+    let gfx = Gfx::new()?;
+    let (left, right) = (100, 420);
+    for (where_, scale, place) in [
+        (
+            "dock",
+            1.5,
+            Place::Along {
+                left,
+                right,
+                top: 400,
+                edge: DockEdge::Bottom,
+            },
+        ),
+        (
+            "panel",
+            1.5,
+            Place::Bar {
+                left,
+                right,
+                top: 200,
+                bottom: 242,
+            },
+        ),
+    ] {
+        let mut view = Companion::new(&gfx, Character::Crab, place, scale, Entrance::Quiet, None)?;
+        // SAFETY: Our own window: the dock's mascot is left out of pictures.
+        unsafe { SetWindowDisplayAffinity(view.hwnd, WDA_NONE)? };
+        view.set_motion(true)?;
+        let poses = view.path.Children()?.Count()?;
+        let area = match place {
+            Place::Bar { top, bottom, .. } => RECT {
+                left,
+                top,
+                right,
+                bottom,
+            },
+            _ => RECT {
+                left,
+                top: 300,
+                right,
+                bottom: 410,
+            },
+        };
+        for (name, mood) in MOODS {
+            let delay = view.set_mood(&gfx, Some(mood))?;
+            // Only thinking wakes the dock again.
+            assert_eq!(delay.is_some(), mood == Mood::Thinking, "{name}");
+            assert_eq!(view.mood(), Some(mood));
+            assert_eq!(view.react(&gfx, Poke::Hover)?, None);
+            // The sign, and at most the one folding away.
+            assert!(view.path.Children()?.Count()? <= poses + 2, "{name}");
+            settle(Duration::from_millis(700));
+            shoot_area(area, &format!("holat-{where_}-{name}"))?;
+        }
+        // Interrupted while it walks, it goes on from where it is seen.
+        view.set_mood(&gfx, Some(Mood::Thinking))?;
+        let stride = view
+            .stride
+            .ok_or_else(|| anyhow::anyhow!("it does not walk"))?;
+        settle(Duration::from_millis(300));
+        view.set_mood(&gfx, Some(Mood::Question))?;
+        assert!(view.stride.is_none());
+        assert!(view.x > stride.from.min(stride.to) && view.x < stride.from.max(stride.to));
+        // Back to its rounds, nothing of it is left.
+        assert_eq!(view.set_mood(&gfx, None)?, Some(MOOD_OVER));
+        assert_eq!(view.mood(), None);
+        assert_eq!(view.neutral.Opacity()?, 1.0);
+        view.set_motion(true)?;
+        assert_eq!(view.path.Children()?.Count()?, poses);
+        // Without motion a mood is a still picture.
+        view.set_motion(false)?;
+        assert_eq!(view.set_mood(&gfx, Some(Mood::Thinking))?, None);
+        view.set_mood(&gfx, None)?;
+        assert_eq!(view.path.Children()?.Count()?, poses);
+    }
+    Ok(())
+}

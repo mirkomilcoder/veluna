@@ -83,6 +83,11 @@ pub(super) fn run_outside(outside: Outside) {
             page,
             point: (point.x, point.y),
         }),
+        Outside::CompanionMenu(request) => {
+            if let Some(next) = super::companion::run_menu(*request) {
+                run_outside(next);
+            }
+        }
         Outside::FileMenu { gfx, look, menu: ready } => {
             use crate::file_menu::{Choice, rows, run};
             use veluna_shell::desktop_view::{self, Task};
