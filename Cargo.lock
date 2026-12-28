@@ -4620,6 +4620,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "veluna-ai"
+version = "0.3.9"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "windows",
+]
+
+[[package]]
 name = "veluna-config"
 version = "0.3.9"
 dependencies = [

@@ -1,0 +1,23 @@
+[package]
+name = "veluna-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Already in the tree for the updates and the weather. The answer is read on
+# a runtime of the caller's own worker thread, so that Stop closes the
+# connection at once instead of after the next piece of text.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy"] }
+tokio = { version = "1", default-features = false, features = ["rt", "time", "net", "sync"] }
+serde.workspace = true
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security_Credentials",
+    "Win32_System_SystemInformation",
+] }
