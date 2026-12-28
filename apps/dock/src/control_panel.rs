@@ -1596,7 +1596,10 @@ impl ControlPanel {
             p.rounded(PAD, middle - 18.0, 36.0, 36.0, 18.0, BLUE)?;
             p.wifi(network.bars, PAD + 18.0, middle, 17.0, Ink::Light)?;
             let left = PAD + 46.0;
-            let button = WIDTH - PAD - 62.0;
+            // The words are a little wider in bold than measured.
+            let words = p.gfx.text_width(text::DISCONNECT(), p.scale, 13.5)? / p.scale;
+            let wide = (words * 1.08 + 26.0).max(62.0);
+            let button = WIDTH - PAD - wide;
             let room = button - 8.0 - left;
             p.label(&network.name, left, middle - 8.0, 14.0, true, room)?;
             let safety = if network.security == Security::Open {
@@ -1605,9 +1608,9 @@ impl ControlPanel {
                 text::CONNECTED_SAFE()
             };
             p.soft(safety, left, middle + 9.0, room)?;
-            p.rounded(button, middle - 15.0, 62.0, 30.0, 15.0, p.wash(51))?;
-            p.hit(Act::Disconnect, button, middle - 15.0, 62.0, 30.0, 15.0)?;
-            p.centered_bold(text::DISCONNECT(), button + 31.0, middle)?;
+            p.rounded(button, middle - 15.0, wide, 30.0, 15.0, p.wash(51))?;
+            p.hit(Act::Disconnect, button, middle - 15.0, wide, 30.0, 15.0)?;
+            p.centered_bold(text::DISCONNECT(), button + wide / 2.0, middle)?;
             top += 54.0;
             p.rounded(PAD, top, WIDTH - PAD * 2.0, 1.0, 0.5, p.wash(46))?;
             top += 6.0;

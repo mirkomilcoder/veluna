@@ -2734,7 +2734,9 @@ fn tour_of_the_bar() -> Result<()> {
         look.status.network = Network::Wifi { bars: 4, has_internet: true };
         look.status.volume = Some(Volume { muted: false, level: 2, percent: 42 });
         look.input = Some("UZ".into());
+        let started = Instant::now();
         bar.apply_look(&gfx, look)?;
+        eprintln!("the bar drawn in {:?}", started.elapsed());
         settle(Duration::from_millis(600));
         let mut area = bar.bounds;
         area.bottom += 60;

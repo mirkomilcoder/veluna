@@ -259,6 +259,16 @@ fn tour() -> Result<()> {
         panel.build(&gfx, Entrance::None)?;
         settle(MOMENT);
         shoot(&panel, "4-royxat")?;
+        for (language, name) in [
+            (veluna_config::Language::Uz, "4-uz"),
+            (veluna_config::Language::Ru, "4-ru"),
+            (veluna_config::Language::En, "4-en"),
+        ] {
+            crate::strings::set_language(language);
+            panel.build(&gfx, Entrance::None)?;
+            settle(MOMENT);
+            shoot(&panel, name)?;
+        }
 
         // A network with a password asks for it; the button waits for 8.
         let home = Act::Network(b"Uyim".to_vec());
@@ -540,12 +550,21 @@ fn tour_of_the_glass() -> Result<()> {
             scale: 1.25,
             size: FULL,
         };
+        // The longest words of each language have to fit.
+        let language = match name.as_str() {
+            "g1" => veluna_config::Language::Uz,
+            "g2" => veluna_config::Language::Ru,
+            _ => veluna_config::Language::En,
+        };
+        crate::strings::set_language(language);
+        let started = Instant::now();
         let mut panel = ControlPanel::open(&gfx, place, Page::Main, None, Vec::new())?;
+        eprintln!("{name}: opened in {:?}", started.elapsed());
         settle(MOMENT);
         panel.state = Snapshot {
             ready: true,
             wifi: Some(true),
-            bluetooth: Some(true),
+            bluetooth: Some(name != "g2"),
             brightness: Some(64),
             ..Snapshot::default()
         };

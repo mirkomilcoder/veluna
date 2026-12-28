@@ -53,7 +53,7 @@ jobs:
         run: |
           mkdir -p shots
           export VELUNA_SHOTS="$(cygpath -w "$PWD/shots")"
-          cargo test -p veluna tour -- --ignored --test-threads=1
+          cargo test -p veluna tour -- --ignored --test-threads=1 --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -77,7 +77,7 @@ jobs:
           mkdir -p shots
           export VELUNA_SHOTS="$(cygpath -w "$PWD/shots")"
           cargo test -p veluna --no-run
-          cargo test -p veluna tour -- --ignored --test-threads=1 || true
+          cargo test -p veluna tour -- --ignored --test-threads=1 --nocapture || true
       - uses: actions/upload-artifact@v4
         with:
           name: rasmlar
