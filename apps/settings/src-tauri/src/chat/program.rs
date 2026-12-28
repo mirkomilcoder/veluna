@@ -253,7 +253,7 @@ fn start(
                 continue;
             };
             let listener = present();
-            match hear(&value, &listener, &asked, &input) {
+            match hear(&value, &*listener, &asked, &input) {
                 Some(result) => {
                     open = false;
                     listener.finish(result.err());

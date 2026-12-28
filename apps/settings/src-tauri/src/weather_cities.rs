@@ -1,4 +1,5 @@
 //! Explicit city searches only: one bounded request, no background discovery.
+use veluna_config::WeatherCity;
 use serde::Deserialize;
 use std::{
     io::Read,
@@ -8,7 +9,6 @@ use std::{
     },
     time::Duration,
 };
-use veluna_config::WeatherCity;
 
 #[derive(Default)]
 pub struct CitySearch(Arc<AtomicBool>);

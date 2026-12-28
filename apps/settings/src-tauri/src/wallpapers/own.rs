@@ -232,9 +232,9 @@ pub async fn own_wallpaper_selection() -> Option<String> {
             unsafe { text.0.to_string() }.map_err(|error| error.to_string())
         })
         .ok()?;
-        names(&root)
-            .into_iter()
-            .find(|name| root.join(name).to_string_lossy().to_lowercase() == current.to_lowercase())
+        names(&root).into_iter().find(|name| {
+            root.join(name).to_string_lossy().to_lowercase() == current.to_lowercase()
+        })
     })
     .await
     .ok()
@@ -256,14 +256,7 @@ mod tests {
         }
         assert_eq!(names(&root), ["a.webp", "b2.PNG", "b10.jpg"]);
         assert!(resolve(&root, "a.webp").is_ok());
-        for name in [
-            "",
-            "..",
-            "notes.txt",
-            "../a.webp",
-            ".\\a.webp",
-            "C:\\a.webp",
-        ] {
+        for name in ["", "..", "notes.txt", "../a.webp", ".\\a.webp", "C:\\a.webp"] {
             assert!(resolve(&root, name).is_err(), "{name}");
         }
         // Inside the folder already: no second copy.

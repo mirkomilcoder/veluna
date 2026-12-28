@@ -189,7 +189,7 @@ fn said(format: ApiFormat, data: &str) -> Said {
 /// Asks on a thread of its own; it ends by itself once the user stops it.
 pub fn ask(config: Config, lines: Vec<Line>, listener: Arc<dyn Audience>) {
     std::thread::spawn(move || {
-        let result = stream(&config, &lines, &listener);
+        let result = stream(&config, &lines, &*listener);
         listener.finish(result.err());
     });
 }

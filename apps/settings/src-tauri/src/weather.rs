@@ -1,5 +1,6 @@
 //! Foreground, one-shot Windows location. The Dock never borrows Settings'
 //! identity/permission: only an approximate fix crosses the config boundary.
+use veluna_config::{WeatherCity, WeatherLocation};
 use serde::Serialize;
 use std::{
     sync::{
@@ -10,7 +11,6 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::State;
-use veluna_config::{WeatherCity, WeatherLocation};
 use windows::{
     Devices::Geolocation::{GeolocationAccessStatus, Geolocator, PositionAccuracy},
     Foundation::TimeSpan,
