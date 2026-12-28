@@ -657,9 +657,12 @@ impl MenuBar {
     }
 
     /// Renew the host sample without rebuilding an open island or its controls.
-    pub fn refresh_backdrops(&self, gfx: &Gfx) -> Result<()> {
+    pub fn refresh_backdrops(&mut self, gfx: &Gfx) -> Result<()> {
         gfx.refresh_window_backdrops(self.hwnd, &self.surface)?;
-        for mirror in &self.mirrors {
+        if let Some((screen, scale)) = self.look.as_ref().map(|look| (look.screen, look.scale)) {
+            self.keep_wall(screen, scale, true);
+        }
+        for mirror in &mut self.mirrors {
             mirror.refresh_backdrops(gfx)?;
         }
         Ok(())
@@ -675,6 +678,28 @@ impl MenuBar {
         Ok(())
     }
 
+    /// Keeps the bar's own glass while what is behind the bar is known.
+    fn keep_wall(&mut self, screen: RECT, scale: f32, again: bool) {
+        if self.hide_setting
+            || self.smart
+            || crate::wallpaper::playing()
+            || veluna_shell::performance::light()
+            || !appearance::menu_bar().glass.is_translucent()
+        {
+            self.wall.forget();
+        } else {
+            self.wall.want(self.hwnd, screen, scale, again);
+        }
+    }
+
+    /// The wallpaper behind the bar has been read.
+    pub fn wall_read(&mut self, gfx: &Gfx) -> Result<()> {
+        if self.wall.take() {
+            self.refresh(gfx)?;
+        }
+        Ok(())
+    }
+
     /// Redraws the bar if anything it shows has changed.
     pub fn refresh(&mut self, gfx: &Gfx) -> Result<()> {
         if let Some(mirror) = &self.mirror {
@@ -684,6 +709,12 @@ impl MenuBar {
                     // And its own pressed button.
                     look.held = self.held;
                     look.shelf_dropping = self.shelf_dropping;
+                    // Another display has another wallpaper.
+                    self.keep_wall(look.screen, look.scale, false);
+                    look.wall = self.wall.generation();
+                    if let Some(light) = self.wall.light(look.tint) {
+                        look.light = light;
+                    }
                     self.apply_look(gfx, look)
                 }
                 None => Ok(()),
@@ -721,7 +752,9 @@ impl MenuBar {
         let tint = self.window_color.filter(|_| self.widgets.window_tint);
         let shown = self.visible && (!self.auto_hide || self.revealed);
         self.sync_input_timer(shown, input.is_some());
+        self.keep_wall(monitor.screen, monitor.scale, false);
         let look = Look {
+            wall: self.wall.generation(),
             tray: self
                 .tray
                 .as_ref()
@@ -737,7 +770,9 @@ impl MenuBar {
             screen: monitor.screen,
             scale: monitor.scale,
             material: appearance.material,
-            light: tint.map_or(appearance.light, veluna_shell::sample::is_light),
+            light: self.wall.light(tint).unwrap_or_else(|| {
+                tint.map_or(appearance.light, veluna_shell::sample::is_light)
+            }),
             glass: appearance.glass,
             tint,
             app_name: self.app_name.clone(),

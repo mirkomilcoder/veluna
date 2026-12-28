@@ -15,8 +15,7 @@ use windows::{UI::Composition::VisualCollection, core::Interface};
 use windows_numerics::{Vector2, Vector3};
 
 use super::{
-    Act, ControlPanel, Entrance, GEAR, List, PAD, Painter, SPACE, Side, content_size, glyph, text,
-    white,
+    Act, BLUE, ControlPanel, Entrance, GEAR, List, PAD, Painter, SPACE, Side, content_size, glyph, text,
 };
 use crate::{
     gfx::{Gfx, Ink},
@@ -302,7 +301,7 @@ impl ControlPanel {
         if let Some(hit) = p.hits.last_mut() {
             hit.name = Some(text::SETTINGS().into());
         }
-        p.symbol(GEAR, gear, middle, 14.0, Ink::Light, 0.9)?;
+        p.symbol(GEAR, gear, middle, 14.0, p.ink(), 0.9)?;
         let mut room = gear - 20.0 - PAD;
         if self.notices.cards.is_empty() {
             p.centered(text::NO_NOTICES(), WIDTH / 2.0, top + HEAD + 20.0, 13.0, WIDTH - PAD * 2.0)?;
@@ -310,7 +309,7 @@ impl ControlPanel {
             let label = text::CLEAR();
             let width = p.gfx.text_width(label, p.scale, 12.0)? / p.scale + 24.0;
             let left = gear - 21.0 - width;
-            p.rounded(left, middle - 13.0, width, 26.0, 13.0, white(40))?;
+            p.rounded(left, middle - 13.0, width, 26.0, 13.0, p.wash(40))?;
             p.hit(Act::ClearAll, left, middle - 13.0, width, 26.0, 13.0)?;
             p.centered(label, left + width / 2.0, middle, 12.0, width)?;
             room = left - 8.0 - PAD;
@@ -379,10 +378,10 @@ impl ControlPanel {
             let x = WIDTH - PAD - offset;
             p.hit(act.clone(), x - 13.0, middle - 13.0, 26.0, 26.0, 13.0)?;
             match act {
-                Act::Today => p.rounded(x - 3.0, middle - 3.0, 6.0, 6.0, 3.0, white(210))?,
+                Act::Today => p.rounded(x - 3.0, middle - 3.0, 6.0, 6.0, 3.0, p.wash(210))?,
                 Act::Month(by) => {
                     let arrow = if by < 0 { '\u{E76B}' } else { '\u{E76C}' };
-                    p.symbol(arrow, x, middle, 12.0, Ink::Light, 0.9)?;
+                    p.symbol(arrow, x, middle, 12.0, p.ink(), 0.9)?;
                 }
                 _ => {}
             }
@@ -392,7 +391,7 @@ impl ControlPanel {
         let center = |column: usize| EDGE + cell * (column as f32 + 0.5);
         for column in 0..7 {
             let name = weekday(first + column as u32);
-            let label = p.gfx.text_brush_sized(&name, p.scale, 11.0, true, Ink::Light)?;
+            let label = p.gfx.text_brush_sized(&name, p.scale, 11.0, true, p.ink())?;
             p.brush(&label, center(column) - label.width / p.scale / 2.0, top + HEAD + WEEKDAYS / 2.0 - 1.0)?
                 .SetOpacity(0.62)?;
         }
@@ -402,9 +401,9 @@ impl ControlPanel {
             let y = top + HEAD + WEEKDAYS + DAY * ((index / 7) as f32 + 0.5);
             let now = ours && (year, month, day) == (this_year, this_month, this_day);
             if now {
-                p.rounded(x - 13.0, y - 13.0, 26.0, 26.0, 13.0, white(255))?;
+                p.rounded(x - 13.0, y - 13.0, 26.0, 26.0, 13.0, BLUE)?;
             }
-            let ink = if now { Ink::Accent } else { Ink::Light };
+            let ink = if now { Ink::Light } else { p.ink() };
             let label = p.gfx.text_brush_sized(&day.to_string(), p.scale, 13.0, now, ink)?;
             let weekend = (first + column as u32) % 7 >= 5;
             let opacity = match (now, ours, weekend) {
@@ -423,7 +422,7 @@ impl Card {
     fn draw(&self, p: &mut Painter, y: f32) -> Result<()> {
         let notice = &self.notice;
         let width = WIDTH - EDGE * 2.0;
-        p.rounded(EDGE, y, width, self.height, 18.0, white(30))?;
+        p.rounded(EDGE, y, width, self.height, 18.0, p.wash(30))?;
         p.hit(Act::Notice(notice.id), EDGE, y, width, self.height, 18.0)?;
         let (x, top) = (EDGE + 12.0, y + 12.0);
         if let Some(icon) = &self.icon {
@@ -431,8 +430,8 @@ impl Card {
             let brush = p.gfx.icon_brush(icon, side as u32)?;
             add_visual(&p.gfx.compositor, &p.layers, &brush.cast()?, p.px(x), p.px(top), side, side)?;
         } else {
-            p.rounded(x, top, ICON, ICON, 9.0, white(44))?;
-            p.symbol(glyph::NOTIFICATIONS, x + ICON / 2.0, top + ICON / 2.0, 16.0, Ink::Light, 1.0)?;
+            p.rounded(x, top, ICON, ICON, 9.0, p.wash(44))?;
+            p.symbol(glyph::NOTIFICATIONS, x + ICON / 2.0, top + ICON / 2.0, 16.0, p.ink(), 1.0)?;
         }
         let left = EDGE + TEXT;
         let cross = WIDTH - EDGE - 17.0;
@@ -446,7 +445,7 @@ impl Card {
                 &notice.body,
                 p.scale,
                 BODY_SIZE,
-                Ink::Light,
+                p.ink(),
                 ROOM * p.scale,
                 BODY_LINES,
             )?;
@@ -454,7 +453,7 @@ impl Card {
             p.brush(&label, left, middle)?.SetOpacity(0.88)?;
         }
         p.hit(Act::Dismiss(notice.id), cross - 11.0, y + 6.0, 22.0, 22.0, 11.0)?;
-        p.symbol('\u{E711}', cross, y + 17.0, 9.0, Ink::Light, 0.75)
+        p.symbol('\u{E711}', cross, y + 17.0, 9.0, p.ink(), 0.75)
     }
 }
 

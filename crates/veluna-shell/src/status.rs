@@ -628,8 +628,29 @@ pub fn watch_privacy(hwnd: isize, message: u32) -> Option<crate::watch::Registry
     crate::watch::RegistryWatch::new(CONSENT_STORE, true, hwnd, message)
 }
 
+/// Whether an app that began using a device at `start` (a `FILETIME`) and never
+/// said that it stopped may still use it. An app that crashed, or a PC that
+/// lost power, leaves such a record for good, and the sign stayed on forever:
+/// nothing outlives a restart, nor its own process.
+fn still_in_use(start: u64, booted: u64, program: Option<&str>) -> bool {
+    start != 0
+        && start >= booted
+        && program.is_none_or(|key| crate::tracker::may_be_running(&key.replace('#', r"\")))
+}
+
+/// When Windows started, as a `FILETIME`, a little early to be safe.
+fn boot_time() -> u64 {
+    use windows::Win32::System::SystemInformation::{GetSystemTimeAsFileTime, GetTickCount64};
+    const MINUTE: u64 = 60 * 10_000_000;
+    // SAFETY: Plain readings of the clock.
+    let (now, up) = unsafe { (GetSystemTimeAsFileTime(), GetTickCount64()) };
+    let now = (u64::from(now.dwHighDateTime) << 32) | u64::from(now.dwLowDateTime);
+    now.saturating_sub(up * 10_000).saturating_sub(5 * MINUTE)
+}
+
 /// An app is using `capability` while its key has a start time and no stop
-/// time. Store apps have a key each; desktop programs sit under `NonPackaged`.
+/// time. Store apps have a key each; desktop programs sit under `NonPackaged`,
+/// named by their path with `#` for each `\`.
 fn capability_in_use(capability: &str) -> bool {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_QWORD, RegCloseKey, RegEnumKeyExW,
@@ -637,7 +658,8 @@ fn capability_in_use(capability: &str) -> bool {
     };
     use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-    let in_use = |parent: HKEY, path: &str| -> bool {
+    let booted = boot_time();
+    let in_use = |parent: HKEY, path: &str, desktop: bool| -> bool {
         let mut key = HKEY::default();
         // SAFETY: Read-only registry walk; every opened key is closed.
         unsafe {
@@ -679,8 +701,11 @@ fn capability_in_use(capability: &str) -> bool {
                     .is_ok()
                     .then_some(time)
                 };
-                if read(w!("LastUsedTimeStart")).is_some_and(|start| start != 0)
-                    && read(w!("LastUsedTimeStop")) == Some(0)
+                let program =
+                    desktop.then(|| String::from_utf16_lossy(&name[..len as usize]));
+                if read(w!("LastUsedTimeStop")) == Some(0)
+                    && read(w!("LastUsedTimeStart"))
+                        .is_some_and(|start| still_in_use(start, booted, program.as_deref()))
                 {
                     found = true;
                     break;
@@ -693,5 +718,26 @@ fn capability_in_use(capability: &str) -> bool {
     let base = format!(
         r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{capability}"
     );
-    in_use(HKEY_CURRENT_USER, &base) || in_use(HKEY_CURRENT_USER, &format!(r"{base}\NonPackaged"))
+    in_use(HKEY_CURRENT_USER, &base, false)
+        || in_use(HKEY_CURRENT_USER, &format!(r"{base}\NonPackaged"), true)
+}
+
+#[cfg(test)]
+mod privacy_tests {
+    use super::{boot_time, still_in_use};
+
+    #[test]
+    fn a_crashed_app_no_longer_holds_the_microphone() {
+        let booted = boot_time();
+        assert!(booted > 0);
+        let own = std::env::current_exe().unwrap_or_default();
+        let own = own.to_string_lossy().replace('\\', "#");
+        // This very program runs; one that ended or began before the last
+        // start of Windows does not.
+        assert!(still_in_use(booted + 1, booted, Some(&own)));
+        assert!(still_in_use(booted + 1, booted, None));
+        assert!(!still_in_use(booted + 1, booted, Some("C:#Apps#gone-veluna.exe")));
+        assert!(!still_in_use(booted - 1, booted, Some(&own)));
+        assert!(!still_in_use(0, 0, None));
+    }
 }

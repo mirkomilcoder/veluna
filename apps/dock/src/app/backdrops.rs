@@ -26,7 +26,7 @@ impl App {
                 .refresh_window_backdrops(self.visual, &stage.scene.root)?;
         }
         self.refresh_dock_mirror_backdrops()?;
-        if let Some(bar) = &self.menubar {
+        if let Some(bar) = &mut self.menubar {
             bar.refresh_backdrops(&self.gfx)?;
         }
         if let Some(preview) = &self.preview {

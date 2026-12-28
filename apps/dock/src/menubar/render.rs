@@ -20,14 +20,15 @@ use windows_numerics::{Vector2, Vector3};
 use crate::{
     appearance,
     gfx::{Gfx, Ink, LabelBrush},
+    glass::Tile,
     scene::Theme,
 };
 
 use super::{
     Action, CIRCLE_GAP, CIRCLE_LINE, HEIGHT, HIT_SLOP, ICON_DIP, ICON_MARGIN, ICON_PRESSED_INSET,
     ISLAND_EXPANDED_WIDTH, ITEM_GAP, Island, IslandAction, IslandHit, Look, MONITOR_COLUMN_GAP,
-    MONITOR_FONT, MONITOR_TUCK, MenuBar, PANEL_GAP, PANEL_RADIUS, PANEL_SHADOW_MARGIN,
-    PLAYER_CARD_WIDTH, SIDE_MARGIN, Span, animate_scale,
+    MONITOR_FONT, MONITOR_TUCK, MenuBar, PANEL_GAP, PANEL_RADIUS, PANEL_SHADOW_MARGIN, PILL_INSET,
+    PILL_PAD, PLAYER_CARD_WIDTH, SIDE_MARGIN, Span, animate_scale,
     controls::{volume_popover_layout, volume_span_under},
     glyph, icon_side,
     island::{
@@ -50,6 +51,8 @@ const QUOTE_LEAST: f32 = 90.0;
 /// How far the app's name rises above the middle of the bar, in DIPs: the
 /// letters sit about this low in their line box at the bar's 13 DIP size.
 const NAME_LIFT: f32 = 1.2;
+/// The dot shown while an app uses the microphone or camera.
+const DOT: f32 = 7.0;
 /// How long the grown notch takes to open.
 const OPENING: Duration = Duration::from_millis(280);
 
@@ -160,7 +163,12 @@ impl MenuBar {
         // Clear, as in macOS Tahoe: the wallpaper itself, with a breath of
         // shade from the top edge so white text holds over a bright one.
         let clear = look.tint.is_none() && look.glass.is_translucent();
-        let fills = if clear {
+        // Its own glass goes in last, under everything, once it is known where
+        // the capsules in it are.
+        let own = look.wall != 0;
+        let fills = if own {
+            Vec::new()
+        } else if clear {
             let shade = c.CreateLinearGradientBrush()?;
             shade.SetStartPoint(Vector2::new(0.0, 0.0))?;
             shade.SetEndPoint(Vector2::new(0.0, 1.0))?;
@@ -180,6 +188,7 @@ impl MenuBar {
                 .map_or(theme, |color| theme.tinted(color))
                 .fills(gfx)?
         };
+        let mut bed = c.CreateSpriteVisual()?;
         for brush in &fills {
             let fill = c.CreateSpriteVisual()?;
             fill.SetSize(Vector2 {
@@ -188,6 +197,7 @@ impl MenuBar {
             })?;
             fill.SetBrush(brush)?;
             layers.InsertAtTop(&fill)?;
+            bed = fill;
         }
 
         // `lift` raises an item above the middle of the bar.
@@ -357,11 +367,12 @@ impl MenuBar {
             )?,
             Action::Clock,
         ));
+        // The state of the PC at a glance, together in one capsule.
+        let grouped = items.len();
         items.push((
             gfx.control_center_brush(size * 0.82, ink)?,
             Action::QuickSettings,
         ));
-        items.push((symbol(&[(glyph::SEARCH, 1.0)])?, Action::Search));
         // Airplane mode always shows, also while Wi-Fi was turned back on in it.
         if status.airplane && status.network != Network::Airplane {
             items.push((symbol(&[(glyph::AIRPLANE, 1.0)])?, Action::Network));
@@ -426,6 +437,8 @@ impl MenuBar {
             };
             items.push((item, Action::AccessoryIndicator));
         }
+        let grouped = grouped..items.len();
+        items.push((symbol(&[(glyph::SEARCH, 1.0)])?, Action::Search));
         if let Some(language) = &look.input {
             items.push((gfx.input_brush(language, size, ink)?, Action::InputLanguage));
         }
@@ -459,7 +472,15 @@ impl MenuBar {
             }
         }
         let mut speaker = None;
+        let mut pill = Span::default();
         for (index, (item, action)) in items.iter().enumerate() {
+            // Room for the capsule's round ends.
+            if index == grouped.start || index == grouped.end {
+                right -= px(PILL_PAD) - px(3.0);
+            }
+            if index == grouped.start {
+                pill.right = right + px(PILL_PAD);
+            }
             // The first item answers up to the corner of the screen.
             let zone_right = if index == 0 { width } else { right };
             if let Some((_, label)) = battery_label
@@ -487,7 +508,27 @@ impl MenuBar {
                     None,
                 )?;
             }
-            place(&layers, item, left, 0.0)?;
+            // A small lit dot, as on a phone: seen, and never in the way.
+            if let Some(color) = match action {
+                Action::Microphone => Some(rgba(255, 159, 10, 255)),
+                Action::Camera => Some(rgba(48, 209, 88, 255)),
+                _ => None,
+            } {
+                let dot = px(DOT);
+                add_rounded_box(
+                    c,
+                    &layers,
+                    ((left + right - dot) / 2.0).round(),
+                    ((height - dot) / 2.0).round(),
+                    dot,
+                    dot,
+                    dot / 2.0,
+                    color,
+                    None,
+                )?;
+            } else {
+                place(&layers, item, left, 0.0)?;
+            }
             if *action == Action::Sound {
                 speaker = Some((left, left + item.width));
             }
@@ -496,7 +537,42 @@ impl MenuBar {
             if *action != Action::AccessoryIndicator {
                 self.zones.push((left - reach, zone_right + reach, *action));
             }
+            if index + 1 == grouped.end {
+                pill.left = left - px(PILL_PAD);
+            }
             right = left - gap;
+        }
+        let pill = Tile {
+            left: pill.left,
+            top: px(PILL_INSET),
+            width: pill.width(),
+            height: height - px(PILL_INSET) * 2.0,
+            radius: height / 2.0 - px(PILL_INSET),
+        };
+        if own
+            && let Some(brush) = self.wall.draw(gfx, height, scale, look.tint, &[pill])?
+        {
+            let glass = add_visual(c, &layers, &brush.cast()?, 0.0, 0.0, width, height)?;
+            layers.Remove(&glass)?;
+            layers.InsertAtBottom(&glass)?;
+        } else {
+            let (visual, _) = retained_rounded_box(
+                c,
+                &layers,
+                pill.left,
+                pill.top,
+                pill.width,
+                pill.height,
+                pill.radius,
+                pressed_fill(look.light),
+                None,
+            )?;
+            visual.SetOpacity(0.7)?;
+            layers.Remove(&visual)?;
+            match fills.is_empty() {
+                true => layers.InsertAtBottom(&visual)?,
+                false => layers.InsertAbove(&visual, &bed)?,
+            }
         }
 
         // From the screen's edge, as macOS's Apple menu, so a flick of the

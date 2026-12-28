@@ -34,6 +34,7 @@ mod status_menu;
 mod status_tip;
 mod usage_capsules;
 mod visibility;
+mod wall;
 mod window;
 
 #[cfg(test)]
@@ -98,6 +99,10 @@ pub use status_menu::StatusMenu;
 const HEIGHT: f32 = 28.0;
 const SIDE_MARGIN: f32 = 14.0;
 const ITEM_GAP: f32 = 16.0;
+/// The capsule around the status icons: how far it reaches past them, and
+/// how far it stays from the bar's edges.
+const PILL_PAD: f32 = 10.0;
+const PILL_INSET: f32 = 3.0;
 /// Left margin and spacing for the system-menu icon before the app's name,
 /// tuned to match macOS's Apple menu spacing (issue #177).
 const ICON_MARGIN: f32 = 24.0;
@@ -173,6 +178,8 @@ const PANEL_CLOSE_DONE: u32 = WM_APP + 36;
 /// Deferred shrink of the bar HWND after a popup closes, so WinRT's
 /// `Compositor` commits the bar-only tree before `SetWindowPos` reduces height.
 const SHRINK_WINDOW: u32 = WM_APP + 55;
+/// The wallpaper behind the bar has been read (see `wall`).
+const WALL_READ: u32 = WM_APP + 58;
 const ACCESSORIES_CHANGED: u32 = WM_APP + 30;
 /// Starts dragging a file of the shelf out (`wParam`: its id), from the
 /// window's own message so no dock state is borrowed during the drag.
@@ -404,6 +411,8 @@ struct Look {
     app_name: String,
     /// The colour of the maximized window under the bar, while tinting.
     tint: Option<[u8; 3]>,
+    /// The wallpaper its glass is made of (see `wall`); 0 for Windows' blur.
+    wall: u32,
     /// The app in front is on another display: its name shows dimmed here,
     /// as macOS does on the menu bars of the other displays.
     dim_app: bool,
@@ -1043,6 +1052,8 @@ pub struct MenuBar {
     /// The maximized window the bar takes its colour from, and that colour.
     window_source: isize,
     window_color: Option<[u8; 3]>,
+    /// The glass the bar itself is made of.
+    wall: wall::Wall,
     visual_height: i32,
     triggers_span: Span,
     /// Where the live island (`crate::live`) stands, or the song's it goes under.
@@ -1130,6 +1141,8 @@ pub enum IslandSection {
 
 /// What reaches a copy of the bar on another display (see `mirror_proc`).
 pub enum MirrorEvent {
+    /// The wallpaper behind it has been read.
+    WallRead,
     /// Button down: a seek or volume drag may start.
     Press(f32, f32),
     /// Button up: ends a drag, or else is a click.

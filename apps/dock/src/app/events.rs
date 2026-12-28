@@ -448,6 +448,7 @@ pub fn menu_bar_mirror_event(hwnd: HWND, event: crate::menubar::MirrorEvent) -> 
         primary.with_bar(&gfx, hwnd.0 as isize, |bar| {
             match event {
                 MirrorEvent::DpiChanged => {}
+                MirrorEvent::WallRead => bar.wall_read(&gfx)?,
                 MirrorEvent::Context(x, y) => context = Some((x, y)),
                 MirrorEvent::Press(x, y) => {
                     bar.press_shelf(x, y);
@@ -882,6 +883,13 @@ pub fn menu_bar_island_hover_tick() {
                 None => Ok(()),
             }
         }
+    });
+}
+
+pub fn menu_bar_wall_read() {
+    with_app("menu bar glass", |app| match &mut app.menubar {
+        Some(bar) => bar.wall_read(&app.gfx),
+        None => Ok(()),
     });
 }
 

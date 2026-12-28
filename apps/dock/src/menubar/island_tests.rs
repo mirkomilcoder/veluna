@@ -2677,3 +2677,69 @@ fn native_quote_keeps_clear_of_the_island_and_the_icons() -> Result<()> {
     assert!(bar.zones.iter().all(|zone| zone.2 != Action::Quote));
     Ok(())
 }
+
+/// The bar over Veluna's wallpapers, with everything it can show made up. The
+/// wallpaper itself is changed only on GitHub's machine.
+#[test]
+#[ignore = "shows the bar on this screen"]
+fn tour_of_the_bar() -> Result<()> {
+    use crate::control_panel::tour::{prepare, settle, shoot_area, wallpaper};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
+    };
+    if std::env::var_os("CI").is_none() {
+        return Ok(());
+    }
+    let _queue = prepare()?;
+    let gfx = Gfx::new()?;
+    for (number, tint) in [(1, None), (2, None), (8, None), (1, Some([31, 32, 32])), (3, Some([250; 3]))] {
+        let mut path: Vec<u16> = std::fs::canonicalize(wallpaper(number))?
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .encode_utf16()
+            .collect();
+        path.push(0);
+        // SAFETY: The path lives through the call.
+        unsafe {
+            SystemParametersInfoW(
+                SPI_SETDESKWALLPAPER,
+                0,
+                Some(path.as_mut_ptr().cast()),
+                SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+            )?;
+        }
+        settle(Duration::from_secs(2));
+        let mut bar = MenuBar::create(&gfx, false, false, MenuBarWidgets {
+            window_tint: true,
+            ..MenuBarWidgets::default()
+        })?;
+        bar.app_name = "Chrome".into();
+        bar.window_color = tint;
+        bar.set_visible(true)?;
+        for _ in 0..40 {
+            settle(Duration::from_millis(100));
+            bar.wall_read(&gfx)?;
+        }
+        let mut look = bar.look.clone().unwrap_or_else(|| unreachable!());
+        eprintln!("{number}: glass {}, light {}", look.wall, look.light);
+        look.battery = Some(Battery {
+            percent: 83,
+            charging: false,
+            saver: false,
+        });
+        look.status.battery_percentage = true;
+        look.status.bluetooth_on = true;
+        look.status.airplane = true;
+        look.status.network = Network::Wifi { bars: 4, has_internet: true };
+        look.status.volume = Some(Volume { muted: false, level: 2, percent: 42 });
+        look.input = Some("UZ".into());
+        bar.apply_look(&gfx, look)?;
+        settle(Duration::from_millis(600));
+        let mut area = bar.bounds;
+        area.bottom += 60;
+        shoot_area(area, &format!("p{number}-{}", if tint.is_some() { "oyna" } else { "fon" }))?;
+        drop(bar);
+        settle(Duration::from_millis(300));
+    }
+    Ok(())
+}

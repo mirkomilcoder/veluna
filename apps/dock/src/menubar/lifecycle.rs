@@ -166,6 +166,7 @@ impl MenuBar {
             app_name: String::new(),
             window_source: 0,
             window_color: None,
+            wall: super::wall::Wall::default(),
             look: None,
             zones: Vec::new(),
             visible: true,

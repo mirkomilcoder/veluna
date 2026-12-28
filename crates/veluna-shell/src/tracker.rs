@@ -261,26 +261,45 @@ pub fn visible_rect(hwnd: isize) -> Option<RECT> {
 /// One process snapshot; only processes with the same file name are opened.
 #[must_use]
 pub fn is_running(app_id: &str) -> bool {
+    if app_id.starts_with(APPS_FOLDER) {
+        return false;
+    }
+    let Some(name) = file_name(app_id) else {
+        return false;
+    };
+    find_process(|running, pid| {
+        running == name && process_image(pid).is_some_and(|image| normalize_id(&image) == app_id)
+    })
+    .unwrap_or(false)
+}
+
+/// Whether any process has the file name of `path`; `true` when Windows does
+/// not tell. Unlike [`is_running`], also for a program that may not be opened.
+pub(crate) fn may_be_running(path: &str) -> bool {
+    file_name(path)
+        .and_then(|name| find_process(|running, _| running == name))
+        .unwrap_or(true)
+}
+
+/// The file name of a program, in lower case.
+fn file_name(path: &str) -> Option<String> {
+    std::path::Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_lowercase)
+}
+
+/// Whether `wanted` accepts a process, by its file name in lower case and its
+/// id; `None` when the processes cannot be listed.
+fn find_process(wanted: impl Fn(&str, u32) -> bool) -> Option<bool> {
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
     };
-    if app_id.starts_with(APPS_FOLDER) {
-        return false;
-    }
-    let Some(name) = std::path::Path::new(app_id)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .map(str::to_lowercase)
-    else {
-        return false;
-    };
     // SAFETY: The snapshot is closed below; `entry` has its size set and
     // belongs to it.
     unsafe {
-        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-            return false;
-        };
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
         let mut entry = PROCESSENTRY32W {
             dwSize: size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
@@ -293,14 +312,12 @@ pub fn is_running(app_id: &str) -> bool {
                 .iter()
                 .position(|&unit| unit == 0)
                 .unwrap_or(entry.szExeFile.len());
-            if String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase() == name {
-                found = process_image(entry.th32ProcessID)
-                    .is_some_and(|image| normalize_id(&image) == app_id);
-            }
+            let name = String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase();
+            found = wanted(&name, entry.th32ProcessID);
             more = Process32NextW(snapshot, &mut entry).is_ok();
         }
         let _ = CloseHandle(snapshot);
-        found
+        Some(found)
     }
 }
 

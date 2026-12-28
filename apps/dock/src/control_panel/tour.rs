@@ -408,3 +408,138 @@ fn notifications() -> Result<()> {
     settle(SECOND);
     shoot(&panel, "notices-dock")
 }
+
+/// One of the wallpapers that come with Veluna, by its number.
+pub(crate) fn wallpaper(number: u32) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../settings/wallpapers/desktop-0{number}.jpg"))
+}
+
+/// A window with a picture over the whole screen, to look at glass on it.
+struct Picture(HWND);
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        // SAFETY: Our own window.
+        unsafe {
+            let _ = DestroyWindow(self.0);
+        }
+    }
+}
+
+impl Picture {
+    fn show(screen: RECT, pixels: &[u8], width: i32, height: i32) -> Result<Self> {
+        use windows::Win32::Graphics::Gdi::StretchDIBits;
+        let (w, h) = (screen.right - screen.left, screen.bottom - screen.top);
+        // SAFETY: Our own window; the pixels outlive the call.
+        unsafe {
+            let window = Self(CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP,
+                screen.left,
+                screen.top,
+                w,
+                h,
+                None,
+                None,
+                None,
+                None,
+            )?);
+            let _ = ShowWindow(window.0, SW_SHOWNOACTIVATE);
+            settle(MOMENT);
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: width,
+                    biHeight: -height,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let dc = GetDC(Some(window.0));
+            StretchDIBits(
+                dc,
+                0,
+                0,
+                w,
+                h,
+                0,
+                0,
+                width,
+                height,
+                Some(pixels.as_ptr().cast()),
+                &info,
+                DIB_RGB_COLORS,
+                SRCCOPY,
+            );
+            ReleaseDC(Some(window.0), dc);
+            settle(MOMENT);
+            Ok(window)
+        }
+    }
+}
+
+/// The panel over a dark, a colourful, a light and a white screen, with
+/// everything it can show made up.
+#[test]
+#[ignore = "opens the panel over pictures on this screen"]
+fn tour_of_the_glass() -> Result<()> {
+    let _queue = prepare()?;
+    let gfx = Gfx::new()?;
+    let screen = system::monitor_rects().first().copied().unwrap_or_default();
+    let mut screens: Vec<(String, veluna_shell::icons::IconImage)> = Vec::new();
+    for number in [1, 2, 8] {
+        let bytes = std::fs::read(wallpaper(number))?;
+        if let Some(image) = veluna_shell::imagery::decode(&bytes, 1920, 64 << 20) {
+            screens.push((format!("g{number}"), image));
+        }
+    }
+    screens.push((
+        "g-oq".into(),
+        veluna_shell::icons::IconImage {
+            width: 64,
+            height: 36,
+            bgra: vec![250; 64 * 36 * 4],
+        },
+    ));
+    for (name, image) in screens {
+        let _behind = Picture::show(screen, &image.bgra, image.width as i32, image.height as i32)?;
+        let place = Place {
+            anchor: RECT {
+                left: screen.right - 260,
+                top: screen.top,
+                right: screen.right - 220,
+                bottom: screen.top + 35,
+            },
+            screen,
+            side: Side::Below,
+            scale: 1.25,
+            size: FULL,
+        };
+        let mut panel = ControlPanel::open(&gfx, place, Page::Main, None, Vec::new())?;
+        settle(MOMENT);
+        panel.state = Snapshot {
+            ready: true,
+            wifi: Some(true),
+            bluetooth: Some(true),
+            brightness: Some(64),
+            ..Snapshot::default()
+        };
+        panel.volume = Some(Volume {
+            muted: false,
+            level: 2,
+            percent: 42,
+        });
+        panel.build(&gfx, Entrance::None)?;
+        settle(MOMENT);
+        shoot(&panel, &format!("{name}-panel"))?;
+        drop(panel);
+        settle(MOMENT);
+    }
+    Ok(())
+}

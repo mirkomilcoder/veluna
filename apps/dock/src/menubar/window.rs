@@ -27,7 +27,7 @@ use super::{
     NOTICE_TIMER, PANEL_CLOSE_DONE, PANEL_CLOSE_TIMER, POINTER_TIMER, PROGRESS_TIMER,
     REGISTRY_CHANGED, SECONDS_TIMER, SHELF_DRAG, SHRINK_WINDOW, SPI_SETWORKAREA, STATUS_CHANGED,
     TICK, TICK_PENDING, TRACK_GAP_TIMER, TRAY_CHANGED, TRAY_REGISTRY_CHANGED, VOLUME_CAPTURE_LOST,
-    VOLUME_TIMER, WM_MOUSELEAVE, WM_POWERBROADCAST,
+    VOLUME_TIMER, WALL_READ, WM_MOUSELEAVE, WM_POWERBROADCAST,
 };
 
 /// Where a bar's window takes the pointer and where its popup's hook sees a
@@ -160,6 +160,7 @@ pub(super) unsafe extern "system" fn mirror_proc(
         PANEL_CLOSE_DONE => MirrorEvent::FinishPanelClose(Some(w.0)),
         SHRINK_WINDOW => MirrorEvent::FinishWindowShrink,
         DISMISS_ISLAND => MirrorEvent::Dismiss,
+        WALL_READ => MirrorEvent::WallRead,
         WM_DPICHANGED => MirrorEvent::DpiChanged,
         // Outside the dock's borrow: the drag runs its own message loop.
         SHELF_DRAG => {
@@ -288,6 +289,7 @@ pub(super) unsafe extern "system" fn bar_proc(
         // Outside the dock's borrow: the drag runs its own message loop.
         SHELF_DRAG => crate::shelf::drag_out(w.0 as u64),
         crate::shelf::CHANGED => app::menu_bar_shelf_changed(),
+        WALL_READ => app::menu_bar_wall_read(),
         REGISTRY_CHANGED => app::menu_bar_registry_changed(),
         ACCESSORIES_CHANGED => app::menu_bar_accessories_changed(),
         MEDIA_CHANGED => app::menu_bar_media_changed(),

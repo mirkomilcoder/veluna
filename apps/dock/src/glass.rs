@@ -24,6 +24,7 @@ use windows::Win32::{
 type Pixel = [f32; 3];
 
 /// A picture in linear light, `by` times smaller than the screen it shows.
+#[derive(Clone)]
 struct Small {
     width: usize,
     height: usize,
@@ -33,6 +34,7 @@ struct Small {
 
 /// What is behind the glass, in two blurred copies. A blurred picture needs
 /// few pixels: they are kept small, which makes the glass many times cheaper.
+#[derive(Clone)]
 pub struct Backdrop {
     width: usize,
     height: usize,
@@ -229,7 +231,8 @@ impl Backdrop {
         ))
     }
 
-    fn new(bgrx: &[u8], width: usize, height: usize, scale: f32) -> Self {
+    /// `bgrx` is what is behind the glass, top row first.
+    pub fn new(bgrx: &[u8], width: usize, height: usize, scale: f32) -> Self {
         let mut table = [0.0; 256];
         for (value, entry) in table.iter_mut().enumerate() {
             *entry = to_linear(value as u8);
@@ -246,10 +249,28 @@ impl Backdrop {
         .halved();
         Self {
             far: half.halved().blurred(FROST * scale),
-            near: half.blurred(1.2 * scale),
+            near: half.blurred(2.2 * scale),
             width,
             height,
             light: false,
+        }
+    }
+
+    /// The same glass with `color` in it, from 0 (none) to 1 (nothing else).
+    pub fn steeped(&self, color: [u8; 3], amount: f32) -> Self {
+        let color = color.map(to_linear);
+        let mix = |small: &Small| Small {
+            pixels: small
+                .pixels
+                .iter()
+                .map(|p| std::array::from_fn(|i| p[i] + (color[i] - p[i]) * amount))
+                .collect(),
+            ..*small
+        };
+        Self {
+            near: mix(&self.near),
+            far: mix(&self.far),
+            ..*self
         }
     }
 
@@ -302,6 +323,26 @@ impl Backdrop {
         }
     }
 
+    /// Puts `tiles` into glass already drawn, as drops standing out of it: a
+    /// touch brighter, with a rim of their own.
+    pub fn raise(&self, tiles: &[Tile], scale: f32, image: &mut IconImage) {
+        let glow = if self.light { 0.34 } else { 0.10 };
+        for tile in tiles {
+            self.fill(tile, scale, &mut image.bgra);
+            let (columns, rows) = self.rows(tile, 0.0);
+            for y in rows {
+                for x in columns.clone() {
+                    let (inside, ..) = tile.edge(x as f32 + 0.5, y as f32 + 0.5);
+                    let cover = (inside + 0.5).clamp(0.0, 1.0) * glow;
+                    let at = (y * self.width + x) * 4;
+                    for value in &mut image.bgra[at..at + 3] {
+                        *value += ((255 - *value) as f32 * cover) as u8;
+                    }
+                }
+            }
+        }
+    }
+
     fn rows(&self, tile: &Tile, margin: f32) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
         let span = |from: f32, to: f32, size: usize| {
             (from.floor().max(0.0) as usize).min(size)..(to.ceil().max(0.0) as usize).min(size)
@@ -344,7 +385,7 @@ impl Backdrop {
         let half = tile.width.min(tile.height) / 2.0;
         // The curved part of the glass, and how far it can throw a ray.
         let bevel = (17.0 * scale).min(half * 0.8);
-        let throw = 34.0 * scale;
+        let throw = (34.0 * scale).min(half * 0.85);
         let line = 1.0 * scale;
         let srgb = srgb_table();
         let lens = lens();
@@ -366,10 +407,10 @@ impl Backdrop {
                 if curve > 0.0 {
                     let bend = lens[(curve * (LENS_STEPS - 1) as f32) as usize] * throw;
                     // The rim is polished: the picture is sharp there.
-                    let clear = CLEAR + (0.92 - CLEAR) * curve.min(0.6) / 0.6;
+                    let clear = CLEAR + (0.85 - CLEAR) * curve * curve;
                     for (channel, value) in color.iter_mut().enumerate() {
                         // Blue bends more than red: the thin fringe of real glass.
-                        let bend = bend * (0.92 + 0.08 * channel as f32);
+                        let bend = bend * (0.965 + 0.035 * channel as f32);
                         let (sx, sy) = (px - 0.5 - nx * bend, py - 0.5 - ny * bend);
                         let far = self.far.sample(sx, sy)[channel];
                         let near = self.near.sample(sx, sy)[channel];
@@ -401,7 +442,9 @@ impl Backdrop {
                 let place = (y * self.width + x) * 4;
                 let under = f32::from(bgra[place + 3]) / 255.0;
                 for (offset, channel) in [2usize, 1, 0].into_iter().enumerate() {
-                    bgra[place + offset] = (color[channel] * cover * 255.0 + 0.5) as u8;
+                    // Over nothing, or over the glass it stands in.
+                    let below = f32::from(bgra[place + offset]) * (1.0 - cover);
+                    bgra[place + offset] = (color[channel] * cover * 255.0 + below + 0.5) as u8;
                 }
                 let alpha = cover + under * (1.0 - cover);
                 bgra[place + 3] = (alpha * 255.0 + 0.5) as u8;
@@ -411,10 +454,10 @@ impl Backdrop {
 }
 
 /// How soft the middle of the glass is, in logical pixels.
-const FROST: f32 = 11.0;
+const FROST: f32 = 15.0;
 /// How much of the sharp picture stays in the middle: enough to see that this
 /// is glass, not a grey board, and too little to read through the text on it.
-const CLEAR: f32 = 0.16;
+const CLEAR: f32 = 0.10;
 /// Above this average brightness, from 0 to 1, the glass turns light.
 const BRIGHT: f32 = 0.56;
 
@@ -446,7 +489,7 @@ fn lens() -> &'static [f32; LENS_STEPS] {
 
 /// The brightest the dark glass gets, in linear light: white text on it keeps
 /// a contrast of 4.5 to 1.
-const BRIGHTEST: f32 = 0.175;
+const BRIGHTEST: f32 = 0.15;
 /// The darkest the light glass gets, for the same contrast with dark text.
 const DARKEST: f32 = 0.46;
 
@@ -481,7 +524,7 @@ fn tone(color: Pixel, light: bool) -> Pixel {
     let base = 0.014;
     let room = BRIGHTEST - base;
     let kept = y / (1.0 + y * (1.0 / room - 1.0));
-    let rich = color.map(|value| (y + (value - y) * 1.5).max(0.0));
+    let rich = color.map(|value| (y + (value - y) * 1.65).max(0.0));
     let by = kept / y.max(1e-4);
     let lifted = rich.map(|value| value * by + base);
     // Saturated colours can still end up above the limit.

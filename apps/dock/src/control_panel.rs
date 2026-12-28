@@ -98,7 +98,7 @@ mod text {
         AIRPLANE: "Samolyot", "В самолёте", "Airplane";
         QUIET: "Jim rejim", "Не беспокоить", "Do not disturb";
         SAVER: "Tejash", "Экономия", "Saver";
-        CAST: "Ekran uzatish", "Трансляция", "Cast screen";
+        CAST: "Uzatish", "Трансляция", "Cast";
         CONNECTED_SAFE: "Ulangan", "Подключено", "Connected";
         CONNECTED_OPEN: "Ulangan, parolsiz", "Подключено, без пароля", "Connected, open";
         DISCONNECT: "Uzish", "Отключить", "Disconnect";
@@ -114,7 +114,7 @@ mod text {
         SOUND: "Ovoz", "Звук", "Sound";
         NO_MUSIC: "Musiqa yo‘q", "Нет музыки", "Not playing";
         SETTINGS: "Sozlamalar", "Параметры", "Settings";
-        SCREENSHOT: "Ekran rasmi", "Снимок экрана", "Screenshot";
+        SCREENSHOT: "Rasmga olish", "Снимок", "Screenshot";
         CALCULATOR: "Kalkulyator", "Калькулятор", "Calculator";
         CAMERA: "Kamera", "Камера", "Camera";
         WIFI_SETTINGS: "Wi-Fi sozlamalari…", "Параметры Wi-Fi…", "Wi-Fi settings…";
@@ -136,6 +136,8 @@ const HEIGHT: f32 = CELL * 6.0 + SPACE * 5.0;
 const PAD: f32 = 16.0;
 const GAP: f32 = 8.0;
 const DISC: f32 = 40.0;
+/// The corner of a tile of one cell.
+const TILE: f32 = 23.0;
 const ROW: f32 = 42.0;
 const FORM: f32 = 50.0;
 const FORM_ERROR: f32 = 22.0;
@@ -337,6 +339,8 @@ pub struct ControlPanel {
     backdrop: Option<Backdrop>,
     /// The glass already drawn, and for which tiles.
     glass: Option<(Vec<Tile>, SpriteVisual)>,
+    /// What was drawn switched on, to show what changes.
+    lit: Vec<Act>,
     tip: Option<ContainerVisual>,
     content: Option<ContainerVisual>,
     media: Option<Arc<media::Watch>>,
@@ -483,6 +487,7 @@ impl ControlPanel {
             page,
             backdrop,
             glass: None,
+            lit: Vec::new(),
             tip: None,
             content: None,
             track: media.as_ref().and_then(|media| media.snapshot()),
@@ -1179,19 +1184,19 @@ impl ControlPanel {
         }
         let mut tiles = vec![
             (0.0, 0.0, DOUBLE, CELL, round),
-            (STEP * 2.0, 0.0, DOUBLE, DOUBLE, 30.0),
-            (0.0, STEP, CELL, CELL, round),
-            (STEP, STEP, CELL, CELL, round),
+            (STEP * 2.0, 0.0, DOUBLE, DOUBLE, 28.0),
+            (0.0, STEP, CELL, CELL, TILE),
+            (STEP, STEP, CELL, CELL, TILE),
             (0.0, STEP * 2.0, DOUBLE, CELL, round),
-            (STEP * 2.0, STEP * 2.0, CELL, CELL, round),
-            (STEP * 3.0, STEP * 2.0, CELL, CELL, round),
+            (STEP * 2.0, STEP * 2.0, CELL, CELL, TILE),
+            (STEP * 3.0, STEP * 2.0, CELL, CELL, TILE),
         ];
         let mut row = 3.0;
         for _ in 0..self.sliders().len() {
             tiles.push((0.0, STEP * row, WIDTH, CELL, 26.0));
             row += 1.0;
         }
-        tiles.extend((0..4u8).map(|i| (STEP * f32::from(i), STEP * row, CELL, CELL, round)));
+        tiles.extend((0..4u8).map(|i| (STEP * f32::from(i), STEP * row, CELL, CELL, TILE)));
         tiles
     }
 
@@ -1241,10 +1246,14 @@ impl ControlPanel {
             layers.InsertAtBottom(visual)?;
             return Ok(true);
         }
-        let Some(backdrop) = &self.backdrop else {
+        let Some(backdrop) = &mut self.backdrop else {
             self.glass = None;
             return Ok(false);
         };
+        // Once, for as long as the panel is open: it never changes its mind.
+        if self.glass.is_none() {
+            backdrop.adapt(&tiles);
+        }
         let surface = gfx.image_surface(&backdrop.render(&tiles, scale))?;
         let c = &gfx.compositor;
         let brush = c.CreateSurfaceBrushWithSurface(&surface)?.cast()?;
@@ -1304,6 +1313,10 @@ impl ControlPanel {
             listed: false,
             focus: self.focus.clone(),
             hits: Vec::new(),
+            bright: self.backdrop.as_ref().is_some_and(Backdrop::light),
+            was_lit: (entrance == Entrance::None && system::animations_enabled())
+                .then(|| std::mem::take(&mut self.lit)),
+            lit: Vec::new(),
         };
         match self.page {
             Page::Main => self.draw_main(&mut painter)?,
@@ -1312,6 +1325,7 @@ impl ControlPanel {
             Page::Notices => self.draw_notices(&mut painter)?,
         }
         self.hits = painter.hits;
+        self.lit = painter.lit;
         self.content = Some(content);
 
         let previous = self.target.Root().ok();
@@ -1415,14 +1429,14 @@ impl ControlPanel {
 
         // The name of a connected device, when there is one.
         let bluetooth = state.bluetooth == Some(true);
-        p.round(
+        p.tile(
             (0.0, STEP),
             glyph::BLUETOOTH,
             "Bluetooth",
             bluetooth,
             Act::Bluetooth,
         )?;
-        p.round(
+        p.tile(
             (STEP, STEP),
             glyph::AIRPLANE,
             text::AIRPLANE(),
@@ -1432,13 +1446,13 @@ impl ControlPanel {
 
         let y = STEP * 2.0;
         p.hit(Act::Quiet, 0.0, y, DOUBLE, CELL, CELL / 2.0)?;
-        p.rounded(inset, y + inset, DISC, DISC, DISC / 2.0, white(48))?;
+        p.rounded(inset, y + inset, DISC, DISC, DISC / 2.0, p.wash(46))?;
         let middle = y + CELL / 2.0;
-        p.symbol(MOON, inset + DISC / 2.0, middle, 18.0, Ink::Light, 1.0)?;
-        p.label(text::QUIET(), captions, middle, 13.5, true, room)?;
-        p.round((STEP * 2.0, y), CAST, text::CAST(), false, Act::Cast)?;
+        p.symbol(MOON, inset + DISC / 2.0, middle, 18.0, p.ink(), 1.0)?;
+        p.words(text::QUIET(), captions, middle, 13.5, room)?;
+        p.tile((STEP * 2.0, y), CAST, text::CAST(), false, Act::Cast)?;
         let saving = power_mode::saver().is_some_and(|saver| saver.enabled);
-        p.round((STEP * 3.0, y), LEAF, text::SAVER(), saving, Act::Saver)?;
+        p.tile((STEP * 3.0, y), LEAF, text::SAVER(), saving, Act::Saver)?;
 
         let mut y = STEP * 3.0;
         for (slider, percent) in self.sliders() {
@@ -1463,7 +1477,7 @@ impl ControlPanel {
         .into_iter()
         .enumerate()
         {
-            p.round((STEP * index as f32, y), symbol, name, false, act)?;
+            p.tile((STEP * index as f32, y), symbol, name, false, act)?;
         }
         Ok(())
     }
@@ -1494,11 +1508,11 @@ impl ControlPanel {
             outline.SetCornerRadius(Vector2::new(p.px(10.0), p.px(10.0)))?;
             cover.SetClip(&c.CreateGeometricClipWithGeometry(&outline)?)?;
         } else {
-            p.rounded(left + 14.0, 14.0, side, side, 10.0, white(48))?;
+            p.rounded(left + 14.0, 14.0, side, side, 10.0, p.wash(46))?;
         }
         if track.is_none_or(|track| track.artwork.is_none()) {
             let middle = 14.0 + side / 2.0;
-            p.symbol(NOTE, left + middle, middle, 20.0, Ink::Light, 1.0)?;
+            p.symbol(NOTE, left + middle, middle, 20.0, p.ink(), 1.0)?;
         }
         let room = DOUBLE - 28.0;
         let (title, artist) = track.map_or((text::NO_MUSIC(), ""), |track| {
@@ -1542,7 +1556,7 @@ impl ControlPanel {
             }
             let icon = p
                 .gfx
-                .transport_brush(glyph, p.scale * size / 18.0, Ink::Light)?;
+                .transport_brush(glyph, p.scale * size / 18.0, p.ink())?;
             p.brush(&icon, center - icon.width / p.scale / 2.0, 122.0)?
                 .SetOpacity(if enabled { 1.0 } else { 0.45 })?;
         }
@@ -1552,13 +1566,13 @@ impl ControlPanel {
     fn draw_wifi(&mut self, p: &mut Painter) -> Result<()> {
         let head = 34.0;
         p.hit(Act::Back, 10.0, head - 18.0, 36.0, 36.0, 18.0)?;
-        p.symbol(BACK, 28.0, head, 14.0, Ink::Light, 1.0)?;
+        p.symbol(BACK, 28.0, head, 14.0, p.ink(), 1.0)?;
         p.label("Wi-Fi", 52.0, head, 17.0, true, 160.0)?;
         let on = self.state.wifi == Some(true);
         p.switch(WIDTH - PAD - 50.0, head - 14.5, on, Act::Wifi)?;
 
         let foot = HEIGHT - FOOT;
-        p.rounded(PAD, foot, WIDTH - PAD * 2.0, 1.0, 0.5, white(46))?;
+        p.rounded(PAD, foot, WIDTH - PAD * 2.0, 1.0, 0.5, p.wash(46))?;
         p.hit(Act::WifiSettings, 8.0, foot + 5.0, WIDTH - 16.0, 32.0, 16.0)?;
         p.label(text::WIFI_SETTINGS(), 20.0, foot + 21.0, 13.0, false, 240.0)?;
 
@@ -1579,8 +1593,8 @@ impl ControlPanel {
         let mut top = 64.0;
         if let Some(network) = self.state.current() {
             let middle = top + 22.0;
-            p.rounded(PAD, middle - 18.0, 36.0, 36.0, 18.0, white(255))?;
-            p.wifi(network.bars, PAD + 18.0, middle, 17.0, Ink::Accent)?;
+            p.rounded(PAD, middle - 18.0, 36.0, 36.0, 18.0, BLUE)?;
+            p.wifi(network.bars, PAD + 18.0, middle, 17.0, Ink::Light)?;
             let left = PAD + 46.0;
             let button = WIDTH - PAD - 62.0;
             let room = button - 8.0 - left;
@@ -1591,11 +1605,11 @@ impl ControlPanel {
                 text::CONNECTED_SAFE()
             };
             p.soft(safety, left, middle + 9.0, room)?;
-            p.rounded(button, middle - 15.0, 62.0, 30.0, 15.0, WHITE_20)?;
+            p.rounded(button, middle - 15.0, 62.0, 30.0, 15.0, p.wash(51))?;
             p.hit(Act::Disconnect, button, middle - 15.0, 62.0, 30.0, 15.0)?;
             p.centered_bold(text::DISCONNECT(), button + 31.0, middle)?;
             top += 54.0;
-            p.rounded(PAD, top, WIDTH - PAD * 2.0, 1.0, 0.5, white(46))?;
+            p.rounded(PAD, top, WIDTH - PAD * 2.0, 1.0, 0.5, p.wash(46))?;
             top += 6.0;
         }
         self.draw_list(p, top)
@@ -1632,7 +1646,7 @@ impl ControlPanel {
             let act = Act::Network(network.ssid.clone());
             p.hit(act, 8.0, y, WIDTH - 16.0, ROW, 14.0)?;
             let middle = y + ROW / 2.0;
-            p.wifi(network.bars, 34.0, middle, 17.0, Ink::Light)?;
+            p.wifi(network.bars, 34.0, middle, 17.0, p.ink())?;
             let locked = network.security != Security::Open;
             let note = if busy {
                 text::CONNECTING()
@@ -1643,7 +1657,7 @@ impl ControlPanel {
             };
             let mut right = WIDTH - 20.0;
             if locked {
-                p.symbol(LOCK, right - 7.0, middle, 12.0, Ink::Light, 0.9)?;
+                p.symbol(LOCK, right - 7.0, middle, 12.0, p.ink(), 0.9)?;
                 right -= 22.0;
             }
             if !note.is_empty() {
@@ -1700,14 +1714,6 @@ fn content_size(list: &List) -> Result<()> {
     Ok(list.content.SetSize(size)?)
 }
 
-const WHITE_20: windows::UI::Color = white(51);
-const WELL: windows::UI::Color = windows::UI::Color {
-    A: 128,
-    R: 8,
-    G: 18,
-    B: 60,
-};
-
 const fn white(alpha: u8) -> windows::UI::Color {
     windows::UI::Color {
         A: alpha,
@@ -1750,9 +1756,106 @@ struct Painter<'a> {
     listed: bool,
     focus: Option<Act>,
     hits: Vec<Hit>,
+    /// The glass is light: what is on it has to be dark.
+    bright: bool,
+    /// What was on in the picture before; `None` when nothing should move.
+    was_lit: Option<Vec<Act>>,
+    lit: Vec<Act>,
 }
 
+/// The colour a switch lights up in, the one people know from their phones.
+fn lamp(act: &Act) -> windows::UI::Color {
+    match act {
+        Act::Airplane => rgba(255, 149, 0, 255),
+        Act::Saver => rgba(40, 180, 86, 255),
+        _ => BLUE,
+    }
+}
+
+const BLUE: windows::UI::Color = windows::UI::Color {
+    A: 255,
+    R: 10,
+    G: 118,
+    B: 255,
+};
+
 impl Painter<'_> {
+    fn ink(&self) -> Ink {
+        if self.bright { Ink::Dark } else { Ink::Light }
+    }
+
+    /// The colour of the text, this strong: fields, lines and quiet buttons.
+    fn wash(&self, alpha: u8) -> windows::UI::Color {
+        if self.bright {
+            // Dark on light looks stronger than light on dark.
+            rgba(12, 14, 22, (f32::from(alpha) * 0.62) as u8)
+        } else {
+            white(alpha)
+        }
+    }
+
+    /// The fill of a switch. It blooms from its middle when it goes on, and
+    /// fades when it goes off, so that a press is felt.
+    fn lamp(&mut self, x: f32, y: f32, side: f32, radius: f32, on: bool, act: &Act) -> Result<()> {
+        let was = self.was_lit.as_ref().map(|lit| lit.contains(act));
+        if on {
+            self.lit.push(act.clone());
+        } else if was != Some(true) {
+            return Ok(());
+        }
+        let c = &self.gfx.compositor;
+        let (fill, _) = retained_rounded_box(
+            c,
+            &self.layers,
+            self.px(x),
+            self.px(y),
+            self.px(side),
+            self.px(side),
+            self.px(radius),
+            lamp(act),
+            None,
+        )?;
+        if was.is_none_or(|was| was == on) {
+            return Ok(());
+        }
+        let half = self.px(side) / 2.0;
+        fill.SetCenterPoint(Vector3::new(half, half, 0.0))?;
+        let fade = c.CreateScalarKeyFrameAnimation()?;
+        fade.InsertKeyFrame(0.0, if on { 0.35 } else { 1.0 })?;
+        fade.InsertKeyFrame(1.0, if on { 1.0 } else { 0.0 })?;
+        fade.SetDuration(windows::Foundation::TimeSpan {
+            Duration: if on { 110 } else { 190 } * 10_000,
+        })?;
+        if on {
+            let bloom = crate::motion::POP.vector(
+                c,
+                Vector3::new(0.72, 0.72, 1.0),
+                Vector3::new(1.0, 1.0, 1.0),
+            )?;
+            fill.StartAnimation(h!("Scale"), &bloom)?;
+        }
+        fill.StartAnimation(h!("Opacity"), &fade)?;
+        Ok(())
+    }
+
+    /// Bold words that never lose their end: on two lines when one is short.
+    fn words(&self, text: &str, x: f32, middle: f32, size: f32, room: f32) -> Result<()> {
+        let whole = self
+            .gfx
+            .text_brush_sized(text, self.scale, size, true, self.ink())?;
+        let halves = text
+            .match_indices(' ')
+            .map(|(at, _)| (&text[..at], &text[at + 1..]))
+            .min_by_key(|(a, b)| a.chars().count().abs_diff(b.chars().count()));
+        if let Some((first, second)) = halves
+            && whole.width > self.px(room)
+        {
+            self.label(first, x, middle - 8.0, size - 0.5, true, room)?;
+            return self.label(second, x, middle + 8.0, size - 0.5, true, room);
+        }
+        self.label(text, x, middle, size, true, room)
+    }
+
     fn px(&self, value: f32) -> f32 {
         (value * self.scale).round()
     }
@@ -1769,7 +1872,7 @@ impl Painter<'_> {
             width,
             height,
             self.px(radius),
-            white(33),
+            self.wash(33),
             None,
         )?;
         glow.SetOpacity(0.0)?;
@@ -1797,7 +1900,7 @@ impl Painter<'_> {
         geometry.SetSize(Vector2::new(self.px(w) - stroke, self.px(h) - stroke))?;
         geometry.SetCornerRadius(Vector2::new(self.px(radius), self.px(radius)))?;
         let shape = c.CreateSpriteShapeWithGeometry(&geometry)?;
-        shape.SetStrokeBrush(&c.CreateColorBrushWithColor(white(255))?)?;
+        shape.SetStrokeBrush(&c.CreateColorBrushWithColor(self.wash(255))?)?;
         shape.SetStrokeThickness(stroke)?;
         let visual = c.CreateShapeVisual()?;
         visual.SetSize(Vector2::new(self.px(w), self.px(h)))?;
@@ -1857,7 +1960,7 @@ impl Painter<'_> {
         let room = self.px(room.max(20.0));
         let label =
             self.gfx
-                .text_brush_fitted(text, self.scale, size, bold, Ink::Light, room)?;
+                .text_brush_fitted(text, self.scale, size, bold, self.ink(), room)?;
         self.brush(&label, x, middle).map(|_| ())
     }
 
@@ -1869,7 +1972,7 @@ impl Painter<'_> {
         let room = self.px(room);
         let label =
             self.gfx
-                .text_brush_fitted(text, self.scale, 11.5, false, Ink::Light, room)?;
+                .text_brush_fitted(text, self.scale, 11.5, false, self.ink(), room)?;
         self.brush(&label, x, middle)?.SetOpacity(0.94)?;
         Ok(())
     }
@@ -1878,7 +1981,7 @@ impl Painter<'_> {
     fn soft_right(&self, text: &str, right: f32, middle: f32) -> Result<f32> {
         let label = self
             .gfx
-            .text_brush_sized(text, self.scale, 11.5, false, Ink::Light)?;
+            .text_brush_sized(text, self.scale, 11.5, false, self.ink())?;
         let width = label.width / self.scale;
         self.brush(&label, right - width, middle)?.SetOpacity(0.94)?;
         Ok(width)
@@ -1888,7 +1991,7 @@ impl Painter<'_> {
         let room = self.px(room);
         let label =
             self.gfx
-                .text_brush_fitted(text, self.scale, size, false, Ink::Light, room)?;
+                .text_brush_fitted(text, self.scale, size, false, self.ink(), room)?;
         let x = center - label.width / self.scale / 2.0;
         self.brush(&label, x, middle).map(|_| ())
     }
@@ -1896,7 +1999,7 @@ impl Painter<'_> {
     fn centered_bold(&self, text: &str, center: f32, middle: f32) -> Result<()> {
         let label = self
             .gfx
-            .text_brush_sized(text, self.scale, 13.5, true, Ink::Light)?;
+            .text_brush_sized(text, self.scale, 13.5, true, self.ink())?;
         let x = center - label.width / self.scale / 2.0;
         self.brush(&label, x, middle).map(|_| ())
     }
@@ -1927,17 +2030,17 @@ impl Painter<'_> {
         self.brush(&label, x, middle).map(|_| ())
     }
 
-    /// A disc that is white while on, as macOS shows what is active.
+    /// A disc that lights up while on.
     fn disc(&mut self, x: f32, y: f32, side: f32, symbol: char, on: bool, act: Act) -> Result<()> {
-        let fill = if on { white(255) } else { white(48) };
-        self.rounded(x, y, side, side, side / 2.0, fill)?;
+        self.rounded(x, y, side, side, side / 2.0, self.wash(46))?;
+        self.lamp(x, y, side, side / 2.0, on, &act)?;
         self.hit(act, x, y, side, side, side / 2.0)?;
-        let ink = if on { Ink::Accent } else { Ink::Light };
+        let ink = if on { Ink::Light } else { self.ink() };
         self.symbol(symbol, x + side / 2.0, y + side / 2.0, side * 0.44, ink, 1.0)
     }
 
-    /// A round tile with one icon; `name` shows under the pointer.
-    fn round(
+    /// A tile with one icon and what it is, lit all over while on.
+    fn tile(
         &mut self,
         (x, y): (f32, f32),
         symbol: char,
@@ -1945,19 +2048,20 @@ impl Painter<'_> {
         on: bool,
         act: Act,
     ) -> Result<()> {
-        if on {
-            self.rounded(x, y, CELL, CELL, CELL / 2.0, white(255))?;
-        }
-        self.hit(act, x, y, CELL, CELL, CELL / 2.0)?;
-        if let Some(hit) = self.hits.last_mut() {
-            hit.name = Some(name.into());
-        }
-        let ink = if on { Ink::Accent } else { Ink::Light };
-        self.symbol(symbol, x + CELL / 2.0, y + CELL / 2.0, 23.0, ink, 1.0)
+        self.lamp(x, y, CELL, TILE, on, &act)?;
+        self.hit(act, x, y, CELL, CELL, TILE)?;
+        let ink = if on { Ink::Light } else { self.ink() };
+        let center = x + CELL / 2.0;
+        self.symbol(symbol, center, y + 27.0, 21.0, ink, 1.0)?;
+        let label =
+            self.gfx
+                .text_brush_fitted(name, self.scale, 10.0, false, ink, self.px(CELL - 6.0))?;
+        self.brush(&label, center - label.width / self.scale / 2.0, y + 51.0)
+            .map(|_| ())
     }
 
     fn switch(&mut self, x: f32, y: f32, on: bool, act: Act) -> Result<()> {
-        let fill = if on { rgba(38, 158, 74, 255) } else { WELL };
+        let fill = if on { rgba(40, 180, 86, 255) } else { self.wash(62) };
         add_rounded_box(
             &self.gfx.compositor,
             &self.layers,
@@ -1967,7 +2071,7 @@ impl Painter<'_> {
             self.px(29.0),
             self.px(14.5),
             fill,
-            Some(white(150)),
+            Some(self.wash(if on { 0 } else { 60 })),
         )?;
         let knob = if on { x + 24.5 } else { x + 3.5 };
         self.rounded(knob, y + 3.5, 22.0, 22.0, 11.0, white(255))?;
@@ -1985,13 +2089,13 @@ impl Painter<'_> {
     ) -> Result<Level> {
         self.label(name, 18.0, y + 21.0, 13.0, true, WIDTH - 36.0)?;
         let middle = y + 46.0;
-        self.symbol(symbols.0, 26.0, middle, 13.0, Ink::Light, 1.0)?;
-        self.symbol(symbols.1, WIDTH - 26.0, middle, 16.0, Ink::Light, 1.0)?;
-        let (x, wide, tall) = (44.0, WIDTH - 88.0, 7.0);
+        self.symbol(symbols.0, 26.0, middle, 13.0, self.ink(), 1.0)?;
+        self.symbol(symbols.1, WIDTH - 26.0, middle, 16.0, self.ink(), 1.0)?;
+        let (x, wide, tall) = (44.0, WIDTH - 88.0, 8.0);
         let c = &self.gfx.compositor;
         let (left, top) = (self.px(x), self.px(middle - tall / 2.0));
         let (width, height) = (self.px(wide), self.px(tall));
-        self.rounded(x, middle - tall / 2.0, wide, tall, tall / 2.0, white(76))?;
+        self.rounded(x, middle - tall / 2.0, wide, tall, tall / 2.0, self.wash(70))?;
         let (_, fill) = retained_rounded_box(
             c,
             &self.layers,
@@ -2000,7 +2104,7 @@ impl Painter<'_> {
             width,
             height,
             height / 2.0,
-            white(255),
+            if self.bright { BLUE } else { white(255) },
             None,
         )?;
         fill.SetSize(Vector2::new(fill_width(percent, width, height), height))?;
@@ -2041,8 +2145,8 @@ impl Painter<'_> {
             self.px(w),
             self.px(h),
             self.px(h / 2.0),
-            WELL,
-            Some(white(if focused { 255 } else { 128 })),
+            self.wash(26),
+            Some(self.wash(if focused { 230 } else { 90 })),
         )?;
         self.hit(Act::Field, x, y, w - 38.0, h, h / 2.0)?;
 
@@ -2060,7 +2164,7 @@ impl Painter<'_> {
         if typed.is_empty() {
             let label =
                 self.gfx
-                    .text_brush_sized(text::PASSWORD(), self.scale, 14.0, false, Ink::Light)?;
+                    .text_brush_sized(text::PASSWORD(), self.scale, 14.0, false, self.ink())?;
             add_visual(
                 &c,
                 &inside,
@@ -2082,7 +2186,7 @@ impl Painter<'_> {
                 &shown,
                 self.scale,
                 15.0,
-                Ink::Light,
+                self.ink(),
                 form.field.caret_utf16(),
                 form.field.selection_utf16(),
             )?;
@@ -2096,7 +2200,7 @@ impl Painter<'_> {
                     to - from,
                     label.height,
                     self.px(3.0),
-                    white(90),
+                    self.wash(90),
                     None,
                 )?;
             }
@@ -2116,7 +2220,7 @@ impl Painter<'_> {
             Some(add_visual(
                 &c,
                 &inside,
-                &c.CreateColorBrushWithColor(white(255))?.cast()?,
+                &c.CreateColorBrushWithColor(self.wash(255))?.cast()?,
                 caret_x,
                 middle - height / 2.0,
                 self.px(1.5).max(1.0),
@@ -2129,16 +2233,16 @@ impl Painter<'_> {
         let eye = x + w - 38.0;
         self.hit(Act::Reveal, eye, y + 3.0, 34.0, 34.0, 17.0)?;
         let bright = if form.shown { 1.0 } else { 0.8 };
-        self.symbol(EYE, eye + 17.0, y + h / 2.0, 15.0, Ink::Light, bright)?;
+        self.symbol(EYE, eye + 17.0, y + h / 2.0, 15.0, self.ink(), bright)?;
 
         let button = x + w + 8.0;
         let width = WIDTH - PAD - button;
         let ready = valid_password(&form.field.text());
         let first = self.layers.Count()?;
-        self.rounded(button, y, width, h, h / 2.0, white(255))?;
+        self.rounded(button, y, width, h, h / 2.0, BLUE)?;
         let label = self
             .gfx
-            .text_brush_sized(text::CONNECT(), self.scale, 14.0, true, Ink::Accent)?;
+            .text_brush_sized(text::CONNECT(), self.scale, 14.0, true, Ink::Light)?;
         let text_x = button + (width - label.width / self.scale) / 2.0;
         self.brush(&label, text_x, y + h / 2.0)?;
         if ready {

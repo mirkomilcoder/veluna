@@ -9,6 +9,7 @@
 use std::{
     os::windows::process::CommandExt,
     process::{Child, Command},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -539,9 +540,17 @@ pub struct Runner {
     failed: u32,
 }
 
+/// A moving wallpaper is wanted, so the still one is not what is seen.
+static PLAYING: AtomicBool = AtomicBool::new(false);
+
+pub fn playing() -> bool {
+    PLAYING.load(Ordering::Relaxed)
+}
+
 impl Runner {
     /// Called after every event of the dock; asks Windows one thing at most.
     pub fn keep(&mut self, wanted: bool) {
+        PLAYING.store(wanted, Ordering::Relaxed);
         if !wanted {
             self.stop();
             self.failed = 0;
