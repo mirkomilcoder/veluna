@@ -85,6 +85,8 @@
   "performanceAuto": "Avtomatik",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "Oldingi dastur doim tez",
+  "keepFastHint": "U kutib qolsa, orqa fondagi ishlar yo‘l beradi va shu zahoti yana to‘liq tezlikda ishlaydi. Hech narsa to‘xtatilmaydi va yopilmaydi.",
   "genieSpeed": "Effekt tezligi",
   "genieSpeedHint": "Oynani yig‘ish va qaytarish vaqti.",
   "genieSpeedNormal": "Oddiy",

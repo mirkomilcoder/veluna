@@ -85,6 +85,8 @@
   "performanceAuto": "自动",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "保持前台应用流畅",
+  "keepFastHint": "前台应用等待时，后台任务会让路，随后立即恢复全速运行。不会停止或关闭任何程序。",
   "genieSpeed": "动画速度",
   "genieSpeedHint": "最小化和还原窗口所需的时间。",
   "genieSpeedNormal": "标准",

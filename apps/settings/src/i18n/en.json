@@ -85,6 +85,8 @@
   "performanceAuto": "Automatic",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "Keep the app in front fast",
+  "keepFastHint": "While it waits, background jobs step back, and run at full speed again right after. Nothing is stopped or closed.",
   "genieSpeed": "Effect speed",
   "genieSpeedHint": "Time to minimize and restore windows.",
   "genieSpeedNormal": "Normal",

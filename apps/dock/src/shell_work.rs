@@ -252,6 +252,8 @@ pub fn dispatch(action: Action) -> Result<()> {
     if action.modifies_files() {
         workers.files.submit(action)
     } else {
+        // An app is about to open: room for it is made at once.
+        veluna_shell::pace::expect();
         workers.launches.submit(action)
     }
 }

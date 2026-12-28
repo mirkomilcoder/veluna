@@ -85,6 +85,8 @@
   "performanceAuto": "자동",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "앞에 있는 앱을 항상 빠르게",
+  "keepFastHint": "앱이 기다리는 동안 백그라운드 작업이 양보하고, 곧바로 다시 최고 속도로 실행됩니다. 아무것도 중지되거나 닫히지 않습니다.",
   "genieSpeed": "효과 속도",
   "genieSpeedHint": "창을 최소화하거나 복원할 때 걸리는 시간입니다.",
   "genieSpeedNormal": "보통",

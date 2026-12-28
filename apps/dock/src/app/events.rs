@@ -134,6 +134,7 @@ pub(super) unsafe extern "system" fn on_win_event(
             with_app("hidden taskbar", App::leave_hidden_taskbar);
         } else if !tracker::is_switch_transient(hwnd) {
             LAST_FRONT.store(hwnd.0 as isize, Ordering::Relaxed);
+            veluna_shell::pace::turned();
             veluna_shell::fit::settle(hwnd);
             with_app("active window", App::on_foreground_changed);
         }

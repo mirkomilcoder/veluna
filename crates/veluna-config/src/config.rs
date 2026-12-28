@@ -124,6 +124,8 @@ pub struct Config {
     pub pin_explorer: bool,
     /// How much of the PC the looks may use.
     pub performance: Performance,
+    /// While the app in front waits, what is in its way steps back.
+    pub keep_fast: bool,
     /// Genie effect when minimizing. On by default; while enabled, the dock
     /// turns off the system's own window transitions (see plan, "Efecto genio").
     pub genie: bool,
@@ -679,6 +681,7 @@ impl Default for Config {
             magnified_size: 77,
             genie: true,
             performance: Performance::Auto,
+            keep_fast: true,
             genie_speed: GenieSpeed::Fast,
             show_minimized: false,
             show_other_workspaces: false,

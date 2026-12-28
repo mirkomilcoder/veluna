@@ -85,6 +85,8 @@
   "performanceAuto": "خودکار",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "برنامهٔ جلویی همیشه سریع",
+  "keepFastHint": "وقتی منتظر می‌ماند، کارهای پس‌زمینه کنار می‌روند و بلافاصله دوباره با تمام سرعت اجرا می‌شوند. هیچ چیزی متوقف یا بسته نمی‌شود.",
   "genieSpeed": "سرعت جلوه",
   "genieSpeedHint": "زمان کمینه کردن و بازگرداندن پنجره‌ها.",
   "genieSpeedNormal": "معمولی",

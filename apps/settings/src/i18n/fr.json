@@ -85,6 +85,8 @@
   "performanceAuto": "Automatique",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "Garder l’app active rapide",
+  "keepFastHint": "Tant qu’elle attend, les tâches en arrière-plan s’effacent, puis reprennent aussitôt à pleine vitesse. Rien n’est arrêté ni fermé.",
   "genieSpeed": "Vitesse de l’effet",
   "genieSpeedHint": "Durée de réduction et de restauration des fenêtres.",
   "genieSpeedNormal": "Normale",

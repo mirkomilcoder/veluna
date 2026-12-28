@@ -85,6 +85,8 @@
   "performanceAuto": "স্বয়ংক্রিয়",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "সামনের অ্যাপ সবসময় দ্রুত",
+  "keepFastHint": "সেটি অপেক্ষায় থাকলে পটভূমির কাজ পথ ছেড়ে দেয় এবং পরক্ষণেই আবার পূর্ণ গতিতে চলে। কিছুই থামানো বা বন্ধ করা হয় না।",
   "genieSpeed": "ইফেক্টের গতি",
   "genieSpeedHint": "উইন্ডো ছোট করা ও ফিরিয়ে আনার সময়।",
   "genieSpeedNormal": "স্বাভাবিক",

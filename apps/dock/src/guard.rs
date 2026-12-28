@@ -472,6 +472,8 @@ fn restore_desktop() {
     taskbar::give_back_on_exit();
     // And the taskbar's overlay calls, if the dock still held them.
     veluna_shell::taskband::restore_after_exit();
+    // Programs held back for the app in front.
+    veluna_shell::pace::restore();
     // The dock turns off window transitions while it runs (genie effect); if
     // it died without restoring them, do it here.
     // The opt-in workspace mode can also have calmed windows on other desktops.

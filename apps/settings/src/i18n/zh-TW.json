@@ -85,6 +85,8 @@
   "performanceAuto": "自動",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "保持前景應用程式流暢",
+  "keepFastHint": "前景應用程式等待時，背景工作會讓路，隨後立即恢復全速執行。不會停止或關閉任何程式。",
   "genieSpeed": "動畫速度",
   "genieSpeedHint": "最小化和還原視窗所需的時間。",
   "genieSpeedNormal": "標準",

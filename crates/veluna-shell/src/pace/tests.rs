@@ -23,6 +23,7 @@ struct Other {
 
 impl Other {
     fn start(name: &str, work: &str, seconds: u64) -> Self {
+        windows_side::be_plain();
         let exe = std::env::temp_dir().join(name);
         std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
         let ended = Command::new("cmd")
@@ -218,6 +219,7 @@ fn beside<T>(on: bool, body: impl FnOnce() -> T) -> (T, f32, usize) {
 #[test]
 #[ignore = "keeps the whole PC busy for two minutes"]
 fn measure() {
+    windows_side::be_plain();
     // SAFETY: A window of ours in front, so that Windows treats this as the
     // app the user is in; it is destroyed below.
     let window = unsafe {

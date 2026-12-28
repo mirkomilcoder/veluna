@@ -85,6 +85,8 @@
   "performanceAuto": "تلقائي",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "إبقاء التطبيق الأمامي سريعًا",
+  "keepFastHint": "عندما ينتظر، تفسح مهام الخلفية له المجال ثم تعود فورًا إلى سرعتها الكاملة. لا يتم إيقاف أي شيء أو إغلاقه.",
   "genieSpeed": "سرعة التأثير",
   "genieSpeedHint": "مدة تصغير النوافذ واستعادتها.",
   "genieSpeedNormal": "عادية",

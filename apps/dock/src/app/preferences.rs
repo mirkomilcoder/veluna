@@ -261,6 +261,7 @@ impl App {
         }
         // The dock and the menu bar key their looks on it: `refresh` redraws both.
         veluna_shell::performance::set(config.performance);
+        veluna_shell::pace::set(config.keep_fast);
         crate::appearance::set(config.appearance);
         crate::appearance::set_menu_bar(config.menu_bar_appearance);
         if !config.genie {

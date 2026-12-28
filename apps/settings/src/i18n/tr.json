@@ -85,6 +85,8 @@
   "performanceAuto": "Otomatik",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "Öndeki uygulama hep hızlı",
+  "keepFastHint": "O beklerken arka plandaki işler yol verir, hemen ardından yine tam hızda çalışır. Hiçbir şey durdurulmaz ya da kapatılmaz.",
   "genieSpeed": "Efekt hızı",
   "genieSpeedHint": "Pencereleri küçültme ve geri yükleme süresi.",
   "genieSpeedNormal": "Normal",

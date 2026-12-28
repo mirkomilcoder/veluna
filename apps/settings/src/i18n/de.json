@@ -85,6 +85,8 @@
   "performanceAuto": "Automatisch",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "Aktive App schnell halten",
+  "keepFastHint": "Solange sie wartet, treten Hintergrundaufgaben zurück und laufen gleich danach wieder mit voller Kraft. Nichts wird angehalten oder geschlossen.",
   "genieSpeed": "Effektgeschwindigkeit",
   "genieSpeedHint": "Dauer beim Minimieren und Wiederherstellen von Fenstern.",
   "genieSpeedNormal": "Normal",

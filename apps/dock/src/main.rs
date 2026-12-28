@@ -212,6 +212,7 @@ fn run_dock(recovered: bool) -> Result<()> {
             startup.elapsed().as_millis()
         ));
     }
+    veluna_shell::pace::set(false);
     taskbar::give_back_on_exit();
     // Icons the work-area changes moved to another display go back before
     // the process, and the thread putting them back, end.

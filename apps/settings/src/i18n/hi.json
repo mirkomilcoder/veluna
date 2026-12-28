@@ -85,6 +85,8 @@
   "performanceAuto": "स्वचालित",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "सामने वाला ऐप हमेशा तेज़",
+  "keepFastHint": "जब वह रुकता है, पृष्ठभूमि के काम रास्ता देते हैं और तुरंत फिर पूरी गति से चलते हैं। कुछ भी रोका या बंद नहीं किया जाता।",
   "genieSpeed": "इफ़ेक्ट की गति",
   "genieSpeedHint": "विंडो छोटी करने और वापस लाने का समय।",
   "genieSpeedNormal": "सामान्य",

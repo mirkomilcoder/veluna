@@ -193,6 +193,8 @@ export interface Config {
   genieSpeed: GenieSpeed;
   /** How much of the PC the looks may use; missing in files of before 0.4. */
   performance?: Performance;
+  /** What is in the way of the app in front steps back; missing before 0.5. */
+  keepFast?: boolean;
   showMinimized: boolean;
   showOtherWorkspaces: boolean;
   windowPreviews: WindowPreviews;

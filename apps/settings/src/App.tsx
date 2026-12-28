@@ -1571,6 +1571,13 @@ export function App() {
                     onChange={(performance) => update({ performance })}
                   />
                 </Row>
+                <Row icon={<SettingIcon name="keepFast" />} label={t.keepFast} hint={t.keepFastHint}>
+                  <Toggle
+                    label={t.keepFast}
+                    checked={config.keepFast ?? true}
+                    onChange={(keepFast) => update({ keepFast })}
+                  />
+                </Row>
               </Card>
               <Card>
                 <Row icon={<img src={veluna} alt="" width={20} height={20} />} label={version ? `Veluna ${version}` : "Veluna"} hint={`${t.createdBy} Mirkomil Noraliyev`}>

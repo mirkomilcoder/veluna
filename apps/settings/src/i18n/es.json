@@ -85,6 +85,8 @@
   "performanceAuto": "Automático",
   "performanceFull": "Pro",
   "performanceLight": "Lite",
+  "keepFast": "Mantener rápida la app activa",
+  "keepFastHint": "Mientras espera, las tareas en segundo plano ceden el paso y enseguida vuelven a ir a toda velocidad. No se detiene ni se cierra nada.",
   "genieSpeed": "Velocidad del efecto",
   "genieSpeedHint": "Duración al minimizar y restaurar ventanas.",
   "genieSpeedNormal": "Normal",

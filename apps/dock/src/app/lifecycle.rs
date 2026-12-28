@@ -466,6 +466,7 @@ pub fn run() -> Result<()> {
 
         // The shell notifies this window when a window is created, closed,
         // activated, or requests attention.
+        veluna_shell::pace::set(app.config.keep_fast);
         veluna_shell::log::line("start: events and drag and drop");
         let _ = SHELL_HOOK.set(RegisterWindowMessageW(w!("SHELLHOOK")));
         RegisterShellHookWindow(input)

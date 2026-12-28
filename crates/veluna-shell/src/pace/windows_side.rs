@@ -815,6 +815,16 @@ pub(super) fn trim(id: (u32, u64)) {
     }
 }
 
+/// As a program the user starts. GitHub's machine starts everything lower,
+/// and what a program starts begins as it is itself.
+#[cfg(test)]
+pub(super) fn be_plain() {
+    // SAFETY: This process's own handle, which needs no closing.
+    let own = unsafe { GetCurrentProcess() };
+    Setting::PLAIN.write(own, Setting::read(own));
+    assert_eq!(Setting::read(own), Setting::PLAIN);
+}
+
 #[cfg(test)]
 pub(super) fn find(name: &str) -> Option<(u32, u64)> {
     let look = look()?;
