@@ -14,6 +14,7 @@ import {
   type ExplorerIcon,
   type StartIcon,
   type GenieSpeed,
+  type Performance,
   type MascotCharacter,
   type IslandStyle, type IslandPosition, type PlayerStyle,
   type UsageGrouping, type UsageGauge, type ClockFormat,
@@ -1553,6 +1554,18 @@ export function App() {
                       ...LANGUAGE_OPTIONS,
                     ]}
                     onChange={(language) => update({ language })}
+                  />
+                </Row>
+                <Row icon={<SettingIcon name="performance" />} label={t.performance} hint={t.performanceHint}>
+                  <Select<Performance>
+                    label={t.performance}
+                    value={config.performance ?? "auto"}
+                    options={[
+                      { value: "auto", label: t.performanceAuto },
+                      { value: "full", label: t.performanceFull },
+                      { value: "light", label: t.performanceLight },
+                    ]}
+                    onChange={(performance) => update({ performance })}
                   />
                 </Row>
               </Card>

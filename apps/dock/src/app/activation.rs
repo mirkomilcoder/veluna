@@ -1014,8 +1014,8 @@ impl App {
             .collect();
         let attention_changed = self.read_windows();
         // Also here: the notice of a new app in front can come while the dock
-        // is busy, and a browser can rise after it.
-        tracker::recover_browser_z_order(&self.windows, tracker::foreground_window());
+        // is busy, and a window that covers it can rise after it.
+        tracker::uncover_front(&self.windows, tracker::foreground_window());
         let displays_changed = self.sync_display_apps();
         self.sync_preview()?;
         let windows = &self.windows;
@@ -1155,7 +1155,7 @@ impl App {
         self.note_use(foreground);
         self.overview_lost();
         self.calm_window(foreground);
-        tracker::recover_browser_z_order(&self.windows, foreground);
+        tracker::uncover_front(&self.windows, foreground);
         self.follow_focus();
         self.update_fullscreen()?;
         self.schedule_stand_in();

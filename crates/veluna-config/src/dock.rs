@@ -144,6 +144,21 @@ pub enum GenieSpeed {
     Fast,
 }
 
+/// How much of the PC the looks may use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Performance {
+    /// Blur and ornaments, whatever the PC.
+    Full,
+    /// Neither: smooth on old PCs.
+    Light,
+    /// By what the PC has. Also what an unknown value from a newer version
+    /// reads as (serde needs the fallback variant last).
+    #[default]
+    #[serde(other)]
+    Auto,
+}
+
 /// A card at the Dock's end, after the apps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

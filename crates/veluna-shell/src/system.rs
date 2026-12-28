@@ -233,7 +233,7 @@ pub fn transparency_enabled() -> bool {
         return false;
     }
     // Missing means never changed, and the default is on.
-    !energy_saver_on() && personalize(w!("EnableTransparency")) != Some(0)
+    !sparing() && personalize(w!("EnableTransparency")) != Some(0)
 }
 
 fn host_backdrop_supported_for(build: Option<u32>, has_wca: bool, win10_failed: bool) -> bool {
@@ -263,7 +263,7 @@ pub fn host_backdrop_capable() -> bool {
 #[must_use]
 pub fn wants_host_backdrop() -> bool {
     host_backdrop_capable()
-        && !energy_saver_on()
+        && !sparing()
         && personalize(w!("EnableTransparency")) != Some(0)
 }
 
@@ -402,6 +402,13 @@ pub fn energy_saver_on() -> bool {
     let mut status = SYSTEM_POWER_STATUS::default();
     // SAFETY: `status` is a valid structure the call fills in.
     unsafe { GetSystemPowerStatus(&mut status) }.is_ok() && status.SystemStatusFlag & SAVER_ON != 0
+}
+
+/// `true` while Veluna does without blur and ornaments that move by
+/// themselves: energy saver is on, or the PC is to be spared.
+#[must_use]
+pub fn sparing() -> bool {
+    crate::performance::light() || energy_saver_on()
 }
 
 /// The input language of the window in front as two capital letters

@@ -342,23 +342,27 @@ fn fullscreen_geometry_should_follow_content_instead_of_maximized_style()
 fn blocking_browser_should_move_behind_both_windows_of_the_selected_app()
 -> windows::core::Result<()> {
     blocking_browser("c:\\browser\\msedge.exe")?;
-    blocking_browser("c:\\program files\\google\\chrome\\application\\chrome.exe")
+    blocking_browser("c:\\program files\\google\\chrome\\application\\chrome.exe")?;
+    blocking_browser("c:\\telegram desktop\\telegram.exe")?;
+    // The app's own first window, over the picture it has just opened.
+    blocking_browser("terminal")
 }
 
 #[test]
-fn only_browsers_are_taken_down_from_above_everything() {
-    for browser in ["c:\\a\\chrome.exe", "c:\\a\\Browser.exe", "c:\\a\\opera.exe"] {
-        assert!(may_stay_on_top(browser), "{browser}");
+fn only_players_keep_their_place_above_everything() {
+    for player in ["c:\\a\\vlc.exe", "c:\\a\\PotPlayerMini64.exe"] {
+        assert!(stays_on_top_by_choice(player), "{player}");
     }
-    for app in ["c:\\a\\vlc.exe", "c:\\chrome.exe\\player.exe", "Telegram", ""] {
-        assert!(!may_stay_on_top(app), "{app}");
+    for app in ["c:\\a\\chrome.exe", "c:\\vlc.exe\\Telegram.exe", "Telegram", ""] {
+        assert!(!stays_on_top_by_choice(app), "{app}");
     }
 }
 
 fn blocking_browser(program: &str) -> windows::core::Result<()> {
     use windows::{
         Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, GW_HWNDNEXT, HWND_TOP, SW_SHOWNOACTIVATE,
+            CreateWindowExW, DestroyWindow, GW_HWNDNEXT, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST,
+            SW_SHOWNOACTIVATE,
             SetWindowLongW, ShowWindow, WS_EX_TOPMOST, WS_POPUP,
         },
         core::w,
@@ -397,7 +401,7 @@ fn blocking_browser(program: &str) -> windows::core::Result<()> {
         if browser {
             // Mark the fixture maximized without activating it or moving
             // it out of the test's controlled geometry.
-            SetWindowLongW(window.0, GWL_STYLE, (WS_POPUP | WS_MAXIMIZE).0 as i32);
+            SetWindowLongW(window.0, GWL_STYLE, (WS_POPUP | WS_MAXIMIZE | WS_CAPTION | WS_THICKFRAME).0 as i32);
         }
         windows::core::Result::Ok(window)
     };
@@ -421,16 +425,34 @@ fn blocking_browser(program: &str) -> windows::core::Result<()> {
         minimized: false,
     });
     let foreground = right.0.0 as isize;
-    assert!(!recover_browser_z_order_with(&windows, foreground, || left.0.0 as isize));
+    assert!(!uncover_front_with(&windows, foreground, || left.0.0 as isize));
     assert!(unsafe { GetWindowLongW(browser.0, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 });
-    assert!(recover_browser_z_order_with(&windows, foreground, || foreground));
+    assert!(uncover_front_with(&windows, foreground, || foreground));
     assert_eq!(unsafe { GetWindow(left.0, GW_HWNDNEXT)? }, browser.0);
     assert_eq!(
         unsafe { GetWindowLongW(browser.0, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 },
         0
     );
+    // In front itself, it would lie over the dock: it goes back among the
+    // others, in front of them. A till without borders stays as it is.
+    let above = |set: bool| unsafe {
+        let place = if set { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        SetWindowPos(browser.0, Some(place), 0, 0, 0, 0, flags)
+    };
+    let is_above =
+        || unsafe { GetWindowLongW(browser.0, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 };
+    let itself = browser.0.0 as isize;
+    above(true)?;
+    let framed = unsafe { GetWindowLongW(browser.0, GWL_STYLE) };
+    unsafe { SetWindowLongW(browser.0, GWL_STYLE, (WS_POPUP | WS_MAXIMIZE).0 as i32) };
+    assert!(!uncover_front_with(&windows, itself, || itself));
+    assert!(is_above());
+    unsafe { SetWindowLongW(browser.0, GWL_STYLE, framed) };
+    assert!(!uncover_front_with(&windows, itself, || itself));
+    assert!(!is_above());
+    unsafe { SetWindowPos(browser.0, Some(left.0), 0, 0, 0, 0, flags)? };
     // Nothing is in the way any more: a click may minimize the app again.
-    assert!(!recover_browser_z_order_with(&windows, foreground, || foreground));
+    assert!(!uncover_front_with(&windows, foreground, || foreground));
     Ok(())
 }
 

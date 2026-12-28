@@ -705,8 +705,10 @@ fn pace(refresh: u32) -> Option<u32> {
         return None;
     }
     let every = (refresh / RATE).clamp(1, 4);
-    // On battery, half the frames: the wave is slow enough for thirty.
-    Some(if known && status.ACLineStatus == 0 {
+    // On battery or on a modest PC, half the frames: the wave is slow enough
+    // for thirty.
+    let spare = veluna_shell::performance::light();
+    Some(if spare || known && status.ACLineStatus == 0 {
         (every * 2).min(4)
     } else {
         every

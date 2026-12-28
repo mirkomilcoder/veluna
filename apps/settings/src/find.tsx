@@ -41,7 +41,7 @@ export const NAMES: Record<SectionId, readonly Name[]> = {
     "searchGroupResults", "searchContentResults", "searchHistory", "searchGroupFiles", "searchRefresh",
     "searchRebuild", "searchGroupWeb", "searchEngine", "searchCustomAddress",
   ],
-  system: ["autostart", "language", "checkUpdates", "diagnostics", "importSettings", "reset"],
+  system: ["autostart", "performance", "language", "checkUpdates", "diagnostics", "importSettings", "reset"],
 };
 
 const plain = (text: string) =>

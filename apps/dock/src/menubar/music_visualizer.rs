@@ -27,6 +27,7 @@ impl MenuBar {
         let enabled = self.widgets.music_visualizer && self.media_enabled;
         let active = enabled
             && system::animations_enabled()
+            && !veluna_shell::performance::light()
             && (self.wants_music_levels() || self.mirrors.iter().any(Self::wants_music_levels));
         if !enabled {
             self.music_meter = None;

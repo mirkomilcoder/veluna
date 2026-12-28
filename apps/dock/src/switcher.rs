@@ -3,15 +3,22 @@
 //!
 //! A quick Alt+Tab goes straight to the previous app without showing anything.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, TryRecvError, channel},
+    },
+    time::Duration,
+};
 
 use anyhow::Result;
-use veluna_shell::{switch_keys, system::Monitor, tracker};
+use veluna_shell::{icons::IconImage, performance, switch_keys, system::Monitor, tracker};
 use windows::{
     UI::Composition::{CompositionSurfaceBrush, ContainerVisual, SpriteVisual},
     Win32::{
         Foundation::RECT,
-        Graphics::Dwm::DwmFlush,
         UI::{
             Input::KeyboardAndMouse::{
                 VIRTUAL_KEY, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_Q, VK_RETURN, VK_RIGHT,
@@ -40,6 +47,12 @@ const WATCH: usize = 2;
 /// A tap of Alt+Tab is over before this; only then is there anything to see.
 const SHOW_MS: u32 = 90;
 const WATCH_MS: u32 = 40;
+/// The screen is read this long after the press, once the tap has shown it is
+/// no tap; the glass is then ready when it is time to show it.
+const READ_AFTER: Duration = Duration::from_millis(30);
+/// Looks again for the glass every few milliseconds, but not for ever.
+const LATE_MS: u32 = 10;
+const LATE_LOOKS: u32 = 14;
 
 const CELL: f32 = 112.0;
 const PAD: f32 = 16.0;
@@ -110,10 +123,168 @@ pub struct Switcher {
     shown: Option<Shown>,
     /// Where the pointer was when it appeared: it must move to choose.
     pointer: Option<(f32, f32)>,
+    glass: Option<Glass>,
+    looks: u32,
+}
+
+/// The glass, computed on a thread of its own: it takes longer than a frame,
+/// and nothing of Veluna's may stand still meanwhile.
+struct Glass {
+    pieces: Receiver<Pieces>,
+    ready: Option<Pieces>,
+    over: Arc<AtomicBool>,
+}
+
+struct Pieces {
+    backdrop: Backdrop,
+    tiles: Vec<(Tile, IconImage)>,
+}
+
+impl Drop for Glass {
+    fn drop(&mut self) {
+        self.over.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Glass {
+    fn start(plan: &Plan, scale: f32) -> Option<Self> {
+        // Plain dark glass costs nothing, on a PC that has little to spare.
+        if performance::light() {
+            return None;
+        }
+        let over = Arc::new(AtomicBool::new(false));
+        let (sender, pieces) = channel();
+        let (stop, bounds, tiles) = (Arc::clone(&over), plan.bounds, plan.tiles.clone());
+        std::thread::Builder::new()
+            .name("veluna-glass".into())
+            .spawn(move || {
+                std::thread::sleep(READ_AFTER);
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                let Ok(backdrop) = Backdrop::capture(bounds, scale) else {
+                    return;
+                };
+                let mut done = Vec::with_capacity(tiles.len());
+                for tile in tiles {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    done.push((tile, backdrop.render(&[tile], scale)));
+                }
+                let _ = sender.send(Pieces {
+                    backdrop,
+                    tiles: done,
+                });
+            })
+            .ok()?;
+        Some(Self {
+            pieces,
+            ready: None,
+            over,
+        })
+    }
+
+    /// `false` while it is still being made.
+    fn settled(&mut self) -> bool {
+        if self.ready.is_some() {
+            return true;
+        }
+        match self.pieces.try_recv() {
+            Ok(pieces) => {
+                self.ready = Some(pieces);
+                true
+            }
+            Err(TryRecvError::Disconnected) => true,
+            Err(TryRecvError::Empty) => false,
+        }
+    }
+}
+
+/// Where everything goes for the apps there are, in pixels.
+struct Plan {
+    bounds: RECT,
+    width: f32,
+    height: f32,
+    cell: f32,
+    row_left: f32,
+    /// The glass under the icons, then one under the pictures for each number
+    /// of windows an app has.
+    tiles: Vec<Tile>,
+}
+
+impl Plan {
+    fn new(monitor: &Monitor, counts: &[usize]) -> Self {
+        let scale = monitor.scale;
+        let px = |value: f32| (value * scale).round();
+        let screen = monitor.screen;
+        let (screen_width, screen_height) = (
+            (screen.right - screen.left) as f32,
+            (screen.bottom - screen.top) as f32,
+        );
+        let cell = cell_side(counts.len(), screen_width / scale * 0.92);
+        let most = counts.iter().copied().max().unwrap_or(1);
+        let row = px(cell) * counts.len() as f32 + px(PAD) * 2.0;
+        let shadow = px(SHADOW);
+        let width = row
+            .max(under_width(most, scale, screen_width))
+            .min(screen_width)
+            + shadow * 2.0;
+        let bar = px(cell + PAD * 2.0 + NAME - 8.0);
+        let under = px(TITLE + THUMB_HEIGHT + PAD * 2.0 - 6.0);
+        let height = bar + px(GAP) + under + shadow * 2.0;
+        // The icons sit where macOS puts them, at the middle; the pictures
+        // hang below.
+        let left = screen.left + ((screen_width - width) / 2.0).round() as i32;
+        let top = screen.top
+            + ((screen_height - bar) / 2.0 - shadow - px(40.0))
+                .min(screen_height - height)
+                .round() as i32;
+        let row_left = ((width - row) / 2.0).round();
+        let mut tiles = vec![Tile {
+            left: row_left,
+            top: shadow,
+            width: row,
+            height: bar,
+            radius: px(34.0),
+        }];
+        for &count in counts {
+            let tile = under_tile(count, scale, screen_width, width, cell);
+            if !tiles.contains(&tile) {
+                tiles.push(tile);
+            }
+        }
+        Self {
+            bounds: RECT {
+                left,
+                top,
+                right: left + width as i32,
+                bottom: top + height as i32,
+            },
+            width,
+            height,
+            cell,
+            row_left,
+            tiles,
+        }
+    }
+}
+
+/// The glass under the pictures of an app with `count` windows.
+fn under_tile(count: usize, scale: f32, screen_width: f32, width: f32, cell: f32) -> Tile {
+    let px = |value: f32| (value * scale).round();
+    let tile_width = under_width(count, scale, screen_width);
+    Tile {
+        left: ((width - tile_width) / 2.0).round(),
+        top: px(SHADOW) + px(cell + PAD * 2.0 + NAME - 8.0) + px(GAP),
+        width: tile_width,
+        height: px(TITLE + THUMB_HEIGHT + PAD * 2.0 - 6.0),
+        radius: px(26.0),
+    }
 }
 
 struct Shown {
-    backdrop: Option<Backdrop>,
+    pieces: Option<Pieces>,
     size: Vector2,
     cell: f32,
     sheet: ContainerVisual,
@@ -143,6 +314,8 @@ impl Switcher {
             SetTimer(Some(overlay.hwnd), SHOW, SHOW_MS, None);
             SetTimer(Some(overlay.hwnd), WATCH, WATCH_MS, None);
         }
+        let counts: Vec<usize> = apps.iter().map(|app| app.windows.len()).collect();
+        let glass = Glass::start(&Plan::new(&monitor, &counts), monitor.scale);
         Ok(Self {
             overlay,
             monitor,
@@ -150,6 +323,8 @@ impl Switcher {
             choice: Choice::default(),
             shown: None,
             pointer: None,
+            glass,
+            looks: 0,
         })
     }
 
@@ -229,6 +404,15 @@ impl Switcher {
         match event {
             Event::Close => return Ok(Outcome::Cancel),
             Event::Timer(SHOW) => {
+                self.looks += 1;
+                if self.shown.is_none()
+                    && self.looks <= LATE_LOOKS
+                    && self.glass.as_mut().is_some_and(|glass| !glass.settled())
+                {
+                    // SAFETY: Our own timer.
+                    unsafe { SetTimer(Some(self.overlay.hwnd), SHOW, LATE_MS, None) };
+                    return Ok(Outcome::Stay);
+                }
                 // SAFETY: Our own timer.
                 unsafe {
                     let _ = KillTimer(Some(self.overlay.hwnd), SHOW);
@@ -350,50 +534,18 @@ impl Switcher {
     pub fn show(&mut self, gfx: &Gfx, icons: &[(String, CompositionSurfaceBrush)]) -> Result<()> {
         let scale = self.monitor.scale;
         let px = |value: f32| (value * scale).round();
-        let screen = self.monitor.screen;
-        let (screen_width, screen_height) = (
-            (screen.right - screen.left) as f32,
-            (screen.bottom - screen.top) as f32,
-        );
-        let room = screen_width / scale * 0.92;
-        let cell = cell_side(self.apps.len(), room);
-        let most = self.apps.iter().map(|app| app.windows.len()).max().unwrap_or(1);
-        let row = px(cell) * self.apps.len() as f32 + px(PAD) * 2.0;
-        let shadow = px(SHADOW);
-        let width = row
-            .max(under_width(most, scale, screen_width))
-            .min(screen_width)
-            + shadow * 2.0;
-        let bar = px(cell + PAD * 2.0 + NAME - 8.0);
-        let under = px(TITLE + THUMB_HEIGHT + PAD * 2.0 - 6.0);
-        let height = bar + px(GAP) + under + shadow * 2.0;
+        let plan = Plan::new(&self.monitor, &self.counts());
+        let (bounds, cell) = (plan.bounds, plan.cell);
+        let (width, height) = (plan.width, plan.height);
         let size = Vector2::new(width, height);
-        // The icons sit where macOS puts them, at the middle; the pictures
-        // hang below.
-        let left = screen.left + ((screen_width - width) / 2.0).round() as i32;
-        let top = screen.top
-            + ((screen_height - bar) / 2.0 - shadow - px(40.0))
-                .min(screen_height - height)
-                .round() as i32;
-        let bounds = RECT {
-            left,
-            top,
-            right: left + width as i32,
-            bottom: top + height as i32,
-        };
-        let backdrop = match self.shown.take().and_then(|shown| shown.backdrop) {
+        let kept = match self.shown.take() {
             // Already on screen, so it cannot be read again; the size may
             // differ, and then plain glass will do.
-            Some(old) if old.size() == (width as usize, height as usize) => Some(old),
-            Some(_) => None,
-            None => {
-                // SAFETY: Waits for one frame at most.
-                unsafe {
-                    let _ = DwmFlush();
-                }
-                Backdrop::capture(bounds, scale).ok()
-            }
+            Some(shown) => shown.pieces,
+            None => self.glass.take().and_then(|mut glass| glass.ready.take()),
         };
+        let pieces =
+            kept.filter(|pieces| pieces.backdrop.size() == (width as usize, height as usize));
         let c = &gfx.compositor;
         let root = c.CreateContainerVisual()?;
         root.SetSize(size)?;
@@ -403,15 +555,8 @@ impl Switcher {
         let marks = c.CreateContainerVisual()?;
         marks.SetSize(size)?;
         let layers = sheet.Children()?;
-        let row_left = ((width - row) / 2.0).round();
-        let glass = Tile {
-            left: row_left,
-            top: shadow,
-            width: row,
-            height: bar,
-            radius: px(34.0),
-        };
-        lay_glass(gfx, &layers, backdrop.as_ref(), glass, scale, size)?;
+        let (row_left, shadow) = (plan.row_left, px(SHADOW));
+        lay_glass(gfx, &layers, pieces.as_ref(), plan.tiles[0], scale, size)?;
         layers.InsertAtTop(&marks)?;
         let mut hits = Vec::new();
         let side = px(cell * 0.80);
@@ -426,7 +571,7 @@ impl Switcher {
         }
         self.overlay.set_root(&root)?;
         self.shown = Some(Shown {
-            backdrop,
+            pieces,
             size,
             cell,
             sheet,
@@ -484,18 +629,10 @@ impl Switcher {
         }
 
         let count = app.windows.len();
-        let tile_width = under_width(count, scale, screen_width);
-        let tile_top = px(SHADOW) + px(shown.cell + PAD * 2.0 + NAME - 8.0) + px(GAP);
-        let tile = Tile {
-            left: ((shown.size.X - tile_width) / 2.0).round(),
-            top: tile_top,
-            width: tile_width,
-            height: px(TITLE + THUMB_HEIGHT + PAD * 2.0 - 6.0),
-            radius: px(26.0),
-        };
+        let tile = under_tile(count, scale, screen_width, shown.size.X, shown.cell);
         if !shown.under.contains_key(&count) {
             let layers = shown.sheet.Children()?;
-            let glass = lay_glass(gfx, &layers, shown.backdrop.as_ref(), tile, scale, shown.size)?;
+            let glass = lay_glass(gfx, &layers, shown.pieces.as_ref(), tile, scale, shown.size)?;
             layers.Remove(&glass)?;
             layers.InsertAtBottom(&glass)?;
             shown.under.insert(count, glass);
@@ -567,14 +704,18 @@ fn under_width(count: usize, scale: f32, screen: f32) -> f32 {
 fn lay_glass(
     gfx: &Gfx,
     layers: &windows::UI::Composition::VisualCollection,
-    backdrop: Option<&Backdrop>,
+    pieces: Option<&Pieces>,
     tile: Tile,
     scale: f32,
     size: Vector2,
 ) -> Result<SpriteVisual> {
     let c = &gfx.compositor;
-    if let Some(backdrop) = backdrop {
-        let surface = gfx.image_surface(&backdrop.render(&[tile], scale))?;
+    if let Some(pieces) = pieces {
+        let made = pieces.tiles.iter().find(|(known, _)| *known == tile);
+        let surface = match made {
+            Some((_, image)) => gfx.image_surface(image)?,
+            None => gfx.image_surface(&pieces.backdrop.render(&[tile], scale))?,
+        };
         let brush = c.CreateSurfaceBrushWithSurface(&surface)?.cast()?;
         return add_visual(c, layers, &brush, 0.0, 0.0, size.X, size.Y);
     }
@@ -621,5 +762,24 @@ mod tests {
             assert!(cell <= CELL && cell * count as f32 + PAD * 2.0 <= 1413.1);
         }
         assert!(under_width(30, 1.25, 1920.0) < 1920.0);
+    }
+
+    #[test]
+    fn the_glass_made_beforehand_is_the_glass_that_is_asked_for() {
+        let monitor = Monitor {
+            screen: RECT { left: 0, top: 0, right: 1920, bottom: 1080 },
+            work_left: 0,
+            work_top: 35,
+            work_right: 1920,
+            work_bottom: 1080,
+            scale: 1.25,
+        };
+        let plan = Plan::new(&monitor, &[1, 3, 1, 2]);
+        assert_eq!(plan.tiles.len(), 4);
+        for count in [1, 2, 3] {
+            let tile = under_tile(count, 1.25, 1920.0, plan.width, plan.cell);
+            assert!(plan.tiles.contains(&tile), "{count}");
+            assert!(tile.left >= 0.0 && tile.left + tile.width <= plan.width);
+        }
     }
 }

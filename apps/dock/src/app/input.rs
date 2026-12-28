@@ -454,9 +454,9 @@ impl App {
                 Some(Outside::Minimize(vec![flight.hwnd]))
             }
         } else if group_is_foreground(&windows, tracker::foreground_window())
-            && tracker::recover_browser_z_order(&self.windows, tracker::foreground_window())
+            && tracker::uncover_front(&self.windows, tracker::foreground_window())
         {
-            // In front but out of sight under a browser: it shows now, and
+            // In front but out of sight under another window: it shows now, and
             // minimizing it would look as if the click did nothing.
             None
         } else if group_is_foreground(&windows, tracker::foreground_window()) {

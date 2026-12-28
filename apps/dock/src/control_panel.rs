@@ -439,15 +439,19 @@ impl ControlPanel {
         tray: Vec<TrayIcon>,
     ) -> Result<Self> {
         // Before our window covers it, and after whatever closed for it left.
-        // SAFETY: Waits for one frame at most.
-        unsafe {
-            let _ = DwmFlush();
-        }
-        let backdrop = Backdrop::capture(window_bounds(place).0, place.scale)
-            .inspect_err(|error| {
-                veluna_shell::log::line(&format!("control panel glass: {error:#}"));
-            })
-            .ok();
+        let backdrop = if veluna_shell::performance::light() {
+            None
+        } else {
+            // SAFETY: Waits for one frame at most.
+            unsafe {
+                let _ = DwmFlush();
+            }
+            Backdrop::capture(window_bounds(place).0, place.scale)
+                .inspect_err(|error| {
+                    veluna_shell::log::line(&format!("control panel glass: {error:#}"));
+                })
+                .ok()
+        };
         let hwnd = create_window()?;
         // SAFETY: Our own live window; destroyed here if it gets no target.
         let target = unsafe {

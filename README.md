@@ -10,14 +10,26 @@ Muallif / Author: **Mirkomil Noraliyev**
 
 ## O'rnatish / Install
 
-[Veluna-Setup.exe](https://github.com/mirkomilcoder/veluna/releases/latest/download/Veluna-Setup.exe)
+[Veluna-Setup-0.3.8.exe](https://github.com/mirkomilcoder/veluna/releases/download/v0.3.8/Veluna-Setup-0.3.8.exe)
 ni yuklab oling va oching. Administrator huquqi kerak emas. Dastur kod imzosi
 sertifikatisiz, shuning uchun Windows SmartScreen ogohlantirishi mumkin.
 
 Download and open
-[Veluna-Setup.exe](https://github.com/mirkomilcoder/veluna/releases/latest/download/Veluna-Setup.exe).
+[Veluna-Setup-0.3.8.exe](https://github.com/mirkomilcoder/veluna/releases/download/v0.3.8/Veluna-Setup-0.3.8.exe).
 No administrator rights are needed. It has no code signing certificate, so
 Windows SmartScreen may warn about it.
+
+Zaif kompyuterda Veluna o'zi yengil ishlaydi (Lite), kuchlisida hamma bezaklari
+bilan (Pro). Sozlamalar → Tizim → Unumdorlik da o'zingiz ham tanlay olasiz.
+
+On a modest PC Veluna runs light by itself (Lite), on others with all its looks
+(Pro). Settings → System → Performance lets you choose.
+
+## Versiyalar / Versions
+
+[Barcha versiyalar / All versions](https://github.com/mirkomilcoder/veluna/releases):
+har bir versiyaning o'rnatuvchisi "Assets" ostida turadi (0.3.0 dan). Each
+version's installer is under its "Assets" (from 0.3.0).
 
 ## Yig'ish / Build
 

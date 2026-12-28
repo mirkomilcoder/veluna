@@ -28,6 +28,7 @@ export type ClockFormat = "full" | "day" | "time";
 export type QuoteChange = "never" | "hourly" | "daily";
 /** How a quota's percentage is drawn. */
 export type UsageGauge = "classic" | "ring" | "border";
+export type Performance = "auto" | "full" | "light";
 export type GenieSpeed = "normal" | "fast" | "faster";
 /** Which apps open their window previews while hovered. */
 export type WindowPreviews = "always" | "multiple" | "never";
@@ -184,6 +185,8 @@ export interface Config {
   pinExplorer: boolean;
   genie: boolean;
   genieSpeed: GenieSpeed;
+  /** How much of the PC the looks may use; missing in files of before 0.4. */
+  performance?: Performance;
   showMinimized: boolean;
   showOtherWorkspaces: boolean;
   windowPreviews: WindowPreviews;

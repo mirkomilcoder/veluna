@@ -429,7 +429,7 @@ impl App {
 }
 
 fn companion_motion() -> bool {
-    veluna_shell::system::animations_enabled() && !veluna_shell::system::energy_saver_on()
+    veluna_shell::system::animations_enabled() && !veluna_shell::system::sparing()
 }
 
 #[cfg(test)]

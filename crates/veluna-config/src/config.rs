@@ -7,7 +7,7 @@ use crate::{
     DockApps, DockAutoHideSpeed, DockDensity, DockGroup, DockPosition, DockWidget, ExplorerIcon,
     GenieSpeed, ICON_SIZE_RANGE, ICON_TILE_SCALE_RANGE, IconPlate, IconTileStyle, IslandPosition,
     IslandStyle, MAX_ICON_TILE_COLORS, MAX_MAGNIFIED_SIZE, MAX_QUOTE_CHARS, MAX_QUOTES,
-    MascotCharacter, MenuBarIcon, PinnedFolder, PlayerStyle, QuoteChange, SearchConfig, StartIcon,
+    MascotCharacter, MenuBarIcon, Performance, PinnedFolder, PlayerStyle, QuoteChange, SearchConfig, StartIcon,
     UsageGauge, UsageGrouping, WeatherCity, WeatherLocation, WeatherLocationMode, WeatherStyle,
     WeatherTemperatureUnit, WindowPreviews,
 };
@@ -121,6 +121,8 @@ pub struct Config {
     pub show_downloads: bool,
     /// Keep Explorer pinned; otherwise it appears only while its windows are open.
     pub pin_explorer: bool,
+    /// How much of the PC the looks may use.
+    pub performance: Performance,
     /// Genie effect when minimizing. On by default; while enabled, the dock
     /// turns off the system's own window transitions (see plan, "Efecto genio").
     pub genie: bool,
@@ -642,6 +644,7 @@ impl Default for Config {
             pin_explorer: true,
             magnified_size: 77,
             genie: true,
+            performance: Performance::Auto,
             genie_speed: GenieSpeed::Fast,
             show_minimized: false,
             show_other_workspaces: false,

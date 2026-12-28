@@ -176,7 +176,7 @@ pub fn run(task: Task) {
 }
 
 /// Undocumented, and the same since Windows XP: what the desktop's own menu
-/// sends its view. `the_desktops_orders_do_what_they_say` tries them out.
+/// sends its view.
 const LINK: usize = 0x7010;
 const DELETE: usize = 0x7011;
 const RENAME: usize = 0x7012;

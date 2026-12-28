@@ -33,11 +33,12 @@ use windows::{
             WindowsAndMessaging::{
                 EnumWindows, FindWindowExW, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
                 GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect,
-                GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+                GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HWND_NOTOPMOST,
+                IsIconic, IsWindow,
                 IsWindowVisible, IsZoomed, LoadStringW, PostMessageW, SC_CLOSE, SM_CXPADDEDBORDER,
                 SM_CXSIZEFRAME, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
                 SWP_NOSIZE, SetWindowPos, WINDOWPLACEMENT, WM_SYSCOMMAND, WPF_RESTORETOMAXIMIZED,
-                WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
+                WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
             },
         },
     },
@@ -460,11 +461,11 @@ pub fn foreground_window() -> isize {
     unsafe { GetForegroundWindow().0 as isize }
 }
 
-/// Recovers from a maximized browser window covering the selected app after
-/// focus has already moved away from the browser: browsers can stay above
-/// everything after a full-screen video. `true` if one was in the way.
-pub fn recover_browser_z_order(windows: &[TrackedWindow], foreground: isize) -> bool {
-    recover_browser_z_order_with(windows, foreground, foreground_window)
+/// Recovers from a maximized window that stays above everything and hides the
+/// window just chosen: a browser or a messenger is left like that after a
+/// full-screen video or picture. `true` if one was in the way.
+pub fn uncover_front(windows: &[TrackedWindow], foreground: isize) -> bool {
+    uncover_front_with(windows, foreground, foreground_window)
 }
 
 /// Whether the front is only passing through a window nobody chose: the
@@ -475,25 +476,45 @@ pub fn is_passing(foreground: isize) -> bool {
     is_cloaked(window) || is_desktop(window)
 }
 
-/// The browsers that can stay above everything after a full-screen video.
-fn may_stay_on_top(app_id: &str) -> bool {
+/// Players with an "always on top" of their own, which someone chose: they
+/// stay where they are. Nobody chooses it for a window that fills the screen
+/// in any other app.
+fn stays_on_top_by_choice(app_id: &str) -> bool {
     let program = crate::browser_profiles::program(app_id);
     let name = program.as_deref().unwrap_or(app_id).to_ascii_lowercase();
     [
-        "chrome.exe",
-        "msedge.exe",
-        "brave.exe",
-        "vivaldi.exe",
-        "chromium.exe",
-        "opera.exe",
-        "browser.exe",
-        "firefox.exe",
+        "vlc.exe",
+        "mpv.exe",
+        "mpc-hc.exe",
+        "mpc-hc64.exe",
+        "mpc-be.exe",
+        "mpc-be64.exe",
+        "potplayer.exe",
+        "potplayer64.exe",
+        "potplayermini.exe",
+        "potplayermini64.exe",
+        "kmplayer.exe",
+        "kmplayer64.exe",
+        "gom.exe",
     ]
     .iter()
-    .any(|browser| name.rsplit(['\\', '/']).next() == Some(browser))
+    .any(|player| name.rsplit(['\\', '/']).next() == Some(player))
 }
 
-fn recover_browser_z_order_with(
+/// Maximized with its title bar and borders, and no window's dialog. A till
+/// or a game that takes the whole screen has neither, and is left alone.
+fn is_ordinary_maximized(hwnd: isize) -> bool {
+    let window = HWND(hwnd as *mut _);
+    let framed = WS_CAPTION.0 | WS_THICKFRAME.0;
+    // SAFETY: These queries only inspect the window, which may be gone.
+    unsafe {
+        IsZoomed(window).as_bool()
+            && GetWindowLongW(window, GWL_STYLE) as u32 & framed == framed
+            && GetWindow(window, GW_OWNER).is_err()
+    }
+}
+
+fn uncover_front_with(
     windows: &[TrackedWindow],
     foreground: isize,
     read_foreground: impl Fn() -> isize,
@@ -506,25 +527,50 @@ fn recover_browser_z_order_with(
         // SAFETY: Read-only query. Closed windows fail the geometry check.
         unsafe { GetWindowLongW(HWND(hwnd as *mut _), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
     };
-    let Some((active_rect, _)) = screen_rect(foreground).filter(|_| !topmost(foreground)) else {
+    let Some((active_rect, _)) = screen_rect(foreground) else {
         return found;
     };
+    if topmost(foreground) {
+        // It covers the dock as well, which then never feels the pointer, and
+        // whatever is chosen after it.
+        if is_ordinary_maximized(foreground) && !stays_on_top_by_choice(&active.app_id) {
+            // SAFETY: Queues a change of place without moving, sizing or
+            // activating the window.
+            unsafe {
+                let _ = SetWindowPos(
+                    HWND(foreground as *mut _),
+                    Some(HWND_NOTOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_ASYNCWINDOWPOS
+                        | SWP_NOACTIVATE
+                        | SWP_NOMOVE
+                        | SWP_NOSIZE
+                        | SWP_NOOWNERZORDER,
+                );
+            }
+        }
+        return found;
+    }
     for window in windows {
-        let browser = window.hwnd;
-        if window.app_id == active.app_id
-            || is_cloaked(HWND(browser as *mut _))
-            || !may_stay_on_top(&window.app_id)
-            || !topmost(browser)
+        // Its own app too: Telegram's pictures open in a second window, which
+        // the first one would hide.
+        let cover = window.hwnd;
+        if cover == foreground
+            || is_cloaked(HWND(cover as *mut _))
+            || stays_on_top_by_choice(&window.app_id)
+            || !topmost(cover)
+            || !is_ordinary_maximized(cover)
         {
             continue;
         }
-        let hwnd = HWND(browser as *mut _);
-        // SAFETY: These queries only inspect the tracked browser window.
-        let unowned = unsafe { GetWindow(hwnd, GW_OWNER).is_err() };
-        let Some((browser_rect, true)) = screen_rect(browser).filter(|_| unowned) else {
+        let hwnd = HWND(cover as *mut _);
+        let Some((cover_rect, _)) = screen_rect(cover) else {
             continue;
         };
-        if !covers(browser_rect, active_rect) {
+        if !covers(cover_rect, active_rect) {
             continue;
         }
 
@@ -534,12 +580,12 @@ fn recover_browser_z_order_with(
             .iter()
             .rev()
             .filter(|peer| peer.app_id == active.app_id && !topmost(peer.hwnd))
-            .find(|peer| screen_rect(peer.hwnd).is_some_and(|(rect, _)| covers(browser_rect, rect)))
+            .find(|peer| screen_rect(peer.hwnd).is_some_and(|(rect, _)| covers(cover_rect, rect)))
             .map_or(foreground, |peer| peer.hwnd);
         if read_foreground() != foreground {
             return found;
         }
-        if topmost(after) || !topmost(browser) {
+        if topmost(after) || !topmost(cover) {
             continue;
         }
         // A position after a normal window also clears the topmost flag.

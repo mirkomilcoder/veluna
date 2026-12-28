@@ -21,14 +21,23 @@ use windows::Win32::{
 
 type Pixel = [f32; 3];
 
-/// A picture in linear light, with its two blurred copies.
+/// A picture in linear light, `by` times smaller than the screen it shows.
+struct Small {
+    width: usize,
+    height: usize,
+    by: usize,
+    pixels: Vec<Pixel>,
+}
+
+/// What is behind the glass, in two blurred copies. A blurred picture needs
+/// few pixels: they are kept small, which makes the glass many times cheaper.
 pub struct Backdrop {
     width: usize,
     height: usize,
     /// Barely softened: what the edges bend.
-    near: Vec<Pixel>,
+    near: Small,
     /// What shows through the middle.
-    far: Vec<Pixel>,
+    far: Small,
 }
 
 /// A rounded rectangle of glass, in pixels of its backdrop.
@@ -145,6 +154,65 @@ fn blur_rows(from: &[Pixel], to: &mut [Pixel], width: usize, height: usize, radi
     }
 }
 
+impl Small {
+    /// Half the size: each pixel the mean of four.
+    fn halved(&self) -> Self {
+        let (width, height) = (self.width.div_ceil(2), self.height.div_ceil(2));
+        let mut pixels = Vec::with_capacity(width * height);
+        for y in 0..height {
+            let rows = [2 * y, (2 * y + 1).min(self.height - 1)];
+            for x in 0..width {
+                let columns = [2 * x, (2 * x + 1).min(self.width - 1)];
+                let mut sum = [0.0f32; 3];
+                for row in rows {
+                    for column in columns {
+                        let pixel = self.pixels[row * self.width + column];
+                        for (total, value) in sum.iter_mut().zip(pixel) {
+                            *total += value;
+                        }
+                    }
+                }
+                pixels.push(sum.map(|total| total * 0.25));
+            }
+        }
+        Self {
+            width,
+            height,
+            by: self.by * 2,
+            pixels,
+        }
+    }
+
+    /// `sigma` in pixels of the screen.
+    fn blurred(self, sigma: f32) -> Self {
+        let sigma = sigma / self.by as f32;
+        Self {
+            pixels: blur(&self.pixels, self.width, self.height, sigma),
+            ..self
+        }
+    }
+
+    /// The colour at a pixel of the screen.
+    fn sample(&self, x: f32, y: f32) -> Pixel {
+        let by = self.by as f32;
+        let place = |at: f32, size: usize| {
+            ((at + 0.5) / by - 0.5).clamp(0.0, (size as f32 - 1.001).max(0.0))
+        };
+        let (x, y) = (place(x, self.width), place(y, self.height));
+        let (left, top) = (x as usize, y as usize);
+        let (fx, fy) = (x - left as f32, y - top as f32);
+        let right = (left + 1).min(self.width - 1);
+        let below = (top + 1).min(self.height - 1);
+        let at = |x: usize, y: usize| self.pixels[y * self.width + x];
+        let (a, b, c, d) = (at(left, top), at(right, top), at(left, below), at(right, below));
+        std::array::from_fn(|i| {
+            let upper = a[i] + (b[i] - a[i]) * fx;
+            let lower = c[i] + (d[i] - c[i]) * fx;
+            upper + (lower - upper) * fy
+        })
+    }
+}
+
 impl Backdrop {
     /// Reads what is on screen inside `area` now.
     pub fn capture(area: RECT, scale: f32) -> Result<Self> {
@@ -162,29 +230,22 @@ impl Backdrop {
         for (value, entry) in table.iter_mut().enumerate() {
             *entry = to_linear(value as u8);
         }
-        let picture: Vec<Pixel> = bgrx
-            .chunks_exact(4)
-            .map(|p| [2, 1, 0].map(|channel: usize| table[usize::from(p[channel])]))
-            .collect();
+        let half = Small {
+            width,
+            height,
+            by: 1,
+            pixels: bgrx
+                .chunks_exact(4)
+                .map(|p| [2, 1, 0].map(|channel: usize| table[usize::from(p[channel])]))
+                .collect(),
+        }
+        .halved();
         Self {
-            near: blur(&picture, width, height, 1.6 * scale),
-            far: blur(&picture, width, height, 9.0 * scale),
+            far: half.halved().blurred(9.0 * scale),
+            near: half.blurred(1.6 * scale),
             width,
             height,
         }
-    }
-
-    fn sample(&self, picture: &[Pixel], x: f32, y: f32, channel: usize) -> f32 {
-        let x = x.clamp(0.0, self.width as f32 - 1.001);
-        let y = y.clamp(0.0, self.height as f32 - 1.001);
-        let (left, top) = (x as usize, y as usize);
-        let (fx, fy) = (x - left as f32, y - top as f32);
-        let right = (left + 1).min(self.width - 1);
-        let below = (top + 1).min(self.height - 1);
-        let at = |x: usize, y: usize| picture[y * self.width + x][channel];
-        let upper = at(left, top) * (1.0 - fx) + at(right, top) * fx;
-        let lower = at(left, below) * (1.0 - fx) + at(right, below) * fx;
-        upper * (1.0 - fy) + lower * fy
     }
 
     /// In pixels.
@@ -251,6 +312,7 @@ impl Backdrop {
         let bevel = (15.0 * scale).min(half * 0.72);
         let throw = 26.0 * scale;
         let line = 1.15 * scale;
+        let srgb = srgb_table();
         let (columns, rows) = self.rows(tile, 1.0);
         for y in rows {
             for x in columns.clone() {
@@ -265,19 +327,28 @@ impl Backdrop {
                 let bend = curve * curve * curve * throw;
                 let sharp = (curve * 1.6).min(1.0);
                 let mut color = [0.0f32; 3];
-                for (channel, value) in color.iter_mut().enumerate() {
-                    // Blue bends more than red: the thin fringe of real glass.
-                    let bend = bend * (0.93 + 0.07 * channel as f32);
-                    let (sx, sy) = (px - 0.5 - nx * bend, py - 0.5 - ny * bend);
-                    let far = self.sample(&self.far, sx, sy, channel);
-                    *value = if sharp > 0.0 {
-                        let near = self.sample(&self.near, sx, sy, channel);
-                        far + (near - far) * sharp * 0.75
-                    } else {
-                        far
-                    };
+                if curve > 0.0 {
+                    for (channel, value) in color.iter_mut().enumerate() {
+                        // Blue bends more than red: the thin fringe of real glass.
+                        let bend = bend * (0.93 + 0.07 * channel as f32);
+                        let (sx, sy) = (px - 0.5 - nx * bend, py - 0.5 - ny * bend);
+                        let far = self.far.sample(sx, sy)[channel];
+                        let near = self.near.sample(sx, sy)[channel];
+                        *value = far + (near - far) * sharp * 0.75;
+                    }
+                } else {
+                    color = self.far.sample(px - 0.5, py - 0.5);
                 }
-                let mut color = tone(color);
+                let mut color = tone(color).map(|value| look_up(srgb, value));
+                let place = (y * self.width + x) * 4;
+                if curve <= 0.0 && cover >= 1.0 {
+                    // The flat middle, most of the glass: no rim, no bend.
+                    for (offset, channel) in [2usize, 1, 0].into_iter().enumerate() {
+                        bgra[place + offset] = (color[channel] * 255.0 + 0.5) as u8;
+                    }
+                    bgra[place + 3] = 255;
+                    continue;
+                }
                 // Light from the upper left, and its way out opposite.
                 let facing = (nx * -0.6 + ny * -0.8).clamp(-1.0, 1.0);
                 let lit = if facing > 0.0 {
@@ -291,7 +362,6 @@ impl Backdrop {
                 for value in &mut color {
                     *value += (1.0 - *value) * light.min(1.0);
                 }
-                let place = (y * self.width + x) * 4;
                 let under = f32::from(bgra[place + 3]) / 255.0;
                 for (offset, channel) in [2usize, 1, 0].into_iter().enumerate() {
                     bgra[place + offset] = (color[channel] * cover * 255.0 + 0.5) as u8;
@@ -307,8 +377,19 @@ impl Backdrop {
 /// contrast of 4.5 to 1.
 const BRIGHTEST: f32 = 0.175;
 
-/// The colour of the glass over `color` (linear light), as sRGB from 0 to 1:
-/// richer, never too bright for white text and never quite black.
+/// `to_srgb` in steps too fine to see: it is asked for three times a pixel.
+fn srgb_table() -> &'static [f32] {
+    static TABLE: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| (0..=SRGB_STEPS).map(|i| to_srgb(i as f32 / SRGB_STEPS as f32)).collect())
+}
+
+const SRGB_STEPS: usize = 8192;
+
+fn look_up(table: &[f32], value: f32) -> f32 {
+    table[(value.clamp(0.0, 1.0) * SRGB_STEPS as f32 + 0.5) as usize]
+}
+
+/// The colour of the glass over `color`, both in linear light: richer, never too bright for white text and never quite black.
 fn tone(color: Pixel) -> Pixel {
     let light = |c: Pixel| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     let y = light(color).max(0.0);
@@ -320,7 +401,7 @@ fn tone(color: Pixel) -> Pixel {
     let lifted = rich.map(|value| value * by + 0.012);
     // Saturated colours can still end up above the limit.
     let over = (light(lifted) / BRIGHTEST).max(1.0);
-    lifted.map(|value| to_srgb(value / over))
+    lifted.map(|value| value / over)
 }
 
 impl Tile {
@@ -368,7 +449,8 @@ mod tests {
             for green in (0..=255).step_by(51) {
                 for blue in (0..=255).step_by(51) {
                     let c = [red, green, blue].map(|v| to_linear(v as u8));
-                    let shown = tone(c).map(|v| to_linear((v * 255.0).round() as u8));
+                    let shown = tone(c)
+                        .map(|v| to_linear((look_up(srgb_table(), v) * 255.0).round() as u8));
                     let y = 0.2126 * shown[0] + 0.7152 * shown[1] + 0.0722 * shown[2];
                     let contrast = 1.05 / (y + 0.05);
                     assert!(contrast >= 4.5, "{red},{green},{blue}: {contrast}");
@@ -407,9 +489,25 @@ mod tests {
         let green = |x: usize| image.bgra[(45 * 120 + x) * 4 + 1];
         // Unbent it would be dark here; the lens shows what is further in.
         let straight = Backdrop::new(&pixels, 120, 90, 1.0);
-        let plain = tone([straight.sample(&straight.near, 22.0, 45.0, 1); 3])[1] * 255.0;
+        let plain = to_srgb(tone(straight.near.sample(22.0, 45.0))[1]) * 255.0;
         assert!(f32::from(green(22)) > plain + 25.0);
         assert!(green(60) > 90);
+    }
+
+    /// How long the glass of a wide Alt+Tab takes: `--ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn the_glass_of_a_wide_switcher_is_quick() {
+        let (width, height) = (1400usize, 520usize);
+        let pixels: Vec<u8> = (0..width * height * 4).map(|i| (i * 31 % 251) as u8).collect();
+        let tile = Tile { left: 50.0, top: 50.0, width: 1300.0, height: 210.0, radius: 42.0 };
+        let under = Tile { top: 278.0, left: 400.0, width: 600.0, ..tile };
+        let start = std::time::Instant::now();
+        let glass = Backdrop::new(&pixels, width, height, 1.25);
+        let read = start.elapsed();
+        let image = glass.render(&[tile, under], 1.25);
+        println!("blur {read:?}, all {:?}", start.elapsed());
+        assert_eq!(image.width as usize, width);
     }
 
     #[test]

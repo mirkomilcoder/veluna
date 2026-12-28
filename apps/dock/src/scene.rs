@@ -436,7 +436,10 @@ fn apply_shimmer(glass: Option<&Shimmer>, visible: bool) -> Result<()> {
     let Some(glass) = glass else {
         return Ok(());
     };
-    glass.set_running(glass.enabled.get() && shimmer::runs(animations_enabled(), visible))?;
+    glass.set_running(glass.enabled.get() && shimmer::runs(
+        animations_enabled() && !veluna_shell::performance::light(),
+        visible,
+    ))?;
     Ok(())
 }
 

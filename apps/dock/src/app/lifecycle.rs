@@ -289,6 +289,7 @@ pub fn run() -> Result<()> {
         veluna_config::migrate_legacy_folder();
         let config = load_config();
         strings::set_language(config.language);
+        veluna_shell::performance::set(config.performance);
         crate::appearance::set(config.appearance);
         crate::appearance::set_menu_bar(config.menu_bar_appearance);
         let roster = roster_from(&config);

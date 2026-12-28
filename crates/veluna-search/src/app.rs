@@ -386,6 +386,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
     let (content_requests, content_responses) = contents::spawn(window, WM_APP_CONTENTS);
     let (start_requests, start_views) = launch::spawn_start_reader(window, WM_APP_START);
     let strings = strings::for_language(config.language);
+    veluna_shell::performance::set(config.performance);
     let appearance = config.appearance;
     let tiles = chosen_tiles(&config);
     let dock_pins = config.pinned;
@@ -655,6 +656,7 @@ impl App {
         let strings = strings::for_language(config.language);
         let language_changed = !std::ptr::eq(strings, self.strings);
         self.strings = strings;
+        veluna_shell::performance::set(config.performance);
         self.appearance = config.appearance;
         self.tiles = chosen_tiles(&config);
         self.dock_pins = config.pinned;
