@@ -286,8 +286,7 @@ fn millis(duration: std::time::Duration) -> u32 {
     duration.as_millis().min(0x7FFF_FFFF) as u32
 }
 
-/// The background update runs once a day: a single timer, aimed at the
-/// moment the next look is due (see `schedule_update`).
+/// The next glance at the newest release (see `schedule_update`).
 const UPDATE_TIMER: usize = 12;
 const PREVIEW_TIMER: usize = 13;
 /// While the crab is out (a few seconds): is its act over, is the pointer on it.
@@ -304,11 +303,16 @@ const EDGE_TIMER: usize = 15;
 /// The charger act at most this often, however many times it is plugged.
 const CHARGING_AGAIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 const PREVIEW_DWELL_MS: u32 = 420;
-const UPDATE_EVERY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
-/// After the dock starts, the look waits this long, so it never slows signing in.
-const UPDATE_AFTER_START: std::time::Duration = std::time::Duration::from_secs(2 * 60);
-/// While a full-screen app (a game, a presentation) is in front, try later.
-const UPDATE_RETRY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+/// A glance is one request without a body, so a release is offered minutes
+/// after it is out and still costs nothing to wait for.
+const UPDATE_EVERY: std::time::Duration = std::time::Duration::from_secs(2 * 60);
+/// The same while Windows saves energy.
+const UPDATE_SAVING: std::time::Duration = std::time::Duration::from_secs(20 * 60);
+/// After the dock starts, the first one waits this long, so it never slows
+/// signing in.
+const UPDATE_AFTER_START: std::time::Duration = std::time::Duration::from_secs(20);
+/// After the PC wakes: Wi-Fi needs a moment.
+const UPDATE_AFTER_WAKE: std::time::Duration = std::time::Duration::from_secs(8);
 const SWITCHER_TIMER: usize = 9;
 /// Another look at a window that may turn out to be Windows' Task View.
 const TASK_VIEW_TIMER: usize = 37;
@@ -1020,10 +1024,6 @@ pub(crate) struct App {
     switching: bool,
     switch_started: Instant,
     switch_ended: Option<Instant>,
-    /// When the dock started (the update waits a little after it).
-    launched: Instant,
-    /// When this dock last started a background update.
-    update_tried: Option<Instant>,
     /// The selection in the switcher, as far as it can be followed.
     follow: Option<SwitcherFollow>,
     /// The magnifier rests on the icon selected in Alt+Tab, not the pointer.

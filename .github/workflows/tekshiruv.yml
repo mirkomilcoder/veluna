@@ -3,16 +3,23 @@ name: Tekshiruv
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      nima:
+        description: Nima kerak
+        type: choice
+        options: [hammasi, rasmlar, ornatuvchi]
+        default: hammasi
 
 permissions:
   contents: read
 
 concurrency:
-  group: tekshiruv-${{ github.ref }}
+  group: tekshiruv-${{ github.ref }}-${{ inputs.nima }}
   cancel-in-progress: true
 
 jobs:
   sozlamalar:
+    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -28,6 +35,7 @@ jobs:
       - run: npm test
 
   windows:
+    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -52,3 +60,72 @@ jobs:
           name: rasmlar
           path: shots
           if-no-files-found: ignore
+
+  # Ko'z bilan ko'rish uchun: panellar haqiqiy Windowsda ochiladi va suratga olinadi.
+  rasmlar:
+    if: inputs.nima == 'rasmlar'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rasmlar
+      - name: Rasmlar
+        shell: bash
+        run: |
+          mkdir -p shots
+          export VELUNA_SHOTS="$(cygpath -w "$PWD/shots")"
+          cargo test -p veluna --no-run
+          cargo test -p veluna tour -- --ignored --test-threads=1 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rasmlar
+          path: shots
+
+  # Sinab ko'rish uchun o'rnatuvchi. Imzosiz: yangilanish sifatida faqat
+  # `ornatish/chiqar.ps1` chiqargan nashr qabul qilinadi.
+  ornatuvchi:
+    if: inputs.nima == 'ornatuvchi'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ornatuvchi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sozlamalar
+        working-directory: apps/settings
+        run: |
+          npm install -g pnpm@10
+          pnpm install --frozen-lockfile
+          pnpm tauri build --no-bundle
+      - name: Dastur
+        run: cargo build --release -p veluna -p veluna-hook -p veluna-setup
+      - name: O'rnatuvchi
+        shell: python
+        run: |
+          import glob, os, re, shutil, struct, zipfile
+          version = re.search(r'^version = "(.+?)"', open("Cargo.toml", encoding="utf-8").read(), re.M)[1]
+          out = "target/release/"
+          loader = [p for p in glob.glob(out + "build/**/WebView2Loader.dll", recursive=True) if "x64" in p][0]
+          files = {"LICENSE": "LICENSE", "ochir.ps1": "tools/ochir.ps1", "WebView2Loader.dll": loader}
+          files |= {name: out + name for name in ("veluna.exe", "veluna-settings.exe", "veluna_hook.dll")}
+          files |= {"wallpapers/" + os.path.basename(p): p for p in glob.glob("apps/settings/wallpapers/*")}
+          os.makedirs("tayyor")
+          package = f"tayyor/Veluna-{version}.zip"
+          with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as made:
+              for name, path in files.items():
+                  made.write(path, name)
+          packed = open(package, "rb").read()
+          with open(f"tayyor/Veluna-Setup-{version}.exe", "wb") as setup:
+              setup.write(open(out + "Veluna-Setup.exe", "rb").read())
+              setup.write(packed + b"VELUNAZ1" + struct.pack("<Q", len(packed)))
+          os.remove(package)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Veluna-ornatuvchi
+          path: tayyor

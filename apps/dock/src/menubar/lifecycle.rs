@@ -182,6 +182,7 @@ impl MenuBar {
             status: Status {
                 bluetooth_on: false,
                 network: Network::Offline,
+                airplane: false,
                 volume: None,
                 buttons: TaskbarButtons::default(),
                 privacy: Privacy::default(),
