@@ -4620,6 +4620,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "veluna-buddy"
+version = "0.3.9"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows",
+ "windows-core",
+ "windows-numerics",
+]
+
+[[package]]
 name = "veluna-config"
 version = "0.3.9"
 dependencies = [
