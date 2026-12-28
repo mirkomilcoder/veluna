@@ -376,6 +376,8 @@ impl Default for MenuBarWidgets {
 struct Status {
     bluetooth_on: bool,
     network: Network,
+    /// Airplane mode, whatever is connected in it.
+    airplane: bool,
     volume: Option<Volume>,
     buttons: TaskbarButtons,
     privacy: Privacy,

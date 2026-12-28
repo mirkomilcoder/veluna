@@ -170,6 +170,7 @@ impl MenuBar {
                 .as_ref()
                 .is_some_and(bluetooth::Monitor::is_on),
             network: status::network(),
+            airplane: status::airplane(),
             volume: self.audio.as_mut().and_then(AudioWatch::volume),
             buttons: status::taskbar_buttons(),
             privacy: status::privacy(),

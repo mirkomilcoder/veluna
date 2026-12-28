@@ -19,7 +19,7 @@ use veluna_search::{
 };
 use veluna_shell::{
     launcher, power_mode,
-    quick_controls::{Command, QuickControls, Security, Snapshot, WifiNetwork, valid_password},
+    status, quick_controls::{Command, QuickControls, Security, Snapshot, WifiNetwork, valid_password},
     status::{AudioWatch, Volume},
     system,
     tray_icons::{Click, TrayIcon},
@@ -1023,17 +1023,19 @@ impl ControlPanel {
     fn act(&mut self, gfx: &Gfx, act: Act) -> Result<bool> {
         match act {
             Act::Wifi => match self.state.wifi {
-                Some(on) => self.controls.send(Command::Wifi(!on)),
+                Some(on) => self.switch(gfx, Command::Wifi(!on))?,
                 None => return Ok(self.leave("ms-settings:network-wifi")),
             },
             Act::OpenWifi => self.show_page(gfx, Page::Wifi)?,
             Act::Bluetooth => match self.state.bluetooth {
-                Some(on) => self.controls.send(Command::Bluetooth(!on)),
+                Some(on) => self.switch(gfx, Command::Bluetooth(!on))?,
                 None => return Ok(self.leave("ms-settings:bluetooth")),
             },
-            Act::Airplane => self
-                .controls
-                .send(Command::Airplane(!self.state.airplane())),
+            // Turned on by Windows: only Windows can turn it off.
+            Act::Airplane if status::windows_airplane() => {
+                return Ok(self.leave("ms-settings:network-airplanemode"));
+            }
+            Act::Airplane => self.switch(gfx, Command::Airplane(!status::airplane()))?,
             // Windows gives programs no way to switch it: its own page.
             Act::Quiet => return Ok(self.leave("ms-settings:quiethours")),
             Act::Saver => match power_mode::saver() {
@@ -1115,6 +1117,14 @@ impl ControlPanel {
             }
         }
         Ok(false)
+    }
+
+    /// Switches a radio and shows it at once: the radio itself takes a second
+    /// or more, and a button that waits for it feels broken.
+    fn switch(&mut self, gfx: &Gfx, command: Command) -> Result<()> {
+        self.controls.send(command);
+        self.state = self.controls.snapshot();
+        self.build(gfx, Entrance::None)
     }
 
     fn choose(&mut self, gfx: &Gfx, ssid: Vec<u8>) -> Result<bool> {
@@ -1416,7 +1426,7 @@ impl ControlPanel {
             (STEP, STEP),
             glyph::AIRPLANE,
             text::AIRPLANE(),
-            state.airplane(),
+            status::airplane(),
             Act::Airplane,
         )?;
 

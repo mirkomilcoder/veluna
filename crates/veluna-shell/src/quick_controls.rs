@@ -5,6 +5,7 @@
 //! a connection the user asked for is still being decided).
 
 use std::{
+    cell::Cell,
     ffi::c_void,
     sync::{
         Arc, Mutex, PoisonError,
@@ -95,12 +96,71 @@ impl Snapshot {
         self.networks.iter().find(|network| network.connected)
     }
 
-    /// Every radio there is, is off.
-    #[must_use]
-    pub fn airplane(&self) -> bool {
-        (self.wifi.is_some() || self.bluetooth.is_some())
-            && !self.wifi.unwrap_or(false)
-            && !self.bluetooth.unwrap_or(false)
+    fn radio(&mut self, kind: RadioKind) -> &mut Option<bool> {
+        if kind == RadioKind::WiFi {
+            &mut self.wifi
+        } else {
+            &mut self.bluetooth
+        }
+    }
+
+    /// What it will be once `wanted` is done: shown at once, because a radio
+    /// takes a second or more to switch.
+    fn expecting(mut self, wanted: &Wanted) -> Self {
+        for (kind, on) in [
+            (RadioKind::WiFi, wanted.wifi),
+            (RadioKind::Bluetooth, wanted.bluetooth),
+        ] {
+            // A radio this PC does not have cannot come on.
+            let now = self.radio(kind);
+            if now.is_some() && on.is_some() {
+                *now = on;
+            }
+        }
+        if self.wifi == Some(false) {
+            self.networks.clear();
+            self.connecting = None;
+        }
+        if self.bluetooth == Some(false) {
+            self.device = None;
+        }
+        self
+    }
+}
+
+/// How the user wants the radios, while they are still switching.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Wanted {
+    wifi: Option<bool>,
+    bluetooth: Option<bool>,
+}
+
+impl Wanted {
+    fn want(&mut self, command: &Command) {
+        match command {
+            Command::Wifi(on) => self.wifi = Some(*on),
+            Command::Bluetooth(on) => self.bluetooth = Some(*on),
+            Command::Airplane(on) => {
+                for kind in switched(*on) {
+                    if kind == RadioKind::WiFi {
+                        self.wifi = Some(!on);
+                    } else {
+                        self.bluetooth = Some(!on);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The radios airplane mode switches when it goes on, or off again.
+fn switched(on: bool) -> Vec<RadioKind> {
+    let resting = RESTING.lock().unwrap_or_else(PoisonError::into_inner);
+    if on || resting.is_empty() {
+        KINDS.to_vec()
+    } else {
+        resting.clone()
     }
 }
 
@@ -119,7 +179,8 @@ pub enum Command {
 }
 
 enum Message {
-    Do(Command),
+    /// The number says which one it is, counted from 1.
+    Do(Command, u64),
     /// Something changed in Windows.
     Changed,
     /// Windows decided about a network: its name, and whether it connected.
@@ -127,20 +188,30 @@ enum Message {
     Stop,
 }
 
+/// What the worker read last, and which command it had finished by then.
+#[derive(Default)]
+struct Reading {
+    snapshot: Snapshot,
+    done: u64,
+}
+
 pub struct QuickControls {
     sender: Sender<Message>,
-    snapshot: Arc<Mutex<Snapshot>>,
+    reading: Arc<Mutex<Reading>>,
     window: Arc<AtomicIsize>,
+    /// Commands sent, and how they leave the radios.
+    sent: Cell<u64>,
+    wanted: Cell<Wanted>,
 }
 
 impl QuickControls {
     /// Posts `message` to `window` whenever [`Self::snapshot`] changes.
     pub fn start(window: isize, message: u32) -> std::io::Result<Self> {
         let (sender, receiver) = mpsc::channel();
-        let snapshot = Arc::new(Mutex::new(Snapshot::default()));
+        let reading = Arc::<Mutex<Reading>>::default();
         let window = Arc::new(AtomicIsize::new(window));
         let shared = Shared {
-            snapshot: snapshot.clone(),
+            reading: reading.clone(),
             window: window.clone(),
             message,
         };
@@ -158,21 +229,46 @@ impl QuickControls {
             })?;
         Ok(Self {
             sender,
-            snapshot,
+            reading,
             window,
+            sent: Cell::new(0),
+            wanted: Cell::default(),
         })
     }
 
+    /// [`Self::snapshot`] already shows how it leaves the radios.
     pub fn send(&self, command: Command) {
-        let _ = self.sender.send(Message::Do(command));
+        let mut wanted = self.wanted.get();
+        if self.done() {
+            wanted = Wanted::default();
+        }
+        wanted.want(&command);
+        self.wanted.set(wanted);
+        self.sent.set(self.sent.get() + 1);
+        if let Command::Airplane(on) = command {
+            crate::status::set_own_airplane(on);
+        }
+        let _ = self.sender.send(Message::Do(command, self.sent.get()));
+    }
+
+    /// Whether the worker has finished everything it was sent.
+    fn done(&self) -> bool {
+        self.reading
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .done
+            >= self.sent.get()
     }
 
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
-        self.snapshot
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        let reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        let snapshot = reading.snapshot.clone();
+        if reading.done < self.sent.get() {
+            snapshot.expecting(&self.wanted.get())
+        } else {
+            snapshot
+        }
     }
 }
 
@@ -184,19 +280,20 @@ impl Drop for QuickControls {
 }
 
 struct Shared {
-    snapshot: Arc<Mutex<Snapshot>>,
+    reading: Arc<Mutex<Reading>>,
     window: Arc<AtomicIsize>,
     message: u32,
 }
 
 impl Shared {
-    fn publish(&self, next: &Snapshot) {
+    fn publish(&self, next: &Snapshot, done: u64) {
         {
-            let mut shown = self.snapshot.lock().unwrap_or_else(PoisonError::into_inner);
-            if *shown == *next {
+            let mut shown = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
+            if shown.snapshot == *next && shown.done == done {
                 return;
             }
-            shown.clone_from(next);
+            shown.snapshot.clone_from(next);
+            shown.done = done;
         }
         let window = self.window.load(Ordering::Acquire);
         if window != 0 {
@@ -227,9 +324,10 @@ fn work(shared: &Shared, events: &Sender<Message>, receiver: &Receiver<Message>)
     let mut state = Snapshot::default();
     let mut attempt: Option<Attempt> = None;
     let mut stopping = false;
+    let mut done = 0;
 
     read_network(&mut state, wlan.as_ref(), &radios);
-    shared.publish(&state);
+    shared.publish(&state, done);
     if let Some(wlan) = &wlan {
         wlan.scan();
     }
@@ -237,7 +335,7 @@ fn work(shared: &Shared, events: &Sender<Message>, receiver: &Receiver<Message>)
     state.brightness = screen.as_ref().and_then(|screen| screen.get().ok());
     state.device = connected_device(state.bluetooth);
     state.ready = true;
-    shared.publish(&state);
+    shared.publish(&state, done);
 
     loop {
         let message = match &attempt {
@@ -263,12 +361,17 @@ fn work(shared: &Shared, events: &Sender<Message>, receiver: &Receiver<Message>)
         queue.extend(receiver.try_iter());
         let mut level = None;
         let mut changed = false;
-        for message in queue {
+        let mut last = done;
+        for message in only_last(queue) {
             match message {
                 Message::Stop => stopping = true,
                 Message::Changed => changed = true,
-                Message::Do(Command::Brightness(percent)) => level = Some(percent),
-                Message::Do(command) => {
+                Message::Do(Command::Brightness(percent), number) => {
+                    last = number;
+                    level = Some(percent);
+                }
+                Message::Do(command, number) => {
+                    last = number;
                     changed = true;
                     run(
                         command,
@@ -277,7 +380,7 @@ fn work(shared: &Shared, events: &Sender<Message>, receiver: &Receiver<Message>)
                         wlan.as_ref(),
                         &radios,
                     );
-                    shared.publish(&state);
+                    shared.publish(&state, done);
                 }
                 Message::Decided(ssid, connected) => {
                     changed = true;
@@ -301,10 +404,41 @@ fn work(shared: &Shared, events: &Sender<Message>, receiver: &Receiver<Message>)
         }
         if changed {
             read_network(&mut state, wlan.as_ref(), &radios);
-            state.device = connected_device(state.bluetooth);
+            // Every radio is on again, one by one: that ends airplane mode.
+            let on = [state.wifi, state.bluetooth];
+            if on.contains(&Some(true)) && !on.contains(&Some(false)) {
+                crate::status::set_own_airplane(false);
+            }
         }
-        shared.publish(&state);
+        done = last;
+        shared.publish(&state, done);
+        // Asking which device is connected takes longer than the rest.
+        if changed {
+            state.device = connected_device(state.bluetooth);
+            shared.publish(&state, done);
+        }
     }
+}
+
+/// A radio pressed many times switches once, to how it was left: each switch
+/// takes a second or more.
+fn only_last(queue: Vec<Message>) -> Vec<Message> {
+    let radio = |message: &Message| match message {
+        Message::Do(Command::Wifi(_), _) => Some(0),
+        Message::Do(Command::Bluetooth(_), _) => Some(1),
+        Message::Do(Command::Airplane(_), _) => Some(2),
+        _ => None,
+    };
+    let mut seen = [false; 3];
+    let mut kept: Vec<_> = queue
+        .into_iter()
+        .rev()
+        .filter(|message| {
+            radio(message).is_none_or(|index| !std::mem::replace(&mut seen[index], true))
+        })
+        .collect();
+    kept.reverse();
+    kept
 }
 
 fn read_network(state: &mut Snapshot, wlan: Option<&Wlan>, radios: &Radios) {
@@ -332,7 +466,13 @@ fn run(
         }
         Command::Wifi(on) => state.denied = !radios.set(RadioKind::WiFi, on),
         Command::Bluetooth(on) => state.denied = !radios.set(RadioKind::Bluetooth, on),
-        Command::Airplane(on) => state.denied = !radios.airplane(on),
+        Command::Airplane(on) => {
+            crate::status::set_own_airplane(on);
+            state.denied = !radios.airplane(on);
+            if state.denied {
+                crate::status::set_own_airplane(!on);
+            }
+        }
         Command::Disconnect => {
             if let Some(wlan) = wlan {
                 wlan.disconnect();
@@ -715,6 +855,8 @@ fn profile_xml(name: &str, network: &WifiNetwork, password: Option<&str>) -> Str
 
 /* ----------------------------------------------------------------- Radios */
 
+const KINDS: [RadioKind; 2] = [RadioKind::WiFi, RadioKind::Bluetooth];
+
 /// The radios airplane mode turned off, to turn the same ones on again.
 static RESTING: Mutex<Vec<RadioKind>> = Mutex::new(Vec::new());
 
@@ -750,27 +892,44 @@ impl Radios {
         Some(found.any(|(_, radio, _)| radio.State().is_ok_and(|state| state == RadioState::On)))
     }
 
-    /// Whether Windows let us do it.
+    /// Whether Windows let us do it. Returns once the radio says so too: it
+    /// can lag behind the answer.
     fn set(&self, kind: RadioKind, on: bool) -> bool {
         let state = if on { RadioState::On } else { RadioState::Off };
-        self.0
+        let allowed = self
+            .0
             .iter()
             .filter(|(k, _, _)| *k == kind)
             .all(|(_, radio, _)| {
+                if radio.State().is_ok_and(|now| now == state) {
+                    return true;
+                }
                 radio
                     .SetStateAsync(state)
                     .and_then(|operation| operation.join())
                     .is_ok_and(|status| status == RadioAccessStatus::Allowed)
-            })
+            });
+        for _ in 0..20 {
+            if !allowed || self.is_on(kind).is_none_or(|now| now == on) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        allowed
     }
 
     fn airplane(&self, on: bool) -> bool {
-        const KINDS: [RadioKind; 2] = [RadioKind::WiFi, RadioKind::Bluetooth];
         let mut resting = RESTING.lock().unwrap_or_else(PoisonError::into_inner);
         let kinds: Vec<_> = if on {
-            let active = KINDS.into_iter().filter(|&k| self.is_on(k) == Some(true));
-            *resting = active.collect();
-            resting.clone()
+            let active: Vec<_> = KINDS
+                .into_iter()
+                .filter(|&k| self.is_on(k) == Some(true))
+                .collect();
+            // Already on: what it turned off stays remembered.
+            if !active.is_empty() || resting.is_empty() {
+                resting.clone_from(&active);
+            }
+            active
         } else {
             let kinds = std::mem::take(&mut *resting);
             if kinds.is_empty() { KINDS.to_vec() } else { kinds }
@@ -992,13 +1151,43 @@ mod tests {
     }
 
     #[test]
-    fn airplane_needs_every_radio_off() {
-        let mut state = Snapshot::default();
-        assert!(!state.airplane());
-        state.wifi = Some(false);
-        assert!(state.airplane());
-        state.bluetooth = Some(true);
-        assert!(!state.airplane());
+    fn a_pressed_radio_shows_at_once_and_a_missing_one_never() {
+        let mut wanted = Wanted::default();
+        wanted.want(&Command::Wifi(false));
+        wanted.want(&Command::Bluetooth(true));
+        let mut state = Snapshot {
+            wifi: Some(true),
+            networks: vec![network("Uy", 4, None)],
+            ..Snapshot::default()
+        };
+        state = state.expecting(&wanted);
+        assert_eq!((state.wifi, state.bluetooth), (Some(false), None));
+        assert!(state.networks.is_empty());
+        // Pressed again before it is done: the last press counts.
+        wanted.want(&Command::Wifi(true));
+        assert_eq!(state.expecting(&wanted).wifi, Some(true));
+    }
+
+    #[test]
+    fn many_quick_presses_switch_once() {
+        let queue = (1..=7)
+            .map(|n| Message::Do(Command::Wifi(n % 2 == 0), n))
+            .chain([
+                Message::Changed,
+                Message::Do(Command::Bluetooth(true), 8),
+                Message::Do(Command::Scan, 9),
+            ])
+            .collect();
+        let kept = only_last(queue);
+        assert!(matches!(
+            kept[..],
+            [
+                Message::Do(Command::Wifi(false), 7),
+                Message::Changed,
+                Message::Do(Command::Bluetooth(true), 8),
+                Message::Do(Command::Scan, 9),
+            ]
+        ));
     }
 
     /// Windows itself judges the profile. It is written under a name no

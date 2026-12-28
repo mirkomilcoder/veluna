@@ -6,7 +6,7 @@
 //! which then reads the new state on its UI thread.
 
 use std::sync::{
-    Arc,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicBool, Ordering},
 };
 use windows::{
@@ -60,7 +60,7 @@ pub enum Network {
 #[must_use]
 pub fn network() -> Network {
     let offline = || {
-        if airplane_mode() {
+        if airplane() {
             Network::Airplane
         } else {
             Network::Offline
@@ -119,7 +119,29 @@ impl Drop for NetworkWatch {
 const RADIO_STATE: PCWSTR =
     w!(r"SYSTEM\CurrentControlSet\Control\RadioManagement\SystemRadioState");
 
-fn airplane_mode() -> bool {
+/// Airplane mode turned on from Veluna's control panel. Windows gives programs
+/// the radios but not its own switch, so its record does not know of it.
+static OWN_AIRPLANE: AtomicBool = AtomicBool::new(false);
+/// The bar's window and message, to tell it of that too.
+static LISTENER: Mutex<Option<(isize, u32)>> = Mutex::new(None);
+
+pub(crate) fn set_own_airplane(on: bool) {
+    if OWN_AIRPLANE.swap(on, Ordering::AcqRel) != on
+        && let Some((window, message)) = *LISTENER.lock().unwrap_or_else(PoisonError::into_inner)
+    {
+        notify(window, message);
+    }
+}
+
+/// Airplane mode is on, whether or not Wi-Fi was turned back on in it.
+#[must_use]
+pub fn airplane() -> bool {
+    OWN_AIRPLANE.load(Ordering::Acquire) || windows_airplane()
+}
+
+/// Windows' own airplane mode, which only Windows can turn off.
+#[must_use]
+pub fn windows_airplane() -> bool {
     let mut value = 0u32;
     let mut size = size_of::<u32>() as u32;
     // SAFETY: Reads one DWORD into a local buffer of the given size.
@@ -142,6 +164,7 @@ fn airplane_mode() -> bool {
 /// would miss it.
 #[must_use]
 pub fn watch_airplane_mode(hwnd: isize, message: u32) -> Option<crate::watch::RegistryWatch> {
+    *LISTENER.lock().unwrap_or_else(PoisonError::into_inner) = Some((hwnd, message));
     crate::watch::RegistryWatch::new_in(HKEY_LOCAL_MACHINE, RADIO_STATE, false, hwnd, message)
 }
 
@@ -515,7 +538,7 @@ mod tests {
         };
         let watch = super::watch_airplane_mode(window.0 as isize, WM_APP);
         // Off on this PC; the key exists and a normal user can watch it.
-        assert!(!super::airplane_mode());
+        assert!(!super::windows_airplane());
         assert!(watch.is_some());
         drop(watch);
         // SAFETY: The window created above.

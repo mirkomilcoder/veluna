@@ -362,6 +362,10 @@ impl MenuBar {
             Action::QuickSettings,
         ));
         items.push((symbol(&[(glyph::SEARCH, 1.0)])?, Action::Search));
+        // Airplane mode always shows, also while Wi-Fi was turned back on in it.
+        if status.airplane && status.network != Network::Airplane {
+            items.push((symbol(&[(glyph::AIRPLANE, 1.0)])?, Action::Network));
+        }
         // The control center already opens all of quick settings: the network
         // icon goes straight to the list of networks (issue #55).
         match status.network {
