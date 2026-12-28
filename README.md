@@ -10,12 +10,12 @@ Muallif / Author: **Mirkomil Noraliyev**
 
 ## O'rnatish / Install
 
-[Veluna-Setup.exe](https://github.com/mirkomilcoder/veluna/releases/latest)
+[Veluna-Setup-0.4.3.exe](https://github.com/mirkomilcoder/veluna/releases/download/v0.4.3/Veluna-Setup-0.4.3.exe)
 ni yuklab oling va oching. Administrator huquqi kerak emas. Dastur kod imzosi
 sertifikatisiz, shuning uchun Windows SmartScreen ogohlantirishi mumkin.
 
 Download and open
-[Veluna-Setup.exe](https://github.com/mirkomilcoder/veluna/releases/latest).
+[Veluna-Setup-0.4.3.exe](https://github.com/mirkomilcoder/veluna/releases/download/v0.4.3/Veluna-Setup-0.4.3.exe).
 No administrator rights are needed. It has no code signing certificate, so
 Windows SmartScreen may warn about it.
 
