@@ -100,8 +100,9 @@ jobs:
       - name: Sozlamalar
         working-directory: apps/settings
         run: |
-          npx -y pnpm@10 install --frozen-lockfile
-          npx tauri build --no-bundle
+          npm install -g pnpm@10
+          pnpm install --frozen-lockfile
+          pnpm tauri build --no-bundle
       - name: Dastur
         run: cargo build --release -p veluna -p veluna-hook -p veluna-setup
       - name: O'rnatuvchi
