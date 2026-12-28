@@ -73,6 +73,8 @@ fn other() {
     let Ok(kind) = std::env::var("PACE_WORK") else { return };
     let seconds: u64 = std::env::var("PACE_SECONDS").unwrap().parse().unwrap();
     let end = Instant::now() + Duration::from_secs(seconds);
+    // Memory that is full of something and then left alone.
+    let _kept = kind.strip_prefix("hold ").map(|mb| fill(mb.parse().unwrap()));
     let threads = if kind == "burn" {
         std::thread::available_parallelism().map_or(1, usize::from)
     } else {
@@ -91,6 +93,37 @@ fn other() {
             });
         }
     });
+}
+
+/// `mb` megabytes that cannot be squeezed.
+fn fill(mb: usize) -> Vec<u64> {
+    let mut seed = u64::from(std::process::id()) | 1;
+    let mut kept = Vec::with_capacity(mb << 17);
+    kept.extend((0..mb << 17).map(|_| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    }));
+    kept
+}
+
+/// Milliseconds to go through all of `memory` once.
+fn walk(memory: &[u64]) -> f32 {
+    let start = Instant::now();
+    std::hint::black_box(memory.iter().step_by(512).fold(0u64, |a, b| a.wrapping_add(*b)));
+    start.elapsed().as_secs_f32() * 1000.0
+}
+
+fn free_mb() -> usize {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: Fills in a structure of ours whose size is set.
+    unsafe { GlobalMemoryStatusEx(&mut status) }.unwrap();
+    (status.ullAvailPhys >> 20) as usize
 }
 
 fn find(name: &str) -> (u32, u64) {
@@ -297,5 +330,47 @@ fn measure() {
     // SAFETY: Our own window.
     unsafe {
         let _ = DestroyWindow(window);
+    }
+}
+
+/// Little memory left, taken by programs that lie idle: what opening an app,
+/// new memory and the app's own memory cost.
+#[test]
+#[ignore = "fills the PC's memory"]
+fn measure_memory() {
+    windows_side::be_plain();
+    launch();
+    let own = fill(300);
+    let mut results = [[const { Vec::new() }; 3], [const { Vec::new() }; 3]];
+    for round in 0..6 {
+        let on = round % 2 == 1;
+        let ((), _, held) = beside(on, || {
+            // Three idle programs that leave half a gigabyte.
+            let each = free_mb().saturating_sub(500) / 3;
+            let names = ["pace-a.exe", "pace-b.exe", "pace-c.exe"];
+            let _idle = names.map(|name| Other::start(name, &format!("hold {each}"), 60));
+            let filled = Instant::now();
+            while free_mb() > 900 && filled.elapsed() < Duration::from_secs(25) {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            std::thread::sleep(Duration::from_secs(4));
+            let result = &mut results[usize::from(on)];
+            result[0].push(launch());
+            let start = Instant::now();
+            let new = fill(1200);
+            result[1].push(start.elapsed().as_secs_f32() * 1000.0);
+            result[2].push(walk(&own));
+            drop(new);
+            result[0].push(launch());
+        });
+        println!("memory round {round}: held {held}, {} MB free at the end", free_mb());
+    }
+    for (name, result) in ["without", "with"].iter().zip(&mut results) {
+        let [launches, new, own] = result.each_mut().map(|values| {
+            values.sort_by(f32::total_cmp);
+            (values[values.len() / 2], values[values.len() - 1])
+        });
+        println!("memory: {name}: launch median {:.0} worst {:.0} ms, 1.2 GB of new memory {:.0} worst {:.0} ms, own memory again {:.0} worst {:.0} ms",
+            launches.0, launches.1, new.0, new.1, own.0, own.1);
     }
 }

@@ -427,7 +427,7 @@ pub(super) fn scene(look: &Look, front_id: Option<u32>, careful: bool) -> Scene 
     spared.extend(
         look.all
             .iter()
-            .filter(|(_, p)| listening.iter().any(|name| *name == p.name))
+            .filter(|(_, p)| listening.contains(&p.name))
             .map(|(&id, _)| id),
     );
 
@@ -667,6 +667,7 @@ impl Hands {
         self.held.keys().copied().collect()
     }
 
+    #[expect(clippy::map_entry, reason = "it is written down between the two")]
     pub(super) fn hold(&mut self, id: (u32, u64), hold: Hold) {
         if hold == Hold::Free {
             if let Some(held) = self.held.remove(&id) {
