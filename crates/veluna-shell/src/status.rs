@@ -621,6 +621,14 @@ pub fn privacy() -> Privacy {
     }
 }
 
+/// File names, in lower case, of the desktop programs that use the microphone
+/// or camera now.
+pub(crate) fn listening() -> Vec<String> {
+    let mut names = programs_using("microphone");
+    names.extend(programs_using("webcam"));
+    names
+}
+
 /// Tells a window, by posting it `message`, when an app starts or stops
 /// using the microphone or camera.
 #[must_use]
@@ -648,10 +656,27 @@ fn boot_time() -> u64 {
     now.saturating_sub(up * 10_000).saturating_sub(5 * MINUTE)
 }
 
-/// An app is using `capability` while its key has a start time and no stop
-/// time. Store apps have a key each; desktop programs sit under `NonPackaged`,
-/// named by their path with `#` for each `\`.
 fn capability_in_use(capability: &str) -> bool {
+    let base = format!(r"{CONSENT}\{capability}");
+    !keys_in_use(&base, false).is_empty()
+        || !keys_in_use(&format!(r"{base}\NonPackaged"), true).is_empty()
+}
+
+/// File names, in lower case, of the desktop programs using `capability`.
+fn programs_using(capability: &str) -> Vec<String> {
+    keys_in_use(&format!(r"{CONSENT}\{capability}\NonPackaged"), true)
+        .iter()
+        .filter_map(|key| key.rsplit('#').next().map(str::to_lowercase))
+        .collect()
+}
+
+const CONSENT: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+
+/// An app is using a device while its key under `path` has a start time and no
+/// stop time. Store apps have a key each; `desktop` programs sit under
+/// `NonPackaged`, named by their path with `#` for each `\`.
+fn keys_in_use(path: &str, desktop: bool) -> Vec<String> {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_QWORD, RegCloseKey, RegEnumKeyExW,
         RegGetValueW, RegOpenKeyExW,
@@ -659,14 +684,13 @@ fn capability_in_use(capability: &str) -> bool {
     use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
     let booted = boot_time();
-    let in_use = |parent: HKEY, path: &str, desktop: bool| -> bool {
+    let mut found = Vec::new();
         let mut key = HKEY::default();
         // SAFETY: Read-only registry walk; every opened key is closed.
         unsafe {
-            if RegOpenKeyExW(parent, &HSTRING::from(path), None, KEY_READ, &mut key).is_err() {
-                return false;
+            if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(path), None, KEY_READ, &mut key).is_err() {
+                return found;
             }
-            let mut found = false;
             let mut index = 0;
             loop {
                 let mut name = [0u16; 512];
@@ -701,25 +725,17 @@ fn capability_in_use(capability: &str) -> bool {
                     .is_ok()
                     .then_some(time)
                 };
-                let program =
-                    desktop.then(|| String::from_utf16_lossy(&name[..len as usize]));
+                let program = String::from_utf16_lossy(&name[..len as usize]);
                 if read(w!("LastUsedTimeStop")) == Some(0)
                     && read(w!("LastUsedTimeStart"))
-                        .is_some_and(|start| still_in_use(start, booted, program.as_deref()))
+                        .is_some_and(|start| still_in_use(start, booted, desktop.then_some(program.as_str())))
                 {
-                    found = true;
-                    break;
+                    found.push(program);
                 }
             }
             let _ = RegCloseKey(key);
-            found
         }
-    };
-    let base = format!(
-        r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{capability}"
-    );
-    in_use(HKEY_CURRENT_USER, &base, false)
-        || in_use(HKEY_CURRENT_USER, &format!(r"{base}\NonPackaged"), true)
+    found
 }
 
 #[cfg(test)]

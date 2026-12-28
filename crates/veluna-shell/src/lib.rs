@@ -32,6 +32,7 @@ pub mod notices;
 pub mod osd;
 pub mod pins;
 pub mod performance;
+pub mod pace;
 pub mod power;
 pub mod power_mode;
 pub mod quick_controls;
