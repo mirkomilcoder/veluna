@@ -578,7 +578,13 @@ impl ControlPanel {
             }
             Event::MediaChanged => {
                 let track = self.media.as_ref().and_then(|media| media.snapshot());
-                if track != self.track {
+                // The position moves all the time and isn't shown here.
+                let same = match (&track, &self.track) {
+                    (Some(new), Some(old)) => new.same_content(old),
+                    (None, None) => true,
+                    _ => false,
+                };
+                if !same {
                     self.track = track;
                     if self.page == Page::Main && self.drag.is_none() {
                         self.build(gfx, Entrance::None)?;

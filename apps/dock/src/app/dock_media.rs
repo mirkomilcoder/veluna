@@ -217,10 +217,22 @@ impl App {
         self.config.dock_music && self.dock_media.last_track.is_some()
     }
 
+    /// Shows the new track, or that it paused, in the open control center.
+    /// Whichever window listens to the player passes the news on here.
+    pub(super) fn panel_media_changed(&mut self) {
+        if let Some(panel) = &mut self.control_panel
+            && let Err(error) = panel.handle(&self.gfx, crate::control_panel::Event::MediaChanged)
+        {
+            crate::recovery::graphics_error(&error);
+            veluna_shell::log::line(&format!("control center (media): {error:#}"));
+        }
+    }
+
     /// Shared notification handler when `media::Watch` posts `MEDIA_CHANGED`
     /// (or when `MEDIA_GAP_TIMER` expires). Updates both the Menu Bar and the
     /// Dock Media Card / Popup cleanly.
     pub(super) fn media_changed(&mut self) -> Result<()> {
+        self.panel_media_changed();
         if let Some(bar) = &mut self.menubar
             && let Err(error) = bar.media_changed(&self.gfx)
         {

@@ -599,9 +599,7 @@ pub fn menu_bar_seconds_tick() {
 
 pub fn menu_bar_media_changed() {
     with_app("playback", |app| {
-        if let Some(panel) = &mut app.control_panel {
-            panel.handle(&app.gfx, crate::control_panel::Event::MediaChanged)?;
-        }
+        app.panel_media_changed();
         match &mut app.menubar {
             Some(bar) => bar.media_changed(&app.gfx),
             None => Ok(()),
