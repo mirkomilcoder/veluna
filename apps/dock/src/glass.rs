@@ -3,8 +3,10 @@
 //! Windows' own backdrop brush only gives a heavy blur, so the glass is
 //! computed here. The screen behind a surface is read once, when it opens;
 //! each tile then blurs its middle lightly, bends the picture along its rounded
-//! edge like a thick lens (a little more for blue than for red), keeps bright
-//! backgrounds dark enough for white text, and catches light on its rim.
+//! edge like a thick lens (a little more for blue than for red), and catches
+//! light on its rim. Over a bright screen the glass is light and carries dark
+//! text, over a dark one the other way round, so it always belongs to what is
+//! behind it and is always readable.
 //!
 //! It is plain arithmetic on a small picture, done when a surface is drawn and
 //! never per frame, so it works the same on every PC.
@@ -38,6 +40,8 @@ pub struct Backdrop {
     near: Small,
     /// What shows through the middle.
     far: Small,
+    /// Light glass, for dark text.
+    light: bool,
 }
 
 /// A rounded rectangle of glass, in pixels of its backdrop.
@@ -241,11 +245,40 @@ impl Backdrop {
         }
         .halved();
         Self {
-            far: half.halved().blurred(9.0 * scale),
-            near: half.blurred(1.6 * scale),
+            far: half.halved().blurred(FROST * scale),
+            near: half.blurred(1.2 * scale),
             width,
             height,
+            light: false,
         }
+    }
+
+    /// Makes the glass of `tiles` light over a bright screen and dark over a
+    /// dark one. One choice for all of them: they are read as one thing.
+    pub fn adapt(&mut self, tiles: &[Tile]) {
+        let (mut sum, mut count) = (0.0, 0.0f32);
+        for tile in tiles {
+            for row in 0..8 {
+                for column in 0..8 {
+                    let at = |start: f32, size: f32, step: i32| {
+                        start + size * (step as f32 + 0.5) / 8.0
+                    };
+                    let color = self.far.sample(
+                        at(tile.left, tile.width, column),
+                        at(tile.top, tile.height, row),
+                    );
+                    // As the eye weighs it, not as light adds up.
+                    sum += to_srgb(luminance(color)) * tile.width * tile.height;
+                    count += tile.width * tile.height;
+                }
+            }
+        }
+        self.light = sum / count.max(1.0) > BRIGHT;
+    }
+
+    /// Whether what is on the glass has to be dark.
+    pub fn light(&self) -> bool {
+        self.light
     }
 
     /// In pixels.
@@ -289,9 +322,10 @@ impl Backdrop {
 
     /// A soft shadow that lifts the tile off a light window.
     fn shade(&self, tile: &Tile, scale: f32, bgra: &mut [u8]) {
-        let reach = 16.0 * scale;
+        let reach = 18.0 * scale;
+        let strength = if self.light { 0.20 } else { 0.30 };
         let dropped = Tile {
-            top: tile.top + 3.0 * scale,
+            top: tile.top + 4.0 * scale,
             ..*tile
         };
         let (columns, rows) = self.rows(&dropped, reach);
@@ -299,7 +333,7 @@ impl Backdrop {
             for x in columns.clone() {
                 let (distance, ..) = dropped.edge(x as f32 + 0.5, y as f32 + 0.5);
                 let near = (1.0 + distance / reach).clamp(0.0, 1.0);
-                let alpha = (near * near * 0.26 * 255.0) as u8;
+                let alpha = (near * near * strength * 255.0) as u8;
                 let shadow = &mut bgra[(y * self.width + x) * 4 + 3];
                 *shadow = (*shadow).max(alpha);
             }
@@ -309,12 +343,16 @@ impl Backdrop {
     fn fill(&self, tile: &Tile, scale: f32, bgra: &mut [u8]) {
         let half = tile.width.min(tile.height) / 2.0;
         // The curved part of the glass, and how far it can throw a ray.
-        let bevel = (15.0 * scale).min(half * 0.72);
-        let throw = 26.0 * scale;
-        let line = 1.15 * scale;
+        let bevel = (17.0 * scale).min(half * 0.8);
+        let throw = 34.0 * scale;
+        let line = 1.0 * scale;
         let srgb = srgb_table();
+        let lens = lens();
         let (columns, rows) = self.rows(tile, 1.0);
         for y in rows {
+            // Brighter towards the top, as if lit from above.
+            let fall = ((y as f32 - tile.top) / tile.height).clamp(0.0, 1.0);
+            let sheen = (1.0 - fall) * (1.0 - fall) * if self.light { 0.16 } else { 0.055 };
             for x in columns.clone() {
                 let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
                 let (inside, nx, ny) = tile.edge(px, py);
@@ -324,44 +362,43 @@ impl Backdrop {
                 }
                 // 1 at the edge, 0 where the glass is flat.
                 let curve = (1.0 - inside.max(0.0) / bevel).clamp(0.0, 1.0);
-                let bend = curve * curve * curve * throw;
-                let sharp = (curve * 1.6).min(1.0);
                 let mut color = [0.0f32; 3];
                 if curve > 0.0 {
+                    let bend = lens[(curve * (LENS_STEPS - 1) as f32) as usize] * throw;
+                    // The rim is polished: the picture is sharp there.
+                    let clear = CLEAR + (0.92 - CLEAR) * curve.min(0.6) / 0.6;
                     for (channel, value) in color.iter_mut().enumerate() {
                         // Blue bends more than red: the thin fringe of real glass.
-                        let bend = bend * (0.93 + 0.07 * channel as f32);
+                        let bend = bend * (0.92 + 0.08 * channel as f32);
                         let (sx, sy) = (px - 0.5 - nx * bend, py - 0.5 - ny * bend);
                         let far = self.far.sample(sx, sy)[channel];
                         let near = self.near.sample(sx, sy)[channel];
-                        *value = far + (near - far) * sharp * 0.75;
+                        *value = far + (near - far) * clear;
                     }
                 } else {
-                    color = self.far.sample(px - 0.5, py - 0.5);
+                    let far = self.far.sample(px - 0.5, py - 0.5);
+                    let near = self.near.sample(px - 0.5, py - 0.5);
+                    color = std::array::from_fn(|i| far[i] + (near[i] - far[i]) * CLEAR);
                 }
-                let mut color = tone(color).map(|value| look_up(srgb, value));
-                let place = (y * self.width + x) * 4;
-                if curve <= 0.0 && cover >= 1.0 {
-                    // The flat middle, most of the glass: no rim, no bend.
-                    for (offset, channel) in [2usize, 1, 0].into_iter().enumerate() {
-                        bgra[place + offset] = (color[channel] * 255.0 + 0.5) as u8;
-                    }
-                    bgra[place + 3] = 255;
-                    continue;
-                }
+                let mut color = tone(color, self.light).map(|value| look_up(srgb, value));
                 // Light from the upper left, and its way out opposite.
                 let facing = (nx * -0.6 + ny * -0.8).clamp(-1.0, 1.0);
                 let lit = if facing > 0.0 {
-                    facing.powf(1.6)
+                    facing.powf(1.5)
                 } else {
-                    (-facing).powf(2.2) * 0.75
+                    (-facing).powf(2.0) * 0.7
                 };
-                let rim = (1.0 - (inside - line * 0.5).abs() / line).clamp(0.0, 1.0);
-                let glow = curve.powi(5) * (0.05 + 0.10 * lit);
-                let light = rim * (0.13 + 0.62 * lit) + glow;
+                let rim = (1.0 - (inside - line * 0.6).abs() / line).clamp(0.0, 1.0);
+                let glow = curve.powi(4) * (0.04 + 0.13 * lit);
+                let light = if self.light {
+                    rim * (0.45 + 0.55 * lit) + glow * 1.6 + sheen
+                } else {
+                    rim * (0.16 + 0.66 * lit) + glow + sheen
+                };
                 for value in &mut color {
                     *value += (1.0 - *value) * light.min(1.0);
                 }
+                let place = (y * self.width + x) * 4;
                 let under = f32::from(bgra[place + 3]) / 255.0;
                 for (offset, channel) in [2usize, 1, 0].into_iter().enumerate() {
                     bgra[place + offset] = (color[channel] * cover * 255.0 + 0.5) as u8;
@@ -373,9 +410,49 @@ impl Backdrop {
     }
 }
 
-/// The brightest the glass gets, in linear light: white text on it keeps a
-/// contrast of 4.5 to 1.
+/// How soft the middle of the glass is, in logical pixels.
+const FROST: f32 = 11.0;
+/// How much of the sharp picture stays in the middle: enough to see that this
+/// is glass, not a grey board, and too little to read through the text on it.
+const CLEAR: f32 = 0.16;
+/// Above this average brightness, from 0 to 1, the glass turns light.
+const BRIGHT: f32 = 0.56;
+
+const LENS_STEPS: usize = 256;
+
+/// How far the edge of the glass throws a ray, from the flat part (first) to
+/// the rim (last), 1 at most. The edge is a squircle, as on a polished drop,
+/// and the ray follows Snell's law through glass of index 1.5.
+fn lens() -> &'static [f32; LENS_STEPS] {
+    static TABLE: std::sync::OnceLock<[f32; LENS_STEPS]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let throw = |step: usize| {
+            let curve = (step as f32 / (LENS_STEPS - 1) as f32).min(0.985);
+            let height = (1.0 - curve.powi(4)).powf(0.25);
+            let slope = curve.powi(3) / height.powi(3);
+            let falls = slope.atan();
+            let bends = (falls.sin() / 1.5).asin();
+            height * (falls - bends).tan()
+        };
+        let most = (0..LENS_STEPS).map(throw).fold(0.0, f32::max);
+        // Past its peak it holds: a ray turning back would double the edge.
+        let mut far = 0.0f32;
+        std::array::from_fn(|step| {
+            far = far.max(throw(step) / most);
+            far
+        })
+    })
+}
+
+/// The brightest the dark glass gets, in linear light: white text on it keeps
+/// a contrast of 4.5 to 1.
 const BRIGHTEST: f32 = 0.175;
+/// The darkest the light glass gets, for the same contrast with dark text.
+const DARKEST: f32 = 0.46;
+
+fn luminance(c: Pixel) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
 
 /// `to_srgb` in steps too fine to see: it is asked for three times a pixel.
 fn srgb_table() -> &'static [f32] {
@@ -389,18 +466,26 @@ fn look_up(table: &[f32], value: f32) -> f32 {
     table[(value.clamp(0.0, 1.0) * SRGB_STEPS as f32 + 0.5) as usize]
 }
 
-/// The colour of the glass over `color`, both in linear light: richer, never too bright for white text and never quite black.
-fn tone(color: Pixel) -> Pixel {
-    let light = |c: Pixel| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    let y = light(color).max(0.0);
+/// The colour of the glass over `color`, both in linear light: richer, and
+/// always clear of the colour of the text on it.
+fn tone(color: Pixel, light: bool) -> Pixel {
+    let y = luminance(color).max(0.0);
+    if light {
+        let kept = DARKEST + (1.0 - DARKEST) * y.min(1.0);
+        let tinted = color.map(|value| (kept + (value - y) * 0.9).clamp(0.0, 1.0));
+        // Cutting off what is too bright also darkens it a little.
+        let lift = (DARKEST - luminance(tinted)).max(0.0);
+        return tinted.map(|value| (value + lift * 1.3).min(1.0));
+    }
     // Grows like the background in the dark, and levels off below the limit.
-    let room = BRIGHTEST - 0.012;
+    let base = 0.014;
+    let room = BRIGHTEST - base;
     let kept = y / (1.0 + y * (1.0 / room - 1.0));
-    let rich = color.map(|value| (y + (value - y) * 1.35).max(0.0));
+    let rich = color.map(|value| (y + (value - y) * 1.5).max(0.0));
     let by = kept / y.max(1e-4);
-    let lifted = rich.map(|value| value * by + 0.012);
+    let lifted = rich.map(|value| value * by + base);
     // Saturated colours can still end up above the limit.
-    let over = (light(lifted) / BRIGHTEST).max(1.0);
+    let over = (luminance(lifted) / BRIGHTEST).max(1.0);
     lifted.map(|value| value / over)
 }
 
@@ -444,16 +529,24 @@ mod tests {
     };
 
     #[test]
-    fn white_text_stays_readable_over_any_background() {
+    fn text_stays_readable_over_any_background() {
         for red in (0..=255).step_by(51) {
             for green in (0..=255).step_by(51) {
                 for blue in (0..=255).step_by(51) {
                     let c = [red, green, blue].map(|v| to_linear(v as u8));
-                    let shown = tone(c)
-                        .map(|v| to_linear((look_up(srgb_table(), v) * 255.0).round() as u8));
-                    let y = 0.2126 * shown[0] + 0.7152 * shown[1] + 0.0722 * shown[2];
-                    let contrast = 1.05 / (y + 0.05);
-                    assert!(contrast >= 4.5, "{red},{green},{blue}: {contrast}");
+                    for light in [false, true] {
+                        let shown = tone(c, light)
+                            .map(|v| to_linear((look_up(srgb_table(), v) * 255.0).round() as u8));
+                        let y = luminance(shown);
+                        // Dark text is black at 86 %, so a little of the glass
+                        // shows through it.
+                        let contrast = if light {
+                            (y + 0.05) / (to_linear((to_srgb(y) * 0.14 * 255.0) as u8) + 0.05)
+                        } else {
+                            1.05 / (y + 0.05)
+                        };
+                        assert!(contrast >= 4.5, "{red},{green},{blue} {light}: {contrast}");
+                    }
                 }
             }
         }
@@ -489,7 +582,7 @@ mod tests {
         let green = |x: usize| image.bgra[(45 * 120 + x) * 4 + 1];
         // Unbent it would be dark here; the lens shows what is further in.
         let straight = Backdrop::new(&pixels, 120, 90, 1.0);
-        let plain = to_srgb(tone(straight.near.sample(22.0, 45.0))[1]) * 255.0;
+        let plain = to_srgb(tone(straight.near.sample(22.0, 45.0), false)[1]) * 255.0;
         assert!(f32::from(green(22)) > plain + 25.0);
         assert!(green(60) > 90);
     }
@@ -508,6 +601,15 @@ mod tests {
         let image = glass.render(&[tile, under], 1.25);
         println!("blur {read:?}, all {:?}", start.elapsed());
         assert_eq!(image.width as usize, width);
+    }
+
+    #[test]
+    fn the_glass_follows_the_screen_behind_it() {
+        for (value, light) in [([250u8; 4], true), ([30; 4], false)] {
+            let mut glass = flat(value);
+            glass.adapt(&[TILE]);
+            assert_eq!(glass.light(), light);
+        }
     }
 
     #[test]
