@@ -51,7 +51,13 @@ impl Drop for Other {
             .arg(name)
             .creation_flags(CREATE_NO_WINDOW.0)
             .output();
-        let _ = std::fs::remove_file(&self.exe);
+        // Its file can be written again only once it has ended.
+        for _ in 0..100 {
+            if std::fs::remove_file(&self.exe).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 
@@ -73,6 +79,10 @@ fn other() {
     let Ok(kind) = std::env::var("PACE_WORK") else { return };
     let seconds: u64 = std::env::var("PACE_SECONDS").unwrap().parse().unwrap();
     let end = Instant::now() + Duration::from_secs(seconds);
+    if kind == "disk" {
+        flood(end);
+        return;
+    }
     // Memory that is full of something and then left alone.
     let _kept = kind.strip_prefix("hold ").map(|mb| fill(mb.parse().unwrap()));
     let threads = if kind == "burn" {
@@ -89,6 +99,48 @@ fn other() {
                     } else {
                         std::thread::sleep(Duration::from_millis(50));
                     }
+                }
+            });
+        }
+    });
+}
+
+/// A file opened past Windows' cache, so that it is the disk that answers.
+fn past_cache(path: &std::path::Path, write: bool) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    // FILE_FLAG_NO_BUFFERING and, for writing, FILE_FLAG_WRITE_THROUGH.
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(write)
+        .create(write)
+        .share_mode(7)
+        .custom_flags(0x2000_0000 | if write { 0x8000_0000 } else { 0 })
+        .open(path)
+        .unwrap()
+}
+
+const BLOCK: usize = 64 * 1024;
+
+/// Memory such a file accepts: from a page's edge on.
+fn block(bytes: usize) -> (Vec<u8>, usize) {
+    let buffer = vec![0x5Au8; bytes + 4096];
+    let edge = buffer.as_ptr().align_offset(4096);
+    (buffer, edge)
+}
+
+/// Eight writers at once that never pause, as a large copy or a backup.
+fn flood(end: Instant) {
+    use std::os::windows::fs::FileExt;
+    std::thread::scope(|scope| {
+        for writer in 0..8u64 {
+            scope.spawn(move || {
+                let path = std::env::temp_dir().join(format!("pace-flood-{writer}.bin"));
+                let file = past_cache(&path, true);
+                let (buffer, edge) = block(1 << 20);
+                let mut turn = 0u64;
+                while Instant::now() < end {
+                    let _ = file.seek_write(&buffer[edge..edge + (1 << 20)], (turn % 128) << 20);
+                    turn += 1;
                 }
             });
         }
@@ -363,7 +415,8 @@ fn measure_memory() {
             drop(new);
             result[0].push(launch());
         });
-        println!("memory round {round}: held {held}, {} MB free at the end", free_mb());
+        println!("memory round {round}: held {held}");
+        std::thread::sleep(Duration::from_secs(2));
     }
     for (name, result) in ["without", "with"].iter().zip(&mut results) {
         let [launches, new, own] = result.each_mut().map(|values| {
@@ -373,4 +426,65 @@ fn measure_memory() {
         println!("memory: {name}: launch median {:.0} worst {:.0} ms, 1.2 GB of new memory {:.0} worst {:.0} ms, own memory again {:.0} worst {:.0} ms",
             launches.0, launches.1, new.0, new.1, own.0, own.1);
     }
+}
+
+/// A backup writes without pause while the app in front reads its files.
+#[test]
+#[ignore = "keeps the disk busy for a minute"]
+fn measure_disk() {
+    use std::os::windows::fs::FileExt;
+    windows_side::be_plain();
+    let path = std::env::temp_dir().join("pace-own.bin");
+    std::fs::write(&path, vec![1u8; 256 << 20]).unwrap();
+    let file = past_cache(&path, false);
+    let (mut buffer, edge) = block(BLOCK);
+    let mut place = 7u64;
+    let mut read = |time: Duration| {
+        let start = Instant::now();
+        let mut times = Vec::new();
+        while start.elapsed() < time {
+            place = place
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let one = Instant::now();
+            file.seek_read(
+                &mut buffer[edge..edge + BLOCK],
+                (place >> 40) % 4096 * BLOCK as u64,
+            )
+            .unwrap();
+            times.push(one.elapsed().as_secs_f32() * 1000.0);
+        }
+        times
+    };
+    let mut alone = read(Duration::from_secs(3));
+    alone.sort_by(f32::total_cmp);
+    println!(
+        "disk: alone: a read p50 {:.2} p95 {:.2} ms",
+        percentile(&alone, 0.5),
+        percentile(&alone, 0.95)
+    );
+    let _flood = Other::start("pace-flood.exe", "disk", 120);
+    let mut results = [Vec::new(), Vec::new()];
+    for round in 0..6 {
+        let on = round % 2 == 1;
+        let ((), _, held) = beside(on, || {
+            // It reads from before it is judged, as an app would.
+            read(Duration::from_millis(1500));
+            results[usize::from(on)].extend(read(Duration::from_secs(5)));
+        });
+        println!("disk round {round}: held {held}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    for (name, times) in ["without", "with"].iter().zip(&mut results) {
+        let speed = times.len() as f32 * BLOCK as f32 / 15_000_000.0;
+        times.sort_by(f32::total_cmp);
+        println!(
+            "disk: {name}: a read p50 {:.2} p95 {:.2} p99 {:.2} ms, {speed:.0} MB/s",
+            percentile(times, 0.5),
+            percentile(times, 0.95),
+            percentile(times, 0.99)
+        );
+    }
+    drop(file);
+    let _ = std::fs::remove_file(path);
 }

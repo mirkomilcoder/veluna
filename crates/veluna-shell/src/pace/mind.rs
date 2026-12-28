@@ -141,6 +141,7 @@ fn pain(whole: Whole, all: &[Seen]) -> Three {
     let faults: f32 = front().map(|p| p.faults).sum();
     let queued = front().any(|p| p.waiting > 0);
     let paging = front().any(|p| p.paging > 0);
+    let reading: f32 = front().map(|p| p.disk).sum();
     let scarce = part(0.22 - whole.free, 0.14);
     // A full processor that is only the front app's own doing is no stall
     // that anything here can help.
@@ -149,7 +150,10 @@ fn pain(whole: Whole, all: &[Seen]) -> Three {
         cpu: crowded.max(if queued { part(taken, 0.15) } else { 0.0 }),
         // Little memory is a stall about to happen: act before the launch.
         memory: scarce * (0.45 + 0.55 * part(faults, 80.0)),
-        disk: part(written, 4_000_000.0) * part(faults, 40.0).max(if paging { 0.6 } else { 0.0 }),
+        disk: part(written, 4_000_000.0)
+            * part(faults, 40.0)
+                .max(if paging { 0.6 } else { 0.0 })
+                .max(part(reading, 1_000_000.0) * 0.7),
     }
 }
 
@@ -431,6 +435,25 @@ mod tests {
         }
         assert_eq!(hold(&mind, 2), Hold::Free);
         assert_eq!(hold(&mind, 3), Hold::Low);
+    }
+
+    #[test]
+    fn a_disk_hog_steps_back_only_while_the_front_app_reads() {
+        let mut mind = Mind::default();
+        let mut copy = process(2, "copy.exe", Role::Quiet);
+        copy.disk = 200_000_000.0;
+        let mut front = process(1, "app.exe", Role::Front);
+        for now in 0..6 {
+            assert!(
+                mind.look(IDLE, &[front.clone(), copy.clone()], now as f32)
+                    .is_empty()
+            );
+        }
+        front.disk = 3_000_000.0;
+        for now in 6..10 {
+            mind.look(IDLE, &[front.clone(), copy.clone()], now as f32);
+        }
+        assert!(hold(&mind, 2) >= Hold::Low);
     }
 
     #[test]

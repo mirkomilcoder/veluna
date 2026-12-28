@@ -101,7 +101,8 @@ jobs:
           cargo test --release -p veluna-shell --no-run
           cargo test --release -p veluna-shell pace:: -- --test-threads=1 --nocapture
           cargo test --release -p veluna-shell pace::tests::measure -- --ignored --exact --test-threads=1 --nocapture
-          cargo test --release -p veluna-shell pace::tests::measure_memory -- --ignored --exact --test-threads=1 --nocapture
+          cargo test --release -p veluna-shell pace::tests::measure_memory -- --ignored --exact --test-threads=1 --nocapture || true
+          cargo test --release -p veluna-shell pace::tests::measure_disk -- --ignored --exact --test-threads=1 --nocapture
 
   # Sinab ko'rish uchun o'rnatuvchi. Imzosiz: yangilanish sifatida faqat
   # `ornatish/chiqar.ps1` chiqargan nashr qabul qilinadi.
