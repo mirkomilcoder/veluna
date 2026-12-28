@@ -37,6 +37,9 @@ const BELOW: f32 = 44.0;
 /// to the window, and the wallpaper still shines through.
 const STEEPED: f32 = 0.42;
 
+/// How many drawn bars are kept.
+const KEPT: usize = 4;
+
 /// What a reading was made for.
 #[derive(Clone, Copy, PartialEq)]
 struct Asked {
@@ -60,7 +63,8 @@ pub(super) struct Wall {
     glass: Option<Arc<Backdrop>>,
     /// Counts the wallpapers read, so that the bar sees a new one.
     generation: u32,
-    drawn: Option<(Drawn, CompositionSurfaceBrush)>,
+    /// The last few, so that going from window to window draws nothing.
+    drawn: Vec<(Drawn, CompositionSurfaceBrush)>,
     /// `light` for a wallpaper and a tint, worked out once.
     light: Option<(u32, Option<[u8; 3]>, bool)>,
 }
@@ -166,8 +170,7 @@ impl Wall {
         self.reading = started.ok().map(|_| reading);
     }
 
-    /// The bar covers windows, or a moving wallpaper is on: what is behind it
-    /// is not known.
+    /// Plain colour is wanted: nothing is read or kept.
     pub(super) fn forget(&mut self) {
         self.asked = None;
         self.reading = None;
@@ -176,7 +179,7 @@ impl Wall {
 
     fn drop_glass(&mut self) {
         if self.glass.take().is_some() {
-            self.drawn = None;
+            self.drawn.clear();
             self.generation += 1;
         }
     }
@@ -197,7 +200,7 @@ impl Wall {
             return false;
         }
         self.glass = glass.map(Arc::new);
-        self.drawn = None;
+        self.drawn.clear();
         self.generation += 1;
         true
     }
@@ -256,9 +259,7 @@ impl Wall {
             tint,
             pills: pills.to_vec(),
         };
-        if let Some((drawn, brush)) = &self.drawn
-            && *drawn == wanted
-        {
+        if let Some((_, brush)) = self.drawn.iter().find(|(drawn, _)| *drawn == wanted) {
             return Ok(Some(brush.clone()));
         }
         let Some(glass) = self.steeped(tint) else {
@@ -280,7 +281,10 @@ impl Wall {
         image.height = height as u32;
         let surface = gfx.image_surface(&image)?;
         let brush = gfx.compositor.CreateSurfaceBrushWithSurface(&surface)?;
-        self.drawn = Some((wanted, brush.clone()));
+        if self.drawn.len() == KEPT {
+            self.drawn.remove(0);
+        }
+        self.drawn.push((wanted, brush.clone()));
         Ok(Some(brush))
     }
 }
