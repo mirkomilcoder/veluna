@@ -5,7 +5,7 @@ use std::{
     ffi::c_void,
     mem::{offset_of, size_of},
     path::PathBuf,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use windows::{
@@ -410,9 +410,8 @@ fn front(look: &Look) -> u32 {
     }
 }
 
-/// Sorts all processes. `careful` also asks who is heard, which costs more
-/// and matters only when someone is to be held.
-pub(super) fn scene(look: &Look, front_id: Option<u32>, careful: bool) -> Scene {
+/// Sorts all processes.
+pub(super) fn scene(look: &Look, front_id: Option<u32>) -> Scene {
     let own = std::process::id();
     let front_id = front_id.unwrap_or_else(|| front(look));
     let front_name = look
@@ -422,7 +421,7 @@ pub(super) fn scene(look: &Look, front_id: Option<u32>, careful: bool) -> Scene 
         .unwrap_or_default();
     let session = look.all.get(&own).map_or(0, |p| p.session);
     let windows = windows();
-    let mut spared = if careful { heard() } else { HashSet::new() };
+    let mut spared = heard();
     let listening = crate::status::listening();
     spared.extend(
         look.all
@@ -437,8 +436,11 @@ pub(super) fn scene(look: &Look, front_id: Option<u32>, careful: bool) -> Scene 
         std::iter::successors(Some(id), |&id| {
             let process = look.all.get(&id)?;
             let parent = look.all.get(&process.parent)?;
-            (parent.created <= process.created && !SPARED.contains(&parent.name.as_str()))
-                .then_some(process.parent)
+            (parent.created <= process.created
+                && (process.parent == front_id
+                    || !SPARED.contains(&parent.name.as_str())
+                        && !parent.name.starts_with("veluna")))
+            .then_some(process.parent)
         })
         .take(24)
     };
@@ -659,6 +661,8 @@ struct Held {
 #[derive(Default)]
 pub(super) struct Hands {
     held: HashMap<(u32, u64), Held>,
+    /// What was set lately and on whom: a program started then began with it.
+    lately: Vec<(u32, Setting, Setting, Instant)>,
     changed: bool,
 }
 
@@ -701,6 +705,38 @@ impl Hands {
             let next = Setting::of(hold, held.own);
             next.write(held.process.0, held.set);
             held.set = next;
+            self.lately.push((id.0, held.own, next, Instant::now()));
+        }
+    }
+
+    /// A program begins with the priority of the one that starts it, and would
+    /// keep a borrowed one for good. Gives new ones, which `last` did not
+    /// have, what their parent had of its own.
+    pub(super) fn free_children(&mut self, look: &Look, last: &Look) {
+        let now = Instant::now();
+        let held = &self.held;
+        self.lately.retain(|(id, _, _, at)| {
+            held.keys().any(|key| key.0 == *id) || now - *at < Duration::from_secs(8)
+        });
+        if self.lately.is_empty() {
+            return;
+        }
+        for (&id, process) in &look.all {
+            let known = last
+                .all
+                .get(&id)
+                .is_some_and(|p| p.created == process.created);
+            if known || !self.lately.iter().any(|entry| entry.0 == process.parent) {
+                continue;
+            }
+            let Some(child) = open((id, process.created), PROCESS_ACCESS_RIGHTS(0)) else {
+                continue;
+            };
+            for (parent, own, set, _) in &self.lately {
+                if *parent == process.parent {
+                    give_back(child.0, *own, *set);
+                }
+            }
         }
     }
 
@@ -732,25 +768,29 @@ impl Hands {
 }
 
 impl Held {
-    /// Gives back what is still as it was left; what the program itself has
-    /// changed since is its own business.
     fn release(&self) {
-        let now = Setting::read(self.process.0);
-        let mut back = now;
-        if now.class == self.set.class {
-            back.class = self.own.class;
-        }
-        if now.throttle == self.set.throttle {
-            back.throttle = self.own.throttle;
-        }
-        if now.memory == self.set.memory {
-            back.memory = self.own.memory;
-        }
-        if now.io == self.set.io {
-            back.io = self.own.io;
-        }
-        back.write(self.process.0, now);
+        give_back(self.process.0, self.own, self.set);
     }
+}
+
+/// Gives back what is still as it was `set`; what the program itself has
+/// changed since is its own business.
+fn give_back(process: HANDLE, own: Setting, set: Setting) {
+    let now = Setting::read(process);
+    let mut back = now;
+    if now.class == set.class {
+        back.class = own.class;
+    }
+    if now.throttle == set.throttle {
+        back.throttle = own.throttle;
+    }
+    if now.memory == set.memory {
+        back.memory = own.memory;
+    }
+    if now.io == set.io {
+        back.io = own.io;
+    }
+    back.write(process, now);
 }
 
 impl Drop for Hands {

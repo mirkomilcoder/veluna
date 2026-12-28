@@ -15,11 +15,14 @@
 | Jonli fon | `apps/dock/src/wallpaper.rs` |
 | Yangilanish | `apps/dock/src/update.rs` |
 | O'rnatuvchi (nashr zipi oxiriga qo'shiladi) | `apps/setup` |
+| Tepa panel shishasi: fon rasmining tepasidan yasaladi | `apps/dock/src/menubar/wall.rs` |
+| Oldingi dasturni tez tutish (Pace) | `crates/veluna-shell/src/pace.rs`: `mind.rs` qaror, `windows_side.rs` ko'z va qo'l |
 | Tepa paneldagi ko'rsatkich yorlig'i | `apps/dock/src/menubar/status_tip.rs` |
 
 - Alt+Tab va Win+Tab: `config.json` ichida `windowSwitcher` (`false` = Windows'niki).
 - Dock javob bermay qolsa, 0,7 soniyadan keyin Alt+Tab Windows'ga qaytadi.
 - Yangilanish: GitHub'dagi so'nggi nashr imzosi tekshiriladi, bosilsagina o'rnatiladi, yangi versiya ishlamasa eskisi qaytadi.
+- Pace: `config.json` ichida `keepFast` (`false` = o'chiq). Ushlab turilganlar `%LOCALAPPDATA%\Veluna\pace.txt` da yoziladi, Veluna qulasa qo'riqchi asliga qaytaradi. O'lchov: Actions → Tekshiruv → `tezlik`.
 - Inter o'rnatilgan bo'lsa Inter, bo'lmasa Segoe UI.
 - Ko'z bilan tekshirish: `VELUNA_SHOTS=<papka>` bilan `tour::tour` testlari (`--ignored`).
 

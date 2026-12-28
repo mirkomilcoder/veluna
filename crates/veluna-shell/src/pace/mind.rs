@@ -170,7 +170,8 @@ pub struct Habits {
 
 impl Habits {
     pub fn came(&mut self, name: &str, now: f32) {
-        if self.front == name || name.is_empty() {
+        // Veluna's own panels are only on the way somewhere.
+        if self.front == name || name.is_empty() || name.starts_with("veluna") {
             return;
         }
         if !self.front.is_empty() {

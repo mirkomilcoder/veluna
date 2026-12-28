@@ -70,21 +70,32 @@ fn spin(time: Duration) {
 
 /// A fixed piece of work, so that waiting for the processor shows in its time.
 fn work(rounds: u64) -> u64 {
-    (0..rounds).fold(7u64, |a, b| std::hint::black_box(a.rotate_left(5) ^ b).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+    (0..rounds).fold(7u64, |a, b| {
+        std::hint::black_box(a.rotate_left(5) ^ b).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    })
 }
 
 #[test]
 #[ignore = "the other program of these tests"]
 fn other() {
-    let Ok(kind) = std::env::var("PACE_WORK") else { return };
+    let Ok(kind) = std::env::var("PACE_WORK") else {
+        return;
+    };
     let seconds: u64 = std::env::var("PACE_SECONDS").unwrap().parse().unwrap();
     let end = Instant::now() + Duration::from_secs(seconds);
+    if kind == "parent" {
+        std::thread::sleep(Duration::from_millis(1500));
+        let _ = Command::new("ping").args(["-n", "8", "127.0.0.1"]).status();
+        return;
+    }
     if kind == "disk" {
         flood(end);
         return;
     }
     // Memory that is full of something and then left alone.
-    let _kept = kind.strip_prefix("hold ").map(|mb| fill(mb.parse().unwrap()));
+    let _kept = kind
+        .strip_prefix("hold ")
+        .map(|mb| fill(mb.parse().unwrap()));
     let threads = if kind == "burn" {
         std::thread::available_parallelism().map_or(1, usize::from)
     } else {
@@ -157,13 +168,18 @@ fn fill(mb: usize) -> Vec<u64> {
         seed ^= seed << 17;
         seed
     }));
-    kept
+    std::hint::black_box(kept)
 }
 
 /// Milliseconds to go through all of `memory` once.
 fn walk(memory: &[u64]) -> f32 {
     let start = Instant::now();
-    std::hint::black_box(memory.iter().step_by(512).fold(0u64, |a, b| a.wrapping_add(*b)));
+    std::hint::black_box(
+        memory
+            .iter()
+            .step_by(512)
+            .fold(0u64, |a, b| a.wrapping_add(*b)),
+    );
     start.elapsed().as_secs_f32() * 1000.0
 }
 
@@ -187,13 +203,16 @@ fn a_look_tells_of_this_very_program() {
     let before = windows_side::look().unwrap();
     spin(Duration::from_millis(300));
     let after = windows_side::look().unwrap();
-    let scene = windows_side::scene(&after, Some(std::process::id()), false);
+    let scene = windows_side::scene(&after, Some(std::process::id()));
     let (whole, all) = after.since(&before, &scene);
     let own = all.iter().find(|p| p.id.0 == std::process::id()).unwrap();
     assert_eq!(own.role, Role::Front);
     assert!(own.cpu > 0.0 && own.cpu <= 1.0, "{own:?}");
     assert!(own.memory > 0.0 && own.memory < 0.5, "{own:?}");
-    assert!((0.0..=1.0).contains(&whole.busy) && whole.free > 0.0, "{whole:?}");
+    assert!(
+        (0.0..=1.0).contains(&whole.busy) && whole.free > 0.0,
+        "{whole:?}"
+    );
 }
 
 /// Everything set on another program is given back, by the one who set it and
@@ -217,6 +236,28 @@ fn what_is_taken_is_given_back() {
     assert_ne!(windows_side::settings(id).unwrap(), plain);
     restore();
     assert_eq!(windows_side::settings(id).unwrap(), plain);
+}
+
+/// A tab opened by a browser that was held back is not held back for good.
+#[test]
+fn a_child_does_not_keep_what_its_parent_was_lent() {
+    let _parent = Other::start("pace-parent.exe", "parent", 20);
+    let id = find("pace-parent.exe");
+    let plain = windows_side::settings(id).unwrap();
+    let mut hands = Hands::default();
+    hands.hold(id, Hold::Last);
+    let before = windows_side::look().unwrap();
+    // Let go before the child is seen, which is the harder case.
+    let child = loop {
+        std::thread::sleep(Duration::from_millis(50));
+        if let Some(child) = windows_side::find("ping.exe") {
+            break child;
+        }
+    };
+    hands.hold(id, Hold::Free);
+    assert_ne!(windows_side::settings(child).unwrap(), plain);
+    hands.free_children(&windows_side::look().unwrap(), &before);
+    assert_eq!(windows_side::settings(child).unwrap(), plain);
 }
 
 fn percentile(sorted: &[f32], part: f32) -> f32 {
@@ -284,11 +325,17 @@ fn beside<T>(on: bool, body: impl FnOnce() -> T) -> (T, f32, usize) {
         let mut pace = Pace::new(Some(front));
         let mut most = 0;
         let mut wait = Duration::ZERO;
-        while stopped.recv_timeout(wait).is_err_and(|e| e == RecvTimeoutError::Timeout) {
+        while stopped
+            .recv_timeout(wait)
+            .is_err_and(|e| e == RecvTimeoutError::Timeout)
+        {
             wait = pace.look();
             most = most.max(pace.held());
         }
-        (processor_time().as_secs_f32() / started.elapsed().as_secs_f32(), most)
+        (
+            processor_time().as_secs_f32() / started.elapsed().as_secs_f32(),
+            most,
+        )
     });
     // It has to see the load before it can judge.
     std::thread::sleep(Duration::from_millis(2500));
@@ -309,7 +356,18 @@ fn measure() {
     // app the user is in; it is destroyed below.
     let window = unsafe {
         let window = CreateWindowExW(
-            WS_EX_TOPMOST, w!("STATIC"), w!("pace"), WS_POPUP, 0, 0, 300, 200, None, None, None, None,
+            WS_EX_TOPMOST,
+            w!("STATIC"),
+            w!("pace"),
+            WS_POPUP,
+            0,
+            0,
+            300,
+            200,
+            None,
+            None,
+            None,
+            None,
         )
         .unwrap();
         let _ = ShowWindow(window, SW_SHOW);
@@ -332,15 +390,21 @@ fn measure() {
     println!("cores {cores}, window in front: {in_front}");
     let time = Duration::from_secs(6);
     launch();
-    let mut calm = vec![launch(), launch(), launch()];
+    let mut calm = [launch(), launch(), launch()];
     calm.sort_by(f32::total_cmp);
     let still = frames(rounds, time);
     println!(
         "nothing else running: picture p50 {:.1} p95 {:.1} p99 {:.1} ms, launch {:.0} ms",
-        percentile(&still, 0.5), percentile(&still, 0.95), percentile(&still, 0.99), calm[1]
+        percentile(&still, 0.5),
+        percentile(&still, 0.95),
+        percentile(&still, 0.99),
+        calm[1]
     );
     let _burn = Other::start("pace-burn.exe", "burn", 200);
-    let mut results = [(Vec::new(), Vec::new(), Vec::new()), (Vec::new(), Vec::new(), Vec::new())];
+    let mut results = [
+        (Vec::new(), Vec::new(), Vec::new()),
+        (Vec::new(), Vec::new(), Vec::new()),
+    ];
     for round in 0..6 {
         let on = round % 2 == 1;
         let before = windows_side::look().unwrap();
@@ -348,7 +412,7 @@ fn measure() {
             (frames(rounds, time), [launch(), launch(), launch()])
         });
         let after = windows_side::look().unwrap();
-        let scene = windows_side::scene(&after, Some(std::process::id()), false);
+        let scene = windows_side::scene(&after, Some(std::process::id()));
         let share = after
             .since(&before, &scene)
             .1
@@ -370,8 +434,12 @@ fn measure() {
         let missed = late.iter().filter(|&&ms| ms > 16.7).count() as f32 / late.len() as f32;
         println!(
             "{name}: picture p50 {:.1} p95 {:.1} p99 {:.1} ms, late {:.1} %, launch median {:.0} worst {:.0} ms, background job had {:.0} % of the processor",
-            percentile(late, 0.5), percentile(late, 0.95), percentile(late, 0.99), missed * 100.0,
-            launches[launches.len() / 2], launches[launches.len() - 1],
+            percentile(late, 0.5),
+            percentile(late, 0.95),
+            percentile(late, 0.99),
+            missed * 100.0,
+            launches[launches.len() / 2],
+            launches[launches.len() - 1],
             share.iter().sum::<f32>() / share.len() as f32 * 100.0
         );
     }
@@ -394,26 +462,26 @@ fn measure_memory() {
     launch();
     let own = fill(300);
     let mut results = [[const { Vec::new() }; 3], [const { Vec::new() }; 3]];
-    for round in 0..6 {
+    for round in 0..8 {
         let on = round % 2 == 1;
         let ((), _, held) = beside(on, || {
             // Three idle programs that leave half a gigabyte.
-            let each = free_mb().saturating_sub(500) / 3;
+            let each = free_mb().saturating_sub(150) / 3;
             let names = ["pace-a.exe", "pace-b.exe", "pace-c.exe"];
             let _idle = names.map(|name| Other::start(name, &format!("hold {each}"), 60));
             let filled = Instant::now();
-            while free_mb() > 900 && filled.elapsed() < Duration::from_secs(25) {
+            while free_mb() > 700 && filled.elapsed() < Duration::from_secs(25) {
                 std::thread::sleep(Duration::from_millis(200));
             }
             std::thread::sleep(Duration::from_secs(4));
             let result = &mut results[usize::from(on)];
-            result[0].push(launch());
+            result[0].extend([launch(), launch()]);
             let start = Instant::now();
             let new = fill(1200);
             result[1].push(start.elapsed().as_secs_f32() * 1000.0);
             result[2].push(walk(&own));
             drop(new);
-            result[0].push(launch());
+            result[0].extend([launch(), launch()]);
         });
         println!("memory round {round}: held {held}");
         std::thread::sleep(Duration::from_secs(2));
@@ -423,8 +491,10 @@ fn measure_memory() {
             values.sort_by(f32::total_cmp);
             (values[values.len() / 2], values[values.len() - 1])
         });
-        println!("memory: {name}: launch median {:.0} worst {:.0} ms, 1.2 GB of new memory {:.0} worst {:.0} ms, own memory again {:.0} worst {:.0} ms",
-            launches.0, launches.1, new.0, new.1, own.0, own.1);
+        println!(
+            "memory: {name}: launch median {:.0} worst {:.0} ms, 1.2 GB of new memory {:.0} worst {:.0} ms, own memory again {:.0} worst {:.0} ms",
+            launches.0, launches.1, new.0, new.1, own.0, own.1
+        );
     }
 }
 
@@ -467,12 +537,24 @@ fn measure_disk() {
     let mut results = [Vec::new(), Vec::new()];
     for round in 0..6 {
         let on = round % 2 == 1;
+        let before = windows_side::look().unwrap();
         let ((), _, held) = beside(on, || {
             // It reads from before it is judged, as an app would.
             read(Duration::from_millis(1500));
             results[usize::from(on)].extend(read(Duration::from_secs(5)));
         });
-        println!("disk round {round}: held {held}");
+        let after = windows_side::look().unwrap();
+        let scene = windows_side::scene(&after, Some(std::process::id()));
+        let written = after
+            .since(&before, &scene)
+            .1
+            .iter()
+            .find(|p| p.name == "pace-flood.exe")
+            .map_or(0.0, |p| p.disk);
+        println!(
+            "disk round {round}: held {held}, background {:.0} MB/s",
+            written / 1_000_000.0
+        );
         std::thread::sleep(Duration::from_millis(500));
     }
     for (name, times) in ["without", "with"].iter().zip(&mut results) {

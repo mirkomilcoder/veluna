@@ -155,7 +155,7 @@ impl Pace {
         };
         let turned = self.scene.as_ref().is_none_or(|(at, _)| now - *at >= SCENE);
         if turned {
-            let scene = windows_side::scene(&look, self.front, !self.mind.calm());
+            let scene = windows_side::scene(&look, self.front);
             self.scene = Some((now, scene));
         }
         let Some((_, scene)) = &self.scene else {
@@ -176,6 +176,7 @@ impl Pace {
             }
             return Duration::from_millis(110);
         }
+        self.hands.free_children(&look, last);
         let (whole, all) = look.since(last, scene);
         for (id, hold) in self.mind.look(whole, &all, seconds) {
             self.hands.hold(id, hold);
@@ -226,4 +227,5 @@ impl Pace {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test ends there")]
 mod tests;

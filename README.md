@@ -25,6 +25,14 @@ bilan (Pro). Sozlamalar → Tizim → Unumdorlik da o'zingiz ham tanlay olasiz.
 On a modest PC Veluna runs light by itself (Lite), on others with all its looks
 (Pro). Settings → System → Performance lets you choose.
 
+Oldingi dastur kutib qolsa, unga xalaqit berayotgan fon ishlari yo'l beradi va
+shu zahoti yana to'liq tezlikda ishlaydi. Hech narsa to'xtatilmaydi va
+yopilmaydi. Sozlamalar → Tizim da o'chirsa bo'ladi.
+
+While the app in front waits, background jobs in its way step back, and run at
+full speed again right after. Nothing is stopped or closed. Settings → System
+turns it off.
+
 ## Versiyalar / Versions
 
 [Barcha versiyalar / All versions](https://github.com/mirkomilcoder/veluna/releases):
