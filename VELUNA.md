@@ -23,6 +23,7 @@
 - Dock javob bermay qolsa, 0,7 soniyadan keyin Alt+Tab Windows'ga qaytadi.
 - Yangilanish: GitHub'dagi so'nggi nashr imzosi tekshiriladi, bosilsagina o'rnatiladi, yangi versiya ishlamasa eskisi qaytadi.
 - Pace: `config.json` ichida `keepFast` (`false` = o'chiq). Ushlab turilganlar `%LOCALAPPDATA%\Veluna\pace.txt` da yoziladi, Veluna qulasa qo'riqchi asliga qaytaradi. O'lchov: Actions → Tekshiruv → `tezlik`.
+  - Natijalar (GitHub, 4 yadro, sun'iy yuk): protsessor band paytda dastur ochilishi to'rt o'lchovda 2,8-4,5 barobar tez. Disk: bir o'lchovda o'qish 3 barobar tez, keyingisida farq deyarli yo'q, fondagi yozish esa ikki barobar sekin. Xotira kam paytda yangi xotira olish 2,4 barobar tez, dastur ochilishida foyda yo'q.
 - Inter o'rnatilgan bo'lsa Inter, bo'lmasa Segoe UI.
 - Ko'z bilan tekshirish: `VELUNA_SHOTS=<papka>` bilan `tour::tour` testlari (`--ignored`).
 
