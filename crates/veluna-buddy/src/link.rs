@@ -304,6 +304,17 @@ impl Desk {
         Self(folder)
     }
 
+    /// The one that Veluna's programs and the hooks share.
+    #[must_use]
+    pub fn shared_folder() -> Option<PathBuf> {
+        Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Veluna\buddy"))
+    }
+
+    #[must_use]
+    pub fn shared() -> Option<Self> {
+        Self::shared_folder().map(Self::new)
+    }
+
     fn all<T: for<'a> Deserialize<'a>>(&self, prefix: &str) -> Vec<T> {
         fs::read_dir(&self.0)
             .into_iter()

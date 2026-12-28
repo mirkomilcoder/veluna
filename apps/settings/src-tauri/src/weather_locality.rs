@@ -1,7 +1,7 @@
 //! Resolve only a freshly consented device location. No IP fallback or polling.
-use veluna_config::{WeatherCity, WeatherLocation};
 use serde::Deserialize;
 use std::{io::Read, time::Duration};
+use veluna_config::{WeatherCity, WeatherLocation};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

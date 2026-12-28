@@ -30,7 +30,7 @@ use windows::{
             Ole::{OleInitialize, OleUninitialize},
         },
         UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DispatchMessageW, IDC_HAND, LoadCursorW,
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowW, IDC_HAND, LoadCursorW,
             MA_NOACTIVATE, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
             PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW, SetCursor, TranslateMessage,
             WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_CLIPBOARDUPDATE, WM_DISPLAYCHANGE, WM_INPUT,
@@ -42,12 +42,12 @@ use windows::{
     core::{PCWSTR, Result, w},
 };
 
-use crate::{art::Skin, words::Tongue};
+use crate::{art::Skin, link::Agent, words::Tongue};
 
-pub const CLASS: PCWSTR = w!("VelunaBuddy");
+const CLASS: PCWSTR = w!("VelunaBuddy");
 const CARD_CLASS: PCWSTR = w!("VelunaBuddyCard");
 /// Something waits in the inbox, or the AIs' files changed.
-pub const WAKE: u32 = WM_APP + 61;
+const WAKE: u32 = WM_APP + 61;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 /// How the user wants it. Sent whole whenever anything changes.
@@ -57,7 +57,7 @@ pub struct Options {
     pub size: f32,
     /// Whether it falls when let go.
     pub weight: bool,
-    /// Answers the AIs' requests, not only shows them.
+    /// Names the program that came forward while the user typed.
     pub guard_focus: bool,
     pub clean_links: bool,
     pub welcome_back: bool,
@@ -69,6 +69,18 @@ pub struct Options {
     /// The dock's place on the screen while it shows: left, top, right,
     /// bottom. Something to stand on.
     pub dock: Option<[i32; 4]>,
+    /// AIs that are installed and not connected: it offers to, once.
+    pub offers: Vec<Agent>,
+}
+
+/// Tells the buddy, from any process, that the AIs' files changed; `false`
+/// when there is none.
+pub fn wake() -> bool {
+    // SAFETY: Looks up a window and posts a message without data.
+    unsafe {
+        FindWindowW(CLASS, PCWSTR::null())
+            .is_ok_and(|window| PostMessageW(Some(window), WAKE, WPARAM(0), LPARAM(0)).is_ok())
+    }
 }
 
 /// What happens elsewhere in Veluna, for it to act out.

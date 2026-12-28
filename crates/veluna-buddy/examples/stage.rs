@@ -34,15 +34,16 @@ fn main() -> std::io::Result<()> {
         tongue,
         skin: Skin::robot(),
         dock: None,
+        offers: vec![veluna_buddy::link::Agent::Claude],
     };
     let buddy = Buddy::start(
         options,
         folder.join("buddy.json"),
-        folder.join("desk"),
+        folder.join("buddy"),
         |request| println!("{request:?}"),
     )?;
     if demo {
-        play(&folder.join("desk"))?;
+        play(&folder.join("buddy"))?;
     }
     std::thread::sleep(Duration::from_secs(seconds));
     drop(buddy);

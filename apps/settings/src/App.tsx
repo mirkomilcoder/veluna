@@ -56,6 +56,7 @@ import {
 } from "./visuals";
 import { type Found, Jumps, findSettings, showSetting } from "./find";
 import { type SectionId, SectionIcon } from "./icons";
+import { BuddySection } from "./BuddySection";
 import { SearchSection } from "./SearchSection";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { OwnWallpapers } from "./OwnWallpapers";
@@ -169,7 +170,7 @@ export function App() {
     // bar or the Dock page, at the phrases.
     const openSection = (wanted: string | null) => {
       if (!alive) return;
-      if (wanted === "search" || wanted === "island") setSection(wanted);
+      if (wanted === "search" || wanted === "island" || wanted === "buddy") setSection(wanted);
       if (wanted === "menubar" || wanted === "dock") {
         setSection(wanted);
         setQuotesTarget(true);
@@ -1532,6 +1533,8 @@ export function App() {
                 </Card>
               ) : null}
             </>
+          ) : section === "buddy" ? (
+            <BuddySection config={config} t={t} onChange={update} flush={flushSettings} />
           ) : section === "search" ? (
             <SearchSection
               t={t}
@@ -1651,7 +1654,7 @@ export function App() {
   );
 }
 
-const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "menubar", "island", "search", "system"];
+const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "menubar", "island", "buddy", "search", "system"];
 
 const ICON_PROBLEMS: readonly IconProblem[] = ["format", "size", "square", "dimensions", "save"];
 /** What each refusal says. */
@@ -1737,6 +1740,8 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.menuBar;
     case "island":
       return t.island;
+    case "buddy":
+      return t.buddy;
     case "search":
       return t.search;
     case "system":

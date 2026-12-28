@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod chat;
 mod diagnostics;
 mod navigation;
 mod search;
@@ -13,10 +14,10 @@ mod weather_locality;
 
 use std::{env, io, path::PathBuf, process::Command};
 
-use veluna_config::Config;
-use veluna_shell::{autostart, dock_link, launcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder};
+use veluna_config::Config;
+use veluna_shell::{autostart, dock_link, launcher};
 
 /// The dock is installed next to this app.
 fn dock_exe() -> io::Result<PathBuf> {
@@ -227,9 +228,7 @@ async fn get_autostart() -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         Ok(
             autostart::enabled_for(&dock.to_string_lossy()).unwrap_or_else(|error| {
-                veluna_shell::log::line(&format!(
-                    "could not query autostart: {error}"
-                ));
+                veluna_shell::log::line(&format!("could not query autostart: {error}"));
                 // The cached choice still lets Settings open if the scheduler
                 // service is unavailable. An explicit change reports its error.
                 autostart::is_enabled()
@@ -383,6 +382,10 @@ fn main() {
     let result = tauri::Builder::default()
         // First, so a second launch exits before doing anything else.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if let Some(point) = chat::point(&args) {
+                chat::show(app, point, &args);
+                return;
+            }
             let section = search::section_from(args.iter().cloned());
             let weather = args.iter().any(|arg| arg == navigation::WEATHER_ARG);
             if weather {
@@ -402,15 +405,34 @@ fn main() {
         ))
         .manage(weather::LocationRequest::default())
         .manage(weather_cities::CitySearch::default())
+        .manage(chat::Chat::default())
         .setup(|app| {
-            show_window(
-                app.handle(),
-                navigation::display_point(&env::args().collect::<Vec<_>>()),
-            );
+            let args: Vec<String> = env::args().collect();
+            // The buddy's chat opens alone, without the settings behind it.
+            match chat::point(&args) {
+                Some(point) => chat::show(app.handle(), point, &args),
+                None => show_window(app.handle(), navigation::display_point(&args)),
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == chat::LABEL && matches!(event, tauri::WindowEvent::Destroyed) {
+                chat::closed(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_config,
+            chat::chat_open,
+            chat::chat_send,
+            chat::chat_answer,
+            chat::chat_stop,
+            chat::chat_new,
+            chat::chat_folder,
+            chat::set_chat_key,
+            chat::has_chat_key,
+            chat::chat_models,
+            chat::chat_programs,
+            chat::chat_settings,
             log_frontend_error,
             navigation::settings_target,
             default_config,

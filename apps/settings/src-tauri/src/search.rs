@@ -5,10 +5,10 @@ use std::{
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
-use veluna_config::{Hotkey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
-use veluna_shell::search_link;
 use serde::Serialize;
 use tauri::{Emitter, WebviewWindow};
+use veluna_config::{Hotkey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+use veluna_shell::search_link;
 use webview2_com::{
     AcceleratorKeyPressedEventHandler,
     Microsoft::Web::WebView2::Win32::{
@@ -223,7 +223,12 @@ pub fn section_from(args: impl IntoIterator<Item = String>) -> Option<String> {
     args.into_iter()
         .skip_while(|arg| arg != SECTION_ARG)
         .nth(1)
-        .filter(|section| matches!(section.as_str(), "appearance" | "search" | "island" | "menubar" | "dock"))
+        .filter(|section| {
+            matches!(
+                section.as_str(),
+                "appearance" | "search" | "island" | "menubar" | "dock" | "buddy"
+            )
+        })
 }
 
 #[derive(Serialize)]
@@ -300,6 +305,9 @@ pub async fn clear_search_history() -> Result<(), String> {
 /// The section this app was started to show.
 #[tauri::command]
 pub fn initial_section() -> Option<String> {
+    if crate::chat::wants_settings() {
+        return Some("buddy".into());
+    }
     section_from(env::args())
 }
 

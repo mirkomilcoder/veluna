@@ -733,7 +733,7 @@ impl Clip {
             }
             Motion::Clap => {
                 let close = wave(t, 3.2).abs();
-                p.arms((1.9 + 0.7 * close) * k, long(8.0));
+                p.arms(-(1.8 + 0.75 * close) * k, long(8.0));
                 p.y = -close * k;
             }
             Motion::Floss => {
@@ -793,7 +793,7 @@ impl Clip {
             Motion::Yawn => {
                 let wide = ramp(u, 0.1, 0.4) - ramp(u, 0.6, 0.85);
                 p.height = 1.0 + 0.1 * wide;
-                p.right.angle = 2.2 * wide;
+                p.right.angle = -2.6 * wide;
                 p.right.reach = long(8.0);
                 if wide > 0.3 {
                     p.face = Face::Open;
@@ -889,7 +889,7 @@ impl Clip {
             }
             Motion::Facepalm => {
                 let up = ramp(u, 0.1, 0.3) - ramp(u, 0.75, 0.95);
-                p.right.angle = (2.75 + 0.05 * wave(t, 3.0)) * up;
+                p.right.angle = (3.0 + 0.05 * wave(t, 3.0)) * up;
                 p.right.reach = long(10.0);
                 p.turn = 0.12 * up + 0.05 * wave(t, 1.6) * up;
                 if up > 0.4 {
@@ -906,13 +906,13 @@ impl Clip {
             Motion::Peekaboo => {
                 let shut = ramp(u, 0.05, 0.2) - ramp(u, 0.45, 0.55) + ramp(u, 0.65, 0.72)
                     - ramp(u, 0.85, 0.95);
-                p.arms(2.7 * shut, long(9.0));
+                p.arms(3.05 * shut, long(7.5));
                 p.height = 1.0 - 0.06 * shut;
                 p.y = -2.5 * arc((u - 0.45) / 0.2);
             }
             Motion::HeartHands => {
                 let up = ramp(u, 0.1, 0.3) - ramp(u, 0.8, 0.95);
-                p.arms(1.75 * up, long(9.0));
+                p.arms(2.15 * up, long(9.0));
                 p.turn = 0.07 * wave(t, 1.0) * up;
                 let mut heart = Loose::new("heart", 0.0, -24.0 - wave(t, 1.6) * 0.8);
                 heart.size = up * (1.15 + 0.15 * wave(t, 2.0));
@@ -948,7 +948,6 @@ impl Clip {
                 p.left.angle = (t * 5.0 + PI) * k;
                 p.arms_reach(long(8.0));
                 step(p, 3.4, 1.6);
-                p.shadow = k < 0.5;
             }
             Motion::Karate => {
                 let hit = (wave(t, 1.8) * 1.6).clamp(-1.0, 1.0) * k;
@@ -975,8 +974,8 @@ impl Clip {
                 p.turn = 0.07 * wave(t, 0.6) * k;
             }
             Motion::Think => {
-                p.right.angle = 2.55 * k;
-                p.right.reach = long(8.0);
+                p.right.angle = -2.45 * k;
+                p.right.reach = long(7.8);
                 p.gaze = (1.4 * k, -1.2 * k);
                 p.turn = 0.07 * k;
                 for n in 0..3u8 {
@@ -1051,8 +1050,11 @@ impl Clip {
                 let up = ramp(u, 0.02, 0.15) - ramp(u, 0.85, 0.95);
                 let bites = ((u - 0.18) / 0.62 * 4.0).clamp(0.0, 4.0);
                 let bite = arc(bites.fract());
-                p.right.angle = (1.9 + 0.55 * bite) * up;
-                p.right.reach = long(8.5);
+                // Up beside it, and round to its mouth for each bite.
+                p.right.angle = (-0.85 - 1.15 * bite) * up;
+                p.right.reach = long(7.5);
+                p.right.size = 1.0 - 0.13 * bites.floor();
+                p.right.turn = -0.35 * bite;
                 p.height = 1.0 - 0.05 * bite;
                 p.face = if bite > 0.55 { Face::Open } else { Face::Chew };
                 if u > 0.86 {
@@ -1066,7 +1068,7 @@ impl Clip {
                 for n in 0..3u8 {
                     let n = f32::from(n);
                     let mut crumb =
-                        Loose::new("confettiC", 2.0 + n * 2.0 - 2.0, -9.0 + bites.fract() * 9.0);
+                        Loose::new("confettiB", 2.0 + n * 2.0 - 2.0, -9.0 + bites.fract() * 9.0);
                     crumb.size = 0.5;
                     crumb.alpha = if bites > 0.0 && bites < 4.0 {
                         1.0 - bites.fract()
@@ -1181,19 +1183,19 @@ impl Clip {
             }
 
             Motion::Typing => {
-                p.arms(-2.4, 7.0);
+                p.arms(-2.0, 7.0);
                 p.left.angle += 0.2 * wave(t, 3.5);
                 p.right.angle += 0.2 * wave(t, 2.75);
                 p.gaze = (0.8 * wave(t, 0.5), 0.8);
                 p.height = 1.0 - 0.015 * wave(t, 5.0).abs();
-                p.loose.push(Loose::new("laptop", 0.0, -1.5));
+                p.loose.push(Loose::new("lid", 0.0, -3.6));
             }
             Motion::Reading => {
-                p.arms(-2.5, 7.5);
+                p.arms(-2.0, 7.0);
                 p.gaze = (1.6 * wave(t, 0.5), 0.8);
-                let mut book = Loose::new("book", 0.0, -3.5);
+                let mut book = Loose::new("book", 0.0, -3.8);
                 let page = arc((u * 2.0).fract() * 4.0 - 3.0);
-                book.size = 1.15 + 0.06 * page;
+                book.size = 0.92 + 0.05 * page;
                 p.right.angle += 0.5 * page;
                 p.loose.push(book);
             }
@@ -1214,7 +1216,7 @@ impl Clip {
                     for n in 0..3u8 {
                         let n = f32::from(n);
                         let mut spark = Loose::new(
-                            "confettiC",
+                            "confettiB",
                             19.0 + n * 1.6,
                             -3.0 - n * 2.0 - (beat - 0.78) * 14.0,
                         );
@@ -1249,7 +1251,7 @@ impl Clip {
                 p.right.angle = -0.35 + 0.12 * wave(t, 4.0);
                 p.right.reach = 8.0 + 0.8 * wave(t, 1.0);
                 p.right.item = self.item;
-                p.right.turn = 0.5 + 0.15 * wave(t, 4.0);
+                p.right.turn = -0.25 + 0.15 * wave(t, 4.0);
                 p.left.angle = -0.4;
                 p.gaze = (1.6, 0.8);
                 p.loose.push(Loose {
@@ -1292,13 +1294,16 @@ impl Clip {
                 p.turn = 0.05 * wave(t, 0.5);
             }
             Motion::Gazing => {
-                p.right.angle = 0.85;
-                p.right.reach = 7.0;
-                p.right.item = self.item;
-                p.right.turn = 0.1 * wave(t, 0.5);
-                p.left.angle = 2.2;
-                p.left.reach = 7.0;
-                p.turn = -0.05 + 0.05 * wave(t, 0.25);
+                // Its eye to the glass that stands on the floor.
+                p.x = -4.0;
+                p.right.angle = 0.25 + 0.15 * wave(t, 0.5);
+                p.right.reach = 6.0;
+                p.left.angle = -0.5;
+                p.left.reach = 4.0;
+                p.turn = 0.08 + 0.04 * wave(t, 0.25);
+                let mut glass = Loose::new(self.item.unwrap_or("telescope"), 15.0, -7.4);
+                glass.size = 1.1;
+                p.loose.push(glass);
                 p.gaze = (1.6, -1.2);
             }
             Motion::Mixing => {
@@ -1322,7 +1327,7 @@ impl Clip {
                 p.right.angle = -0.45 + 0.3 * side;
                 p.right.reach = 8.0;
                 p.right.item = self.item;
-                p.right.turn = 0.45 * side;
+                p.right.turn = -0.3 + 0.35 * side;
                 p.turn = 0.06 * side;
                 step(p, 0.75, 1.0);
                 let mut puff = Loose::new("puff", 20.0 + 2.0 * side, -2.0);
@@ -1341,7 +1346,7 @@ impl Clip {
             }
             Motion::Sipping => {
                 let up = ramp(u, 0.2, 0.4) - ramp(u, 0.6, 0.8);
-                p.right.angle = 0.3 + 1.7 * up;
+                p.right.angle = -0.6 - 1.25 * up;
                 p.right.reach = 7.5;
                 p.right.item = self.item;
                 p.right.turn = -0.5 * up;
@@ -1395,7 +1400,6 @@ impl Clip {
             Motion::Tumble => {
                 p.arms(0.9 + 0.2 * wave(t, 4.0), 8.0);
                 step(p, 4.0, 1.6);
-                p.shadow = false;
             }
             Motion::Land => {
                 let spring = (1.0 - u) * (u * 3.0 * PI).cos();
@@ -1425,18 +1429,21 @@ impl Clip {
                 }
             }
             Motion::AskSign => {
-                p.right.angle = 1.2 + 0.1 * wave(u, 3.0);
+                // Held low: over its head is what it asks.
+                p.right.angle = -0.35 + 0.1 * wave(u, 3.0);
                 p.right.reach = 8.0;
                 p.right.item = self.item;
+                p.right.size = 0.8;
                 p.right.turn = 0.14 * wave(u, 3.0);
                 p.left.angle = 0.6 + 0.4 * wave(u, 6.0);
                 p.left.reach = 8.0;
             }
             Motion::AskHop => {
                 hop(p, (u * 2.0).fract() * 1.5, 6.0);
-                p.right.angle = 1.25;
+                p.right.angle = -0.25;
                 p.right.reach = 8.0;
                 p.right.item = self.item;
+                p.right.size = 0.8;
                 p.right.turn = 0.2 * wave(u, 4.0);
                 p.left.angle = 1.0 + 0.4 * wave(u, 6.0);
                 p.left.reach = 8.0;
@@ -1565,7 +1572,6 @@ impl Clip {
                 p.height = left.max(0.02);
                 p.right.angle = 1.2 * arc(u);
                 p.right.reach = long(7.0);
-                p.shadow = left > 0.2;
             }
         }
     }

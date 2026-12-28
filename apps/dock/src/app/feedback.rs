@@ -265,7 +265,7 @@ impl App {
     /// The mascot plays `act` (see `mascot`), unless it is out already, it is
     /// turned off, or something runs full screen.
     pub(super) fn perform(&mut self, act: mascot::Act, place: mascot::Place) {
-        if !self.can_perform() {
+        if !self.can_perform() || self.buddy_acts(act) {
             return;
         }
         self.suspend_companion();
@@ -476,7 +476,7 @@ impl App {
             && let Some(place) = self.rim_over(recycle_bin::PARSING_NAME)
         {
             self.perform(mascot::Act::Tidy, place);
-            if self.mascot.is_some() {
+            if self.mascot.is_some() || self.buddy_out() {
                 self.moments.tidied = Some(Instant::now());
             }
         }
@@ -533,7 +533,7 @@ impl App {
             return Ok(());
         };
         self.perform(act, place);
-        if self.mascot.is_some() {
+        if self.mascot.is_some() || self.buddy_out() {
             memory.version = Some(version.to_owned());
             memory.greeted = Some(today);
             memory.save();

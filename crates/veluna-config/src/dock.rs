@@ -115,6 +115,40 @@ pub enum DockPosition {
     Bottom,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BuddySize {
+    Small,
+    Large,
+    #[default]
+    #[serde(other)]
+    Medium,
+}
+
+/// Who answers in the buddy's chat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BuddyChat {
+    Codex,
+    /// A service of the user's own, by its address and key.
+    Api,
+    #[default]
+    #[serde(other)]
+    Claude,
+}
+
+/// How a service of the user's own is spoken to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ApiFormat {
+    /// Anthropic's Messages.
+    Anthropic,
+    /// Chat Completions, as most services and local models offer.
+    #[default]
+    #[serde(other)]
+    Openai,
+}
+
 /// Which mascot comes out for the moments worth it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

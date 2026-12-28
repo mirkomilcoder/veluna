@@ -8,6 +8,7 @@
 pub mod art;
 pub mod brain;
 pub mod clips;
+mod face;
 pub mod link;
 pub mod physics;
 pub mod pose;

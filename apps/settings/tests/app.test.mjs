@@ -15,7 +15,7 @@ const source = fileURLToPath(new URL("../src/", import.meta.url));
 const wallpaperCount = JSON.parse(readFileSync(new URL("../wallpapers/catalog.json", import.meta.url), "utf8")).length;
 const require = createRequire(import.meta.url);
 const compiled = new Map();
-for (const file of readdirSync(source).filter((name) => /\.tsx?$/.test(name))) {
+for (const file of readdirSync(source, { recursive: true }).filter((name) => /\.tsx?$/.test(name))) {
   const filename = path.join(source, file);
   const { code } = await transformWithEsbuild(readFileSync(filename, "utf8"), filename, {
     format: "cjs", jsx: "automatic",
@@ -233,7 +233,7 @@ test("a pending desktop preview cannot overwrite a new wallpaper chosen in Setti
 });
 
 test("each section renders only its own controls, in every language and visibility state", () => {
-  const markers = { appearance: "themeHint", dock: "size", windows: "genie", menubar: "menuBarShow", island: "islandShow", search: "searchEnabledHint", system: "autostart" };
+  const markers = { appearance: "themeHint", dock: "dockEdgeGap", windows: "genie", menubar: "menuBarShow", island: "islandShow", buddy: "buddyHint", search: "searchEnabledHint", system: "autostart" };
   for (const language of Object.keys(texts)) for (const menuBar of [true, false]) {
     for (const section of Object.keys(markers)) {
       const view = fixture(section, { language, menuBar });

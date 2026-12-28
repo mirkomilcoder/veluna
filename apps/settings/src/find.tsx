@@ -35,6 +35,10 @@ export const NAMES: Record<SectionId, readonly Name[]> = {
     "menuBarUsageGauge", "menuBarUsagePercent", "menuBarUsageWeekly", "menuBarUsageManualSpacing",
     "menuBarUsageSpacing", "menuBarUsageInnerSpacing",
   ],
+  buddy: [
+    "buddy", "buddyWeight", "buddyConnect", "buddyChat", "buddyHelps", "buddyFocusGuard", "buddyCleanLinks",
+    "buddyWelcomeBack",
+  ],
   search: [
     "searchEnabled", "searchStyle", "searchBlur", "searchBackgroundDim", "searchShortcut", "searchMonitor",
     "searchTheme", "searchOpacity", "searchCorners", "searchWidth", "searchPosition", "searchRows",

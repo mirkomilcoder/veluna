@@ -143,6 +143,12 @@ export type MenuBarIcon = "ring" | "windows" | "custom";
 /** Why a picture was refused: `veluna_shell::menu_icon::Problem` codes. */
 export type IconProblem = "format" | "size" | "square" | "dimensions" | "save";
 
+export type BuddySize = "small" | "medium" | "large";
+/** Who answers in the buddy's chat. */
+export type BuddyChat = "claude" | "codex" | "api";
+/** The two ways services are spoken to: Chat Completions or Messages. */
+export type ApiFormat = "openai" | "anthropic";
+
 /** Mirrors `veluna_config::Config`. */
 export interface Config {
   version: number;
@@ -298,6 +304,20 @@ export interface Config {
   mascotCharacter?: MascotCharacter;
   mascotAlwaysVisible?: boolean;
   mascotBreakReminder?: boolean;
+  /** The mascot lives on the desktop as a robot, instead of on the Dock. */
+  buddy?: boolean;
+  buddySize?: BuddySize;
+  buddyWeight?: boolean;
+  /** Connected to Claude Code or Codex: installs hooks in their settings. */
+  buddyClaude?: boolean;
+  buddyCodex?: boolean;
+  buddyFocusGuard?: boolean;
+  buddyCleanLinks?: boolean;
+  buddyWelcomeBack?: boolean;
+  buddyChat?: BuddyChat;
+  buddyApiFormat?: ApiFormat;
+  buddyApiUrl?: string;
+  buddyApiModel?: string;
   checkUpdates: boolean;
   /** Veluna's ribbon moves behind the desktop icons. */
   liveWallpaper?: boolean;
@@ -466,3 +486,10 @@ export const rebuildSearchIndex = () => invoke<void>("rebuild_search_index");
 export const clearSearchHistory = () => invoke<void>("clear_search_history");
 /** The section Settings was started to show, if any. */
 export const initialSection = () => invoke<string | null>("initial_section");
+
+/** Whether Claude Code and Codex are on this PC. */
+export const chatPrograms = () => invoke<[claude: boolean, codex: boolean]>("chat_programs");
+/** Kept encrypted by Windows, for the address in the settings; empty forgets it. */
+export const setChatKey = (key: string) => invoke<void>("set_chat_key", { key });
+export const hasChatKey = () => invoke<boolean>("has_chat_key");
+export const chatModels = () => invoke<string[]>("chat_models");

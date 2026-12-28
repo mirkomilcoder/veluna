@@ -108,7 +108,11 @@ fn main() -> Result<()> {
             Ok(())
         }
         [claude::FLAG] => {
-            claude::hook_main();
+            claude::hook_main(veluna_buddy::link::Agent::Claude);
+            Ok(())
+        }
+        [claude::CODEX_FLAG] => {
+            claude::hook_main(veluna_buddy::link::Agent::Codex);
             Ok(())
         }
         [recovery::RECOVERED_FLAG] => run_dock(true),

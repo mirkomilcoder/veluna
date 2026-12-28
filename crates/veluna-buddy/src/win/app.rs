@@ -74,6 +74,8 @@ struct Memory {
     y: Option<f32>,
     /// It has introduced itself.
     met: bool,
+    /// It has offered to connect to these.
+    offered: Vec<Agent>,
     seen: Vec<String>,
 }
 
@@ -107,6 +109,7 @@ enum Act {
     Hide,
     Clean(String, String),
     Holders(Vec<PathBuf>),
+    Connect(Agent),
 }
 
 /// Why a card is open; one that matters more replaces one that matters less.
@@ -201,6 +204,7 @@ pub(super) struct App {
     hook: HWINEVENTHOOK,
     typing_watched: bool,
     copies_watched: bool,
+    born: Instant,
     last: Instant,
     last_drawn: Instant,
     last_house: Instant,
@@ -357,6 +361,7 @@ impl App {
             hook,
             typing_watched: false,
             copies_watched: false,
+            born: now,
             last: now,
             last_drawn: now,
             last_house: now,
@@ -780,6 +785,7 @@ impl App {
             self.say(&fill(words.timer_over, &[&time]), "", 60);
         }
         self.run_errand();
+        self.offer_connection(now);
 
         if self.may_walk() && self.walk.is_none() && now >= self.next_walk {
             self.stroll(now);
@@ -908,6 +914,15 @@ impl App {
         let before = std::mem::take(&mut self.sessions);
         self.sessions = self.desk.sessions(now_ms(), SILENCE);
         self.asks = self.desk.asks(desktop::alive);
+        if self.quiet() || self.hidden {
+            // Nothing shows here now, and Codex may be waiting for its hook
+            // before it asks in its own window.
+            for ask in self.asks.iter().filter(|ask| ask.agent == Agent::Codex) {
+                if self.aside.insert(ask.key.clone()) {
+                    let _ = self.desk.answer(ask, Answer::Elsewhere);
+                }
+            }
+        }
         let open: HashSet<&str> = self.asks.iter().map(|ask| ask.key.as_str()).collect();
         self.aside.retain(|key| open.contains(key.as_str()));
         // One answered elsewhere takes its card along.
@@ -1054,6 +1069,54 @@ impl App {
             ..Default::default()
         };
         self.open_card(spec, Topic::Ask(ask.key.clone()), None);
+    }
+
+    /// Once for each AI that is installed but not connected.
+    fn offer_connection(&mut self, now: Instant) {
+        if self.shown.is_some()
+            || self.quiet()
+            || self.hidden
+            || self.drowsy
+            || now.duration_since(self.born) < Duration::from_secs(20)
+        {
+            return;
+        }
+        let Some(&agent) = self
+            .options
+            .offers
+            .iter()
+            .find(|agent| !self.memory.offered.contains(agent))
+        else {
+            return;
+        };
+        self.memory.offered.push(agent);
+        self.keep();
+        let words = self.words();
+        let spec = Spec {
+            title: fill(words.offer, &[agent.name()]),
+            text: words.offer_hint.to_owned(),
+            foot: if agent == Agent::Codex {
+                words.offer_codex.to_owned()
+            } else {
+                String::new()
+            },
+            buttons: vec![
+                Button {
+                    label: words.offer_yes.to_owned(),
+                    act: Act::Connect(agent),
+                    main: true,
+                },
+                Button {
+                    label: words.offer_no.to_owned(),
+                    act: Act::Close,
+                    main: false,
+                },
+            ],
+            width: 310.0,
+            ..Default::default()
+        };
+        self.brain.play("wave-happy");
+        self.open_card(spec, Topic::Words, Some(60));
     }
 
     fn welcome(&mut self, away: &Away, now: Instant) {
@@ -1901,7 +1964,18 @@ impl App {
             Act::Settings => self.requests.push(Request::Settings),
             Act::Hide => {
                 self.keep();
-                self.save("buddy", json!(false));
+                self.save("mascot", json!(false));
+            }
+            Act::Connect(agent) => {
+                self.save(
+                    match agent {
+                        Agent::Claude => "buddyClaude",
+                        Agent::Codex => "buddyCodex",
+                    },
+                    json!(true),
+                );
+                self.brain.cheer();
+                self.say(words.offer_done, "", 8);
             }
             Act::Clean(link, clean) => {
                 // Only if that link is still what was copied.
@@ -1929,9 +2003,6 @@ impl App {
     fn draw(&mut self) {
         let mut pose = self.brain.pose(self.options.skin.resting_arm);
         pose.turn += self.physics.turn;
-        if self.physics.state != State::Standing {
-            pose.shadow = false;
-        }
         let (left, top) = (
             (self.physics.x - HALF_WIDTH * self.cell).floor(),
             (self.physics.y - ABOVE * self.cell).floor(),

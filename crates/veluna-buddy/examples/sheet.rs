@@ -1,5 +1,5 @@
 //! Draws a contact sheet of animations, to look at them: one row a clip.
-//! `cargo run -p veluna-buddy --example sheet -- out.pam wave-happy eat-plov`
+//! `cargo run -p veluna-buddy --example sheet -- out.pam 3 wave-happy eat-plov`
 use std::io::Write;
 use veluna_buddy::{
     art::Skin,
@@ -11,13 +11,17 @@ use veluna_buddy::{
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     let out = args.next().unwrap_or_else(|| "sheet.pam".into());
+    let cell: f32 = args
+        .next()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(3.0);
     let names: Vec<String> = args.collect();
     let clips: Vec<usize> = if names.is_empty() {
         (0..library().len()).step_by(29).collect()
     } else {
         names.iter().filter_map(|name| find(name)).collect()
     };
-    let (cell, columns) = (3.0, 8usize);
+    let columns = if cell > 5.0 { 4usize } else { 8 };
     let (w, h) = canvas_size(cell);
     let mut sheet = vec![0u8; w * columns * h * clips.len() * 4];
     let skin = Skin::robot();

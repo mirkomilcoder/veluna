@@ -2,7 +2,8 @@
 //! cells from the middle of its feet. `draw` turns it into a picture.
 
 use crate::{
-    art::{Face, Skin, Sprite, sprite},
+    art::{CLAY, Face, Skin, sprite},
+    face,
     raster::{Affine, Canvas},
 };
 
@@ -15,6 +16,7 @@ pub struct Arm {
     /// What the hand holds, and how it is turned.
     pub item: Option<&'static str>,
     pub turn: f32,
+    pub size: f32,
 }
 
 /// Something in the air, or in front of or behind it.
@@ -64,7 +66,8 @@ pub struct Pose {
     pub hat: Option<&'static str>,
     pub hat_lift: f32,
     pub loose: Vec<Loose>,
-    pub shadow: bool,
+    /// How wide the sticker's white edge is, in units; 0 for none.
+    pub edge: f32,
 }
 
 impl Pose {
@@ -75,6 +78,7 @@ impl Pose {
             reach: skin_reach,
             item: None,
             turn: 0.0,
+            size: 1.0,
         };
         Self {
             x: 0.0,
@@ -90,7 +94,7 @@ impl Pose {
             hat: None,
             hat_lift: 0.0,
             loose: Vec::new(),
-            shadow: true,
+            edge: 0.62,
         }
     }
 
@@ -105,8 +109,8 @@ impl Pose {
 
 /// The room around the feet a picture has, in cells: left and right, above
 /// and below. Generous, for jumps, throws and what flies around it.
-pub const HALF_WIDTH: f32 = 26.0;
-pub const ABOVE: f32 = 36.0;
+pub const HALF_WIDTH: f32 = 29.0;
+pub const ABOVE: f32 = 42.0;
 pub const BELOW: f32 = 5.0;
 
 /// The picture's size in pixels with `cell` pixels a cell.
@@ -121,56 +125,44 @@ pub fn canvas_size(cell: f32) -> (usize, usize) {
 /// How far down over the head a hat goes, in cells.
 fn sits(hat: Option<&str>) -> f32 {
     match hat {
-        Some("headphones") => 7.0,
+        Some("headphones") => 6.0,
         Some("halo") => -1.5,
         _ => 1.0,
     }
 }
 
-fn arm_sprite(skin: &Skin, reach: f32) -> (Sprite, Sprite) {
-    let [line, fill, light] = skin.arm.map(|[r, g, b]| [r, g, b, 255]);
-    let length = (reach.round() as usize).clamp(2, 10);
-    let mut cells = vec![fill; length * 4];
-    for x in 0..length {
-        cells[x] = line;
-        cells[3 * length + x] = line;
+/// How far up from its lower end a thing is held.
+fn grip(item: &str) -> f32 {
+    match item {
+        "broom" => 9.0,
+        "pencil" | "brush" | "guitar" => 5.0,
+        "hammer" | "sword" | "wrench" | "wand" | "magnifier" => 2.5,
+        _ => 2.0,
     }
-    let sleeve = Sprite {
-        width: length,
-        height: 4,
-        cells,
-    };
-    let none = [0; 4];
-    let hand = Sprite {
-        width: 5,
-        height: 5,
-        cells: vec![
-            none, line, line, line, none, //
-            fill, fill, light, fill, line, //
-            fill, fill, fill, fill, line, //
-            fill, fill, fill, fill, line, //
-            none, line, line, line, none,
-        ],
-    };
-    (sleeve, hand)
 }
 
-/// Draws `pose`, its feet at (`x`, `y`) in the picture's pixels.
+const BODY: [f32; 4] = [CLAY[0] as f32, CLAY[1] as f32, CLAY[2] as f32, 1.0];
+const NOTHING: [f32; 4] = [0.0; 4];
+
+/// Whether a point is in a box whose corners are just off sharp.
+fn block(x: f32, y: f32, half: (f32, f32)) -> bool {
+    const ROUND: f32 = 0.22;
+    let (dx, dy) = (x.abs() - half.0 + ROUND, y.abs() - half.1 + ROUND);
+    dx <= ROUND && dy <= ROUND && dx.max(0.0).hypot(dy.max(0.0)) <= ROUND
+}
+
+fn paint_block(canvas: &mut Canvas, to: Affine, half: (f32, f32)) {
+    canvas.paint(to, (-half.0, -half.1, half.0, half.1), 1.0, |x, y| {
+        if block(x, y, half) { BODY } else { NOTHING }
+    });
+}
+
+/// Draws `pose`, its feet at (`x`, `y`) in the picture's pixels: a sticker of
+/// the robot and what it holds, and what flies around it.
 pub fn draw(canvas: &mut Canvas, skin: &Skin, pose: &Pose, cell: f32, x: f32, y: f32) {
     let floor = Affine::at(x, y).then(Affine::scale(cell, cell));
-    let half = skin.body.width as f32 / 2.0;
-    if pose.shadow {
-        // Fainter and smaller the higher it is.
-        let far = (1.0 + pose.y.min(0.0) / 22.0).clamp(0.25, 1.0);
-        canvas.shadow(
-            x + pose.x * cell,
-            y,
-            half * 1.25 * cell * far,
-            1.7 * cell,
-            0.32 * far,
-        );
-    }
-    let middle = -(skin.lift + skin.body.height as f32 / 2.0);
+    let half = (skin.width / 2.0, skin.height / 2.0);
+    let middle = -(skin.lift + half.1);
     let body = floor
         .then(Affine::at(pose.x, pose.y))
         .then(Affine::scale(pose.width, pose.height))
@@ -178,113 +170,103 @@ pub fn draw(canvas: &mut Canvas, skin: &Skin, pose: &Pose, cell: f32, x: f32, y:
         .then(Affine::turn(pose.turn))
         .then(Affine::at(0.0, -middle));
     let loose = |canvas: &mut Canvas, thing: &Loose| {
-        if let Some(sprite) = sprite(thing.name) {
-            let to = floor
-                .then(Affine::at(thing.x, thing.y))
-                .then(Affine::turn(thing.turn))
-                .then(Affine::scale(thing.size, thing.size))
-                .then(Affine::at(
-                    -(sprite.width as f32) / 2.0,
-                    -(sprite.height as f32) / 2.0,
-                ));
-            canvas.draw(sprite, to, thing.alpha);
-        }
+        let Some(sprite) = sprite(thing.name) else {
+            return;
+        };
+        // It keeps clear of the head and the sides.
+        let up = ((-thing.y - 8.0) / 4.0).clamp(0.0, 1.0) * 3.0;
+        let aside = (thing.x / 8.0).clamp(-1.0, 1.0);
+        let to = floor
+            .then(Affine::at(thing.x + aside, thing.y - up))
+            .then(Affine::turn(thing.turn))
+            .then(Affine::scale(thing.size, thing.size))
+            .then(Affine::at(-sprite.size().0 / 2.0, -sprite.size().1 / 2.0));
+        canvas.draw(sprite, to, thing.alpha);
     };
-    for thing in pose.loose.iter().filter(|thing| thing.behind) {
-        loose(canvas, thing);
-    }
 
-    if let Some(leg) = &skin.leg {
-        for (at, lift) in skin.legs.iter().zip(pose.legs) {
-            canvas.draw(
-                leg,
-                body.then(Affine::at(
-                    at - leg.width as f32 / 2.0,
-                    -(leg.height as f32) - lift,
-                )),
-                1.0,
-            );
-        }
+    for (at, lift) in skin.legs.iter().zip(pose.legs) {
+        // Half a unit into the body: no gap shows while it bends.
+        let long = skin.lift / 2.0;
+        let to = body.then(Affine::at(*at, -long - 0.25 - lift));
+        paint_block(canvas, to, (1.0, long + 0.25));
     }
-    let stepping = pose.legs.iter().any(|&lift| lift > 0.5);
-    let torso = skin
-        .step
-        .as_ref()
-        .filter(|_| stepping)
-        .unwrap_or(&skin.body);
-    let corner = (-half, -(skin.lift + skin.body.height as f32));
-    let over = body.then(Affine::at(corner.0, corner.1));
-    canvas.draw(torso, over, 1.0);
-    let (face, down) = skin.face(pose.face);
-    canvas.draw(
-        &face,
-        over.then(Affine::at(pose.gaze.0, down as f32 + pose.gaze.1)),
-        1.0,
-    );
+    let trunk = body.then(Affine::at(0.0, middle));
+    canvas.paint(trunk, (-half.0, -half.1, half.0, half.1), 1.0, |x, y| {
+        if !block(x, y, half) {
+            return NOTHING;
+        }
+        face::at(pose.face, pose.gaze, x + half.0, y + half.1)
+            .map_or(BODY, |[r, g, b]| [r, g, b, 1.0])
+    });
     if let Some(hat) = pose.hat.and_then(sprite) {
         canvas.draw(
             hat,
             body.then(Affine::at(
-                -(hat.width as f32) / 2.0,
-                skin.crown - hat.height as f32 + sits(pose.hat) - pose.hat_lift,
+                -hat.size().0 / 2.0,
+                skin.crown - hat.size().1 + sits(pose.hat) - pose.hat_lift,
             )),
             1.0,
         );
     }
-
     for (arm, side) in [(&pose.left, -1.0f32), (&pose.right, 1.0)] {
-        if arm.reach < 1.0 {
+        if arm.reach < 0.6 {
             continue;
         }
         let shoulder = body
             .then(Affine::scale(side, 1.0))
             .then(Affine::at(skin.shoulder.0, skin.shoulder.1))
             .then(Affine::turn(-arm.angle));
-        // At rest the crab's own short arm; reaching out, a hand appears.
-        let resting = arm.reach <= skin.resting_arm + 0.5 && arm.item.is_none();
-        let (sleeve, hand) = arm_sprite(skin, arm.reach - 3.0);
-        if resting {
-            // Of one colour and one piece with the body.
-            let [line, fill, _] = skin.arm.map(|[r, g, b]| [r, g, b, 255]);
-            let flat = skin.faces.is_empty();
-            let edge = if flat { fill } else { line };
-            let (width, height) = (
-                arm.reach.round().max(1.0) as usize,
-                if flat { 3 } else { 4 },
-            );
-            let mut cells = vec![fill; width * height];
-            for (at, cell) in cells.iter_mut().enumerate() {
-                let (row, column) = (at / width, at % width);
-                if row == 0 || row + 1 == height || column + 1 == width {
-                    *cell = edge;
-                }
-            }
-            let stub = Sprite {
-                width,
-                height,
-                cells,
-            };
-            let to = shoulder.then(Affine::at(0.0, -(height as f32) / 2.0));
-            canvas.draw(&stub, to, 1.0);
-            continue;
+        draw_arm(canvas, skin, arm, side, shoulder, cell);
+    }
+    if pose.edge > 0.0 {
+        canvas.sticker((pose.edge * cell).max(1.4), (0.75 * cell).max(1.5));
+    }
+    // Behind the finished sticker, and in front of it.
+    if pose.loose.iter().any(|thing| thing.behind) {
+        let front = canvas.take();
+        for thing in pose.loose.iter().filter(|thing| thing.behind) {
+            loose(canvas, thing);
         }
-        canvas.draw(&sleeve, shoulder.then(Affine::at(0.0, -2.0)), 1.0);
-        let grip = (arm.reach - 3.0).round().max(2.0);
-        if let Some(item) = arm.item.and_then(sprite) {
-            // Held upright by its lower end, whichever way the arm points.
-            let (hx, hy) = shoulder.apply(grip + 2.0, 0.0);
-            let to = Affine::at(hx, hy)
-                .then(Affine::scale(cell, cell))
-                .then(Affine::turn(arm.turn * side))
-                .then(Affine::at(
-                    -(item.width as f32) / 2.0,
-                    -(item.height as f32) + 1.5,
-                ));
-            canvas.draw(item, to, 1.0);
-        }
-        canvas.draw(&hand, shoulder.then(Affine::at(grip - 1.0, -2.5)), 1.0);
+        canvas.over(&front);
     }
     for thing in pose.loose.iter().filter(|thing| !thing.behind) {
         loose(canvas, thing);
+    }
+}
+
+fn draw_arm(canvas: &mut Canvas, skin: &Skin, arm: &Arm, side: f32, shoulder: Affine, cell: f32) {
+    // It begins a little inside the body, so no gap shows as it turns.
+    const INSIDE: f32 = 1.2;
+    let long = arm.reach + INSIDE;
+    // As thick as in the sticker.
+    let half = (long / 2.0, 2.0);
+    let limb = shoulder.then(Affine::at(half.0 - INSIDE, 0.0));
+    // Over the body, only its shadow tells the arm from it.
+    if arm.angle.abs() > 0.2 || arm.reach > skin.resting_arm + 0.5 {
+        const SOFT: f32 = 1.0;
+        let to = Affine::at(0.0, 0.4 * cell).then(limb);
+        let area = (-half.0 - SOFT, -half.1 - SOFT, half.0 + SOFT, half.1 + SOFT);
+        canvas.paint_on(to, area, |x, y| {
+            let (dx, dy) = ((x.abs() - half.0).max(0.0), (y.abs() - half.1).max(0.0));
+            let near = (1.0 - dx.hypot(dy) / SOFT).clamp(0.0, 1.0);
+            [84.0, 28.0, 14.0, 0.5 * near]
+        });
+    }
+    paint_block(canvas, limb, half);
+    if let Some((name, item)) = arm.item.and_then(|name| Some((name, sprite(name)?))) {
+        // Held upright by its lower end, whichever way the arm points.
+        let (hx, hy) = shoulder.apply(arm.reach - 1.0, 0.0);
+        let to = Affine::at(hx, hy)
+            .then(Affine::scale(cell, cell))
+            .then(Affine::turn(arm.turn * side))
+            .then(Affine::scale(arm.size, arm.size))
+            .then(Affine::at(
+                -item.size().0 / 2.0,
+                -item.size().1 + grip(name),
+            ));
+        canvas.draw(item, to, 1.0);
+        // Its thumb closes over it.
+        let thumb = shoulder.then(Affine::at(arm.reach - 1.0, 1.2));
+        paint_block(canvas, thumb, (1.0, 0.8));
     }
 }

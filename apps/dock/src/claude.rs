@@ -1,10 +1,11 @@
-//! Claude Code notices. Claude Code runs `veluna --claude-hook`, which leaves
-//! small files for the menu bar. It never answers anything: permissions and
-//! questions are answered in Claude Code's own window.
+//! What Claude Code and Codex tell Veluna. They run `veluna --claude-hook` or
+//! `veluna --codex-hook` at their events. With the buddy connected, it hears
+//! of each step and answers permission requests with the user's click; without
+//! it, the hook only leaves small files for the menu bar's notices and never
+//! answers anything.
 
 use std::{
-    collections::{HashMap, hash_map::DefaultHasher},
-    hash::{Hash, Hasher},
+    collections::HashMap,
     io::Read,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -12,6 +13,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use veluna_buddy::link::{Agent, Answer, Ask, Desk, fingerprint, project, reply, safe};
 use windows::{
     Win32::{
         Foundation::{CloseHandle, HWND, LPARAM, WPARAM},
@@ -31,13 +33,20 @@ use windows::{
 pub const CHANGED: u32 = WM_APP + 40;
 /// The command line that makes Veluna act as Claude Code's hook.
 pub const FLAG: &str = "--claude-hook";
-/// Used by the uninstaller: takes the hooks out of Claude Code's settings.
+/// The same for Codex.
+pub const CODEX_FLAG: &str = "--codex-hook";
+/// Used by the uninstaller: takes the hooks out of both programs' settings.
 pub const REMOVE_FLAG: &str = "--remove-claude-hooks";
 
 /// How long a request for the user stays.
 const ASK_SHOWN: Duration = Duration::from_secs(10);
 /// How long a finished notice stays.
 const DONE_SHOWN: Duration = Duration::from_secs(4);
+/// Longer than anyone thinks about a request; then it is left to the AI's own
+/// window. The hooks' time limit is a little over it.
+const ANSWER_WITHIN: Duration = Duration::from_secs(590);
+/// Set by the buddy's chat for the AIs it runs: those ask in the chat.
+pub const CHAT_VARIABLE: &str = "VELUNA_CHAT";
 const INPUT_LIMIT: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,8 +173,8 @@ pub fn in_front(notice: &Notice) -> bool {
 
 // ---- The hook: a short-lived process started by Claude Code ----
 
-/// `veluna --claude-hook`. It never fails the hook.
-pub fn hook_main() {
+/// `veluna --claude-hook` and `--codex-hook`. It never fails the hook.
+pub fn hook_main(agent: Agent) {
     let mut input = Vec::new();
     if std::io::stdin()
         .take(INPUT_LIMIT)
@@ -178,47 +187,146 @@ pub fn hook_main() {
     let Ok(event) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) else {
         return;
     };
-    if !enabled() {
+    if std::env::var_os(CHAT_VARIABLE).is_some() {
         return;
     }
-    handle(&event);
+    let Ok(Some(config)) = veluna_config::load(&veluna_config::default_path()) else {
+        return;
+    };
+    if config.buddy_out() && connected(&config, agent) {
+        tell_buddy(agent, &event);
+    } else if agent == Agent::Claude && config.claude_notices() {
+        handle(&event);
+    }
 }
 
-fn enabled() -> bool {
-    matches!(
-        veluna_config::load(&veluna_config::default_path()),
-        Ok(Some(config)) if config.claude_notices()
-    )
+const fn connected(config: &veluna_config::Config, agent: Agent) -> bool {
+    match agent {
+        Agent::Claude => config.buddy_claude,
+        Agent::Codex => config.buddy_codex,
+    }
+}
+
+/// The folder the buddy and the hooks share.
+pub fn desk() -> Option<PathBuf> {
+    veluna_buddy::link::Desk::shared_folder()
 }
 
 fn field<'a>(event: &'a Value, name: &str) -> &'a str {
     event.get(name).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// Only these characters become part of a file name.
-fn safe(id: &str) -> String {
-    id.chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .take(64)
-        .collect()
+/// Tells the buddy what the AI is doing, and waits for the user's answer to a
+/// permission request. Claude Code asks in its own window at the same time:
+/// whichever is answered first counts.
+fn tell_buddy(agent: Agent, event: &Value) {
+    let Some(desk) = desk().map(Desk::new) else {
+        return;
+    };
+    let session = safe(field(event, "session_id"));
+    let name = field(event, "hook_event_name");
+    // Finding the window walks every process: only when it can have changed.
+    let window = match name {
+        "SessionStart" | "UserPromptSubmit" | "PermissionRequest" => host_window(),
+        _ => 0,
+    };
+    desk.note(agent, event, window);
+    match name {
+        "PostToolUse" => {
+            let ran = fingerprint(event);
+            desk.withdraw(&session, |ask| ask.fingerprint == ran);
+        }
+        "Stop" | "UserPromptSubmit" => {
+            desk.withdraw(&session, |_| true);
+        }
+        _ => {}
+    }
+    if !veluna_buddy::win::wake() || name != "PermissionRequest" || session.is_empty() {
+        return;
+    }
+    let ask = Ask::from_event(agent, event, std::process::id(), window);
+    if desk.put_ask(&ask).is_err() {
+        return;
+    }
+    veluna_buddy::win::wake();
+    let answer = wait_for_answer(&desk, &ask, Path::new(field(event, "transcript_path")));
+    desk.close_ask(&ask);
+    veluna_buddy::win::wake();
+    if let Some(reply) = answer.and_then(|answer| reply(answer, agent, event)) {
+        println!("{reply}");
+    }
 }
 
-fn project(cwd: &str) -> String {
-    cwd.trim_end_matches(['\\', '/'])
-        .rsplit(['\\', '/'])
-        .next()
-        .unwrap_or_default()
-        .to_owned()
+/// `None` once it was answered in the AI's own window, or nobody can answer.
+fn wait_for_answer(desk: &Desk, ask: &Ask, transcript: &Path) -> Option<Answer> {
+    const LOOK_EVERY: Duration = Duration::from_millis(120);
+    let started = std::time::Instant::now();
+    let mut transcript = Transcript::new(transcript);
+    let mut turns = 0u32;
+    while started.elapsed() < ANSWER_WITHIN {
+        if let Some(answer) = desk.answered(ask) {
+            return answer;
+        }
+        std::thread::sleep(LOOK_EVERY);
+        turns += 1;
+        if turns.is_multiple_of(8) && (transcript.refused() || !veluna_buddy::win::wake()) {
+            return None;
+        }
+    }
+    None
 }
 
-fn fingerprint(event: &Value) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    field(event, "tool_name").hash(&mut hasher);
-    event
-        .get("tool_input")
-        .map(Value::to_string)
-        .hash(&mut hasher);
-    hasher.finish()
+/// Claude Code's record of the conversation, read on from where it was when
+/// the request came. A "no" in its own window ends no hook and starts none:
+/// only this tells of it.
+struct Transcript {
+    file: Option<std::fs::File>,
+    rest: Vec<u8>,
+}
+
+impl Transcript {
+    fn new(path: &Path) -> Self {
+        use std::io::Seek;
+        let file = std::fs::File::open(path)
+            .and_then(|mut file| file.seek(std::io::SeekFrom::End(0)).map(|_| file))
+            .ok();
+        Self {
+            file,
+            rest: Vec::new(),
+        }
+    }
+
+    fn refused(&mut self) -> bool {
+        const SIGNS: [&str; 2] = [
+            "The user doesn't want to proceed with this tool use",
+            "[Request interrupted by user",
+        ];
+        let Some(file) = &mut self.file else {
+            return false;
+        };
+        if file.take(INPUT_LIMIT).read_to_end(&mut self.rest).is_err() {
+            self.file = None;
+            return false;
+        }
+        // Whole lines; the last may still be being written.
+        let Some(end) = self.rest.iter().rposition(|&byte| byte == b'\n') else {
+            return false;
+        };
+        let lines: Vec<u8> = self.rest.drain(..=end).collect();
+        // Only what the conversation got from the user's side: the same words
+        // also stand in instructions and files the record quotes.
+        lines
+            .split(|&byte| byte == b'\n')
+            .filter_map(|line| serde_json::from_slice::<Value>(line).ok())
+            .filter(|line| line["type"] == "user")
+            .filter_map(|line| line.pointer("/message/content")?.as_array().cloned())
+            .flatten()
+            .filter_map(|part| {
+                let text = part.get("text").or_else(|| part.get("content"))?;
+                text.as_str().map(str::to_owned)
+            })
+            .any(|text| SIGNS.iter().any(|sign| text.starts_with(sign)))
+    }
 }
 
 fn handle(event: &Value) {
@@ -378,69 +486,173 @@ fn host_window() -> isize {
     0
 }
 
-// ---- Claude Code's settings ----
+// ---- Claude Code's and Codex's settings ----
 
-/// The hooks the notices need: event and its time limit in seconds. Claude
-/// Code waits for none of them.
-const HOOKS: [(&str, u64); 4] = [
-    ("PermissionRequest", 10),
-    ("Stop", 10),
-    ("PostToolUse", 10),
-    ("UserPromptSubmit", 10),
+struct Hook {
+    event: &'static str,
+    /// In seconds.
+    timeout: u64,
+    /// The AI waits for its answer.
+    waited: bool,
+}
+
+const fn hook(event: &'static str) -> Hook {
+    Hook {
+        event,
+        timeout: 10,
+        waited: false,
+    }
+}
+
+/// What the menu bar's notices need. Claude Code waits for none of them.
+const NOTICES: [Hook; 4] = [
+    hook("PermissionRequest"),
+    hook("Stop"),
+    hook("PostToolUse"),
+    hook("UserPromptSubmit"),
 ];
 
-/// Adds or removes Veluna's hooks in `~/.claude/settings.json`, off the UI
-/// thread. Nothing happens without Claude Code.
-pub fn sync_settings(enabled: bool) {
+/// What the buddy needs. Only events both programs have had for long: a name
+/// an old version does not know can make it refuse all of its settings.
+const BUDDY: [Hook; 8] = [
+    hook("SessionStart"),
+    hook("UserPromptSubmit"),
+    hook("PreToolUse"),
+    Hook {
+        event: "PermissionRequest",
+        timeout: 600,
+        waited: true,
+    },
+    hook("PostToolUse"),
+    hook("PreCompact"),
+    hook("Stop"),
+    Hook {
+        event: "SessionEnd",
+        timeout: 3,
+        waited: false,
+    },
+];
+
+/// Where a program keeps its hooks, if it is installed.
+fn settings_file(agent: Agent) -> Option<PathBuf> {
+    let home = || std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let (folder, file) = match agent {
+        Agent::Claude => (home()?.join(".claude"), "settings.json"),
+        Agent::Codex => (
+            match std::env::var_os("CODEX_HOME").filter(|folder| !folder.is_empty()) {
+                Some(folder) => PathBuf::from(folder),
+                None => home()?.join(".codex"),
+            },
+            "hooks.json",
+        ),
+    };
+    folder.is_dir().then(|| folder.join(file))
+}
+
+/// The AIs that are on this PC and not connected to the buddy yet.
+pub fn offers(config: &veluna_config::Config) -> Vec<Agent> {
+    [Agent::Claude, Agent::Codex]
+        .into_iter()
+        .filter(|agent| !connected(config, *agent) && settings_file(*agent).is_some())
+        .collect()
+}
+
+/// Adds or removes Veluna's hooks in both programs' settings, off the UI
+/// thread. Nothing happens without those programs.
+pub fn sync_settings(config: &veluna_config::Config) {
+    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let wanted = |agent| -> &'static [Hook] {
+        if config.buddy_out() && connected(config, agent) {
+            &BUDDY
+        } else if agent == Agent::Claude && config.claude_notices() {
+            &NOTICES
+        } else {
+            &[]
+        }
+    };
+    let wanted = [
+        (Agent::Claude, wanted(Agent::Claude)),
+        (Agent::Codex, wanted(Agent::Codex)),
+    ];
     let _ = std::thread::Builder::new()
         .name("veluna-claude-settings".into())
-        .spawn(move || apply_settings(enabled));
+        .spawn(move || {
+            // One change after another, never two at once.
+            let _turn = BUSY.lock();
+            for (agent, hooks) in wanted {
+                apply_settings(agent, hooks);
+            }
+        });
 }
 
 /// `veluna --remove-claude-hooks`: nothing stays pointing at a deleted file.
 pub fn remove_settings() {
-    apply_settings(false);
+    apply_settings(Agent::Claude, &[]);
+    apply_settings(Agent::Codex, &[]);
     veluna_shell::log::flush();
 }
 
-fn apply_settings(enabled: bool) {
-    let Some(home) = std::env::var_os("USERPROFILE") else {
+fn apply_settings(agent: Agent, hooks: &[Hook]) {
+    let Some(path) = settings_file(agent) else {
         return;
     };
-    let folder = PathBuf::from(home).join(".claude");
-    if !folder.is_dir() {
-        return;
-    }
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let exe = exe.to_string_lossy().into_owned();
-    match edit_file(&folder.join("settings.json"), enabled.then_some(&exe)) {
-        Ok(true) => veluna_shell::log::line(if enabled {
-            "Claude Code notices: enabled in its settings"
-        } else {
-            "Claude Code notices: removed from its settings"
-        }),
+    let exe = exe.to_string_lossy();
+    let entries: Vec<(&str, Value)> = hooks
+        .iter()
+        .map(|hook| (hook.event, entry(agent, &exe, hook)))
+        .collect();
+    let who = agent.name();
+    match edit_file(&path, &entries) {
+        Ok(true) if hooks.is_empty() => {
+            veluna_shell::log::line(&format!("{who}: hooks removed from its settings"));
+        }
+        Ok(true) => veluna_shell::log::line(&format!("{who}: hooks added to its settings")),
         Ok(false) => {}
-        Err(error) => veluna_shell::log::line(&format!("Claude Code notices: {error}")),
+        Err(error) => veluna_shell::log::line(&format!("{who}: {error}")),
     }
+}
+
+fn entry(agent: Agent, exe: &str, hook: &Hook) -> Value {
+    let mut entry = match agent {
+        Agent::Claude => json!({
+            "type": "command",
+            "command": exe,
+            "args": [FLAG],
+            "timeout": hook.timeout,
+        }),
+        // Codex takes a whole command line.
+        Agent::Codex => json!({
+            "type": "command",
+            "command": format!("\"{exe}\" {CODEX_FLAG}"),
+            "timeout": hook.timeout,
+        }),
+    };
+    if !hook.waited {
+        entry["async"] = Value::Bool(true);
+    }
+    entry
 }
 
 /// Whether the file changed. A file that is not a JSON object is left alone,
 /// and the first change keeps a copy of it.
-fn edit_file(path: &Path, exe: Option<&String>) -> Result<bool, String> {
+fn edit_file(path: &Path, entries: &[(&str, Value)]) -> Result<bool, String> {
+    // Through a link (dotfiles kept elsewhere): the link itself stays.
+    let path = &path.canonicalize().unwrap_or_else(|_| path.to_owned());
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => "{}".to_owned(),
         Err(error) => return Err(error.to_string()),
     };
     let mut root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| format!("settings.json is not valid JSON: {error}"))?;
+        .map_err(|error| format!("its settings are not valid JSON: {error}"))?;
     let Some(object) = root.as_object_mut() else {
-        return Err("settings.json is not an object".into());
+        return Err("its settings are not an object".into());
     };
     let before = object.clone();
-    edit(object, exe.map(String::as_str))?;
+    edit(object, entries)?;
     if *object == before {
         return Ok(false);
     }
@@ -458,11 +670,11 @@ fn ours(hook: &Value) -> bool {
     hook.get("args")
         .and_then(Value::as_array)
         .is_some_and(|args| args.iter().any(|arg| arg.as_str() == Some(FLAG)))
+        || field(hook, "command").ends_with(CODEX_FLAG)
 }
 
-/// Takes Veluna's hooks out and, with an executable, puts them back after
-/// everyone else's.
-fn edit(root: &mut Map<String, Value>, exe: Option<&str>) -> Result<(), String> {
+/// Takes Veluna's hooks out and puts `entries` back, after everyone else's.
+fn edit(root: &mut Map<String, Value>, entries: &[(&str, Value)]) -> Result<(), String> {
     if let Some(hooks) = root.get_mut("hooks") {
         let events = hooks.as_object_mut().ok_or("\"hooks\" is not an object")?;
         let mut emptied = Vec::new();
@@ -491,24 +703,17 @@ fn edit(root: &mut Map<String, Value>, exe: Option<&str>) -> Result<(), String> 
             root.shift_remove("hooks");
         }
     }
-    let Some(exe) = exe else {
+    if entries.is_empty() {
         return Ok(());
-    };
+    }
     let events = root
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .ok_or("\"hooks\" is not an object")?;
-    for (event, timeout) in HOOKS {
-        let hook = json!({
-            "type": "command",
-            "command": exe,
-            "args": [FLAG],
-            "timeout": timeout,
-            "async": true,
-        });
+    for (event, hook) in entries {
         events
-            .entry(event)
+            .entry(*event)
             .or_insert_with(|| Value::Array(Vec::new()))
             .as_array_mut()
             .ok_or_else(|| format!("hooks.{event} is not a list"))?
@@ -564,9 +769,15 @@ mod tests {
         let path = dir.join("settings.json");
         let original = "{\n  \"model\": \"opus\",\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"mine.exe\"\n          }\n        ]\n      }\n    ]\n  },\n  \"env\": {}\n}\n";
         std::fs::write(&path, original)?;
-        let exe = "C:\\Veluna\\veluna.exe".to_owned();
-        assert!(edit_file(&path, Some(&exe)).map_err(anyhow::Error::msg)?);
-        assert!(!edit_file(&path, Some(&exe)).map_err(anyhow::Error::msg)?);
+        let entries = |agent, hooks: &[Hook]| -> Vec<(&'static str, Value)> {
+            hooks
+                .iter()
+                .map(|hook| (hook.event, entry(agent, "C:\\Veluna\\veluna.exe", hook)))
+                .collect()
+        };
+        let notices = entries(Agent::Claude, &NOTICES);
+        assert!(edit_file(&path, &notices).map_err(anyhow::Error::msg)?);
+        assert!(!edit_file(&path, &notices).map_err(anyhow::Error::msg)?);
         let added: Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
         assert_eq!(
             added["hooks"]["Stop"]
@@ -579,12 +790,58 @@ mod tests {
             added["hooks"]["PermissionRequest"][0]["hooks"][0]["args"][0],
             FLAG
         );
-        assert!(edit_file(&path, None).map_err(anyhow::Error::msg)?);
+        // The buddy's hooks take their place; Claude Code waits for one.
+        for agent in [Agent::Claude, Agent::Codex] {
+            assert!(edit_file(&path, &entries(agent, &BUDDY)).map_err(anyhow::Error::msg)?);
+            let added: Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
+            let hooks = added["hooks"].as_object().context("no hooks")?;
+            assert_eq!(hooks.len(), BUDDY.len());
+            for (event, groups) in hooks {
+                let ours = groups
+                    .as_array()
+                    .and_then(|groups| groups.last())
+                    .context("no hook")?;
+                let waited = ours["hooks"][0]["async"] != true;
+                assert_eq!(waited, event == "PermissionRequest", "{event}");
+            }
+        }
+        assert!(edit_file(&path, &[]).map_err(anyhow::Error::msg)?);
         assert_eq!(std::fs::read_to_string(&path)?, original);
         // Without Veluna's hooks there is nothing to rewrite.
-        assert!(!edit_file(&path, None).map_err(anyhow::Error::msg)?);
+        assert!(!edit_file(&path, &[]).map_err(anyhow::Error::msg)?);
         std::fs::write(&path, "not json")?;
-        assert!(edit_file(&path, Some(&exe)).is_err());
+        assert!(edit_file(&path, &notices).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+    #[test]
+    fn a_no_in_the_ais_own_window_is_noticed() -> Result<()> {
+        use std::io::Write;
+        let dir = temporary("claude-transcript")?;
+        let path = dir.join("session.jsonl");
+        let line = |kind: &str, content: &str| {
+            json!({ "type": kind, "message": { "content": [
+                { "type": "tool_result", "content": content },
+            ] } })
+            .to_string()
+                + "\n"
+        };
+        let no = "The user doesn't want to proceed with this tool use. The tool";
+        // An older refusal is not this one's.
+        std::fs::write(&path, line("user", no))?;
+        let mut transcript = Transcript::new(&path);
+        assert!(!transcript.refused());
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+        let quoted = line("user", &format!("a file that says: {no}")) + &line("attachment", no);
+        file.write_all(quoted.as_bytes())?;
+        assert!(!transcript.refused());
+        let refusal = line("user", no);
+        let (first, second) = refusal.split_at(40);
+        file.write_all(first.as_bytes())?;
+        assert!(!transcript.refused());
+        file.write_all(second.as_bytes())?;
+        assert!(transcript.refused());
+        assert!(!Transcript::new(Path::new("")).refused());
         let _ = std::fs::remove_dir_all(dir);
         Ok(())
     }

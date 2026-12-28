@@ -164,6 +164,7 @@ impl Fixture {
             task_view_looks: 0,
             mascot: None,
             companion: super::super::companion::State::default(),
+            buddy: super::super::buddy::State::default(),
             weather: super::super::weather::State::default(),
             clock: super::super::clock::State::default(),
             dock_media: super::super::dock_media::State::default(),

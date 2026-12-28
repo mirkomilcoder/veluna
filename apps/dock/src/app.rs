@@ -17,6 +17,7 @@
 mod activation;
 mod assets;
 mod backdrops;
+mod buddy;
 mod clock;
 mod companion;
 pub(crate) use companion::companion_poke;
@@ -1101,6 +1102,8 @@ pub(crate) struct App {
     /// The crab, while it is out (see `perform`).
     mascot: Option<mascot::Mascot>,
     companion: companion::State,
+    /// The buddy, in the companion's place when it is on.
+    buddy: buddy::State,
     weather: weather::State,
     clock: clock::State,
     dock_media: dock_media::State,

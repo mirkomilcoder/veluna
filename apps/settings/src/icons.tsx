@@ -6,7 +6,7 @@
 
 import type { ReactNode } from "react";
 
-export type SectionId = "appearance" | "dock" | "windows" | "menubar" | "island" | "search" | "system";
+export type SectionId = "appearance" | "dock" | "windows" | "menubar" | "island" | "buddy" | "search" | "system";
 
 const TILES: Record<SectionId, [string, string]> = {
   appearance: ["#5c5c62", "#1c1c1e"],
@@ -14,6 +14,7 @@ const TILES: Record<SectionId, [string, string]> = {
   windows: ["#b57bff", "#7d3ff0"],
   menubar: ["#ff9f45", "#f0640a"],
   island: ["#ff6b8f", "#e0245e"],
+  buddy: ["#e89070", "#c4623f"],
   search: ["#4fd08a", "#17944f"],
   system: ["#a1a1a6", "#6e6e73"],
 };
@@ -56,6 +57,13 @@ const GLYPHS: Record<SectionId, ReactNode> = {
     <>
       <rect x="4" y="5" width="16" height="14" rx="2" fill="#fff" opacity="0.55" />
       <path d="M7 5h10v1.6a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3z" fill="#fff" />
+    </>
+  ),
+  // The square robot itself.
+  buddy: (
+    <>
+      <path d="M5.5 6h13v3H20v2.6h-1.5V18H17v-3.4h-1.300V18h-1.500v-3.400H9.800V18H8.300v-3.400H7V18H5.500v-6.400H4V9h1.500z" fill="#fff" />
+      <path d="M7.700 8.400h1.500V11H7.700zM14.800 8.400h1.500V11h-1.500z" fill="#8a3d22" />
     </>
   ),
   // A magnifying glass.

@@ -3563,3 +3563,27 @@ input.tint-swatch::-webkit-color-swatch {
     filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.6));
   }
 }
+
+/* The desktop robot greets from the top of its page. */
+.buddy-hero {
+  border-radius: inherit;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 20px 22px;
+  background: radial-gradient(120% 160% at 12% 0%, rgba(218, 119, 86, 0.24), rgba(218, 119, 86, 0.05) 60%, transparent);
+}
+
+.buddy-hero p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.buddy-field {
+  display: flex;
+  gap: 7px;
+}

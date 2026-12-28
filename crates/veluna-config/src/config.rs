@@ -3,11 +3,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Appearance, ClockFormat, DEFAULT_ICON_TILE_SCALE, DOCK_EDGE_GAP_RANGE, DOCK_WINDOW_GAP_RANGE,
-    DockApps, DockAutoHideSpeed, DockDensity, DockGroup, DockPosition, DockWidget, ExplorerIcon,
-    GenieSpeed, ICON_SIZE_RANGE, ICON_TILE_SCALE_RANGE, IconPlate, IconTileStyle, IslandPosition,
-    IslandStyle, MAX_ICON_TILE_COLORS, MAX_MAGNIFIED_SIZE, MAX_QUOTE_CHARS, MAX_QUOTES,
-    MascotCharacter, MenuBarIcon, Performance, PinnedFolder, PlayerStyle, QuoteChange, SearchConfig, StartIcon,
+    ApiFormat, Appearance, BuddyChat, BuddySize, ClockFormat, DEFAULT_ICON_TILE_SCALE,
+    DOCK_EDGE_GAP_RANGE, DOCK_WINDOW_GAP_RANGE, DockApps, DockAutoHideSpeed, DockDensity,
+    DockGroup, DockPosition, DockWidget, ExplorerIcon, GenieSpeed, ICON_SIZE_RANGE,
+    ICON_TILE_SCALE_RANGE, IconPlate, IconTileStyle, IslandPosition, IslandStyle,
+    MAX_ICON_TILE_COLORS, MAX_MAGNIFIED_SIZE, MAX_QUOTE_CHARS, MAX_QUOTES, MascotCharacter,
+    MenuBarIcon, Performance, PinnedFolder, PlayerStyle, QuoteChange, SearchConfig, StartIcon,
     UsageGauge, UsageGrouping, WeatherCity, WeatherLocation, WeatherLocationMode, WeatherStyle,
     WeatherTemperatureUnit, WindowPreviews,
 };
@@ -326,6 +327,31 @@ pub struct Config {
     /// the menu bar now and then. On by default; does not prevent automatic
     /// hiding or animate in energy saver.
     pub mascot_always_visible: bool,
+    /// The mascot is the buddy: it lives on the desktop, can be picked up and
+    /// thrown, and speaks for Claude Code and Codex. Otherwise it only walks
+    /// on the Dock.
+    pub buddy: bool,
+    pub buddy_size: BuddySize,
+    /// It falls when let go, onto the Dock, a window or the floor.
+    pub buddy_weight: bool,
+    /// It shows and answers Claude Code's permission requests; installs hooks
+    /// in Claude Code's settings. Off until the user connects it.
+    pub buddy_claude: bool,
+    /// The same for Codex, in its `hooks.json`.
+    pub buddy_codex: bool,
+    /// It names the app that came to the front while the user was typing.
+    pub buddy_focus_guard: bool,
+    /// It offers to take the trackers out of a copied link.
+    pub buddy_clean_links: bool,
+    /// It tells what happened while the user was away.
+    pub buddy_welcome_back: bool,
+    /// Who answers in its chat.
+    pub buddy_chat: BuddyChat,
+    /// A service of the user's own for that chat; its key is kept apart,
+    /// encrypted for this Windows account.
+    pub buddy_api_format: ApiFormat,
+    pub buddy_api_url: String,
+    pub buddy_api_model: String,
     /// The mascot also suggests a break after 90 minutes of work without a
     /// pause. Off by default: a reminder is only welcome when asked for.
     pub mascot_break_reminder: bool,
@@ -359,10 +385,18 @@ pub struct Config {
 
 impl Config {
     /// Whether Claude Code's notices have somewhere to show: the menu bar, or
-    /// the Dock's AI usage card without one.
+    /// the Dock's AI usage card without one. The buddy tells them itself.
     #[must_use]
     pub fn claude_notices(&self) -> bool {
-        self.menu_bar_island_ai_notices && (self.menu_bar || self.dock_usage)
+        self.menu_bar_island_ai_notices
+            && (self.menu_bar || self.dock_usage)
+            && !(self.buddy_out() && self.buddy_claude)
+    }
+
+    /// Whether the buddy is on the desktop, in the mascot's place.
+    #[must_use]
+    pub fn buddy_out(&self) -> bool {
+        self.mascot && self.mascot_always_visible && self.buddy
     }
 
     /// Whether anything takes files for the shelf.
@@ -722,6 +756,18 @@ impl Default for Config {
             mascot: true,
             mascot_character: MascotCharacter::Santa,
             mascot_always_visible: true,
+            buddy: true,
+            buddy_size: BuddySize::Medium,
+            buddy_weight: true,
+            buddy_claude: false,
+            buddy_codex: false,
+            buddy_focus_guard: true,
+            buddy_clean_links: true,
+            buddy_welcome_back: true,
+            buddy_chat: BuddyChat::Claude,
+            buddy_api_format: ApiFormat::Openai,
+            buddy_api_url: String::new(),
+            buddy_api_model: String::new(),
             mascot_break_reminder: false,
             check_updates: true,
             live_wallpaper: false,

@@ -372,8 +372,9 @@ impl App {
     pub(super) fn apply_menu_bar_setting(&mut self) {
         // Never from tests: it writes the real settings of Claude Code.
         if !cfg!(test) {
-            crate::claude::sync_settings(self.config.claude_notices());
+            crate::claude::sync_settings(&self.config);
         }
+        self.apply_buddy_setting();
         let widgets = MenuBarWidgets {
             island_style: self.config.menu_bar_island_style,
             island_hover_expand: self.config.menu_bar_island_hover_expand,
@@ -395,7 +396,7 @@ impl App {
             icon_spacing: self.config.menu_bar_icon_spacing.clamp(4, 32),
             clock_format: self.config.menu_bar_clock_format,
             clock_size: self.config.menu_bar_clock_size.clamp(11, 16),
-            claude_notices: self.config.menu_bar_island_ai_notices,
+            claude_notices: self.config.claude_notices(),
             island_merged: self.config.menu_bar_island_merged,
             island_cover_tint: self.config.menu_bar_island_cover_tint,
             island_dark_popups: self.config.menu_bar_island_dark_popups,
