@@ -40,11 +40,11 @@ cd apps/settings && npm ci && npm run tauri build
 
 ## Yangilanish / Updates
 
-Veluna kuniga bir marta shu sahifadagi nashrlarni tekshiradi va orolda taklif
+Veluna har ikki daqiqada shu sahifadagi nashrlarni bitta kichik so‘rov bilan tekshiradi va orolda taklif
 qiladi. Har bir nashr imzolanadi; yangi versiya ishga tushmasa, eskisi o'zi
 qaytadi.
 
-Veluna looks at this page's releases once a day and offers them on the island.
+Veluna glances at this page's releases every two minutes, with one small request, and offers them on the island.
 Every release is signed, and if a new version does not start, the previous one
 comes back by itself.
 

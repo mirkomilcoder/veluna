@@ -118,8 +118,6 @@ impl Fixture {
             switching: false,
             switch_started: Instant::now(),
             switch_ended: None,
-            launched: Instant::now(),
-            update_tried: None,
             follow: None,
             pointed: false,
             pending_drop: None,

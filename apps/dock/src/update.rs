@@ -1,7 +1,7 @@
-//! Veluna's own updates. Once a day the newest release of
-//! `mirkomilcoder/veluna` is looked up; a newer one is downloaded, checked
-//! against the key built into this program and offered on the live island.
-//! Nothing is installed without a click.
+//! Veluna's own updates. Every couple of minutes one small request asks which
+//! release of `mirkomilcoder/veluna` is the newest; only a newer one is
+//! downloaded, checked against the key built into this program and offered on
+//! the live island. Nothing is installed without a click.
 //!
 //! The new version is put in place by its own `veluna.exe`, from where it was
 //! unpacked. It keeps the old files, watches the new dock start, and puts the
@@ -26,7 +26,7 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use veluna_shell::{
-    log,
+    dock_link, log,
     updates::{self, State},
 };
 use windows::{
@@ -105,8 +105,11 @@ struct Ready {
 
 static READY: Mutex<Option<Ready>> = Mutex::new(None);
 static LOOKING: AtomicBool = AtomicBool::new(false);
-/// The offer was closed: quiet until the dock starts again.
-static CLOSED: AtomicBool = AtomicBool::new(false);
+/// The version whose offer was closed: quiet about it until the dock starts
+/// again. A newer one is offered all the same.
+static CLOSED: Mutex<Option<String>> = Mutex::new(None);
+/// The version last tried after a glance, how often, and when.
+static TRIED: Mutex<Option<(String, u32, Instant)>> = Mutex::new(None);
 
 fn home() -> Result<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA").context("no LOCALAPPDATA")?;
@@ -193,6 +196,74 @@ fn refused(home: &Path, version: &str) -> bool {
         .is_ok_and(|list| list.lines().any(|line| line == version))
 }
 
+/// Asks only for the newest release's number, and looks further when it is
+/// newer than this version and than the one that waits already.
+pub fn glance() {
+    if LOOKING.load(Ordering::Acquire) {
+        return;
+    }
+    let _ = thread::Builder::new()
+        .name("veluna-update".into())
+        .spawn(|| {
+            veluna_shell::power::set_thread_efficiency(true);
+            // Offline or refused: the next glance is minutes away.
+            let Some(version) = newest() else { return };
+            let waits = READY
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .and_then(|ready| parse(&ready.version));
+            let own = parse(env!("CARGO_PKG_VERSION")).max(waits);
+            if parse(&version) > own
+                && !home().is_ok_and(|home| refused(&home, &version))
+                && try_again(&version)
+            {
+                look();
+            }
+        });
+}
+
+/// The number of the newest release, from where GitHub sends for its files:
+/// one request, and nothing is downloaded.
+fn newest() -> Option<String> {
+    let response = reqwest::blocking::Client::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15))
+        .user_agent(concat!("Veluna/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .ok()?
+        .head(format!("{RELEASE}veluna.json"))
+        .send()
+        .ok()?;
+    let place = response.headers().get(reqwest::header::LOCATION)?;
+    version_in(place.to_str().ok()?).map(str::to_owned)
+}
+
+/// `0.4.0` in `…/releases/download/v0.4.0/veluna.json`.
+fn version_in(place: &str) -> Option<&str> {
+    let (_, rest) = place.split_once("/releases/download/v")?;
+    let (version, _) = rest.split_once('/')?;
+    parse(version).is_some().then_some(version)
+}
+
+/// A release that is not whole yet, or does not come through, is asked for
+/// again after 2, 4, 8… minutes: a package is far too big for every glance.
+fn try_again(version: &str) -> bool {
+    let mut tried = TRIED.lock().unwrap_or_else(PoisonError::into_inner);
+    let times = match tried.as_ref() {
+        Some((last, times, when)) if last == version => {
+            if when.elapsed() < Duration::from_secs(110 << (times - 1).min(8)) {
+                return false;
+            }
+            times + 1
+        }
+        _ => 1,
+    };
+    *tried = Some((version.to_owned(), times, Instant::now()));
+    true
+}
+
 /// Looks for a newer version away from the window's thread.
 pub fn look() {
     if LOOKING.swap(true, Ordering::AcqRel) {
@@ -208,6 +279,8 @@ pub fn look() {
                     log::line(&format!("update ready: {}", ready.version));
                     updates::set_state(State::Ready, &ready.version);
                     *READY.lock().unwrap_or_else(PoisonError::into_inner) = Some(ready);
+                    // Offered now, not at the next click or minute.
+                    let _ = dock_link::ask_update(dock_link::UPDATE_READY);
                 }
                 Ok(None) => {
                     log::line("update: this is the newest version");
@@ -347,18 +420,24 @@ fn waiting(home: &Path) -> Option<Ready> {
         .map(|(_, ready)| ready)
 }
 
-/// Not now: quiet until the next start. Settings goes on offering it.
+/// Not this one now: quiet about it until the next start. Settings goes on
+/// offering it.
 pub fn later() {
-    CLOSED.store(true, Ordering::Relaxed);
+    let version = READY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .map(|ready| ready.version.clone());
+    *CLOSED.lock().unwrap_or_else(PoisonError::into_inner) = version;
 }
 
 /// The version to offer, when it is another one than is `shown`.
 pub fn offer(shown: Option<&str>) -> Option<Option<String>> {
-    if CLOSED.load(Ordering::Relaxed) {
-        return shown.is_some().then_some(None);
-    }
-    let ready = READY.try_lock().ok()?;
-    let version = ready.as_ref().map(|ready| ready.version.as_str());
+    let (ready, closed) = (READY.try_lock().ok()?, CLOSED.try_lock().ok()?);
+    let version = ready
+        .as_ref()
+        .map(|ready| ready.version.as_str())
+        .filter(|version| closed.as_deref() != Some(*version));
     (version != shown).then(|| version.map(str::to_owned))
 }
 
@@ -796,6 +875,49 @@ mod tests {
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path)?;
         Ok(path)
+    }
+
+    #[test]
+    fn the_newest_version_is_read_from_the_address() {
+        let place = "https://github.com/mirkomilcoder/veluna/releases/download/v0.4.10/veluna.json";
+        assert_eq!(version_in(place), Some("0.4.10"));
+        for other in ["", "https://github.com/login", "/releases/download/v1.2/x", "/releases/download/v1.2.3"] {
+            assert_eq!(version_in(other), None);
+        }
+    }
+
+    #[test]
+    fn a_broken_release_is_not_downloaded_at_every_glance() {
+        assert!(try_again("9.9.8"));
+        assert!(!try_again("9.9.8"));
+        assert!(try_again("9.9.9"));
+    }
+
+    #[test]
+    fn a_closed_offer_stays_closed_only_for_that_version() {
+        let wait = |version: &str| {
+            *READY.lock().unwrap_or_else(PoisonError::into_inner) = Some(Ready {
+                version: version.into(),
+                folder: PathBuf::new(),
+            });
+        };
+        wait("9.0.0");
+        assert_eq!(offer(None), Some(Some("9.0.0".into())));
+        later();
+        assert_eq!(offer(Some("9.0.0")), Some(None));
+        assert_eq!(offer(None), None);
+        wait("9.0.1");
+        assert_eq!(offer(None), Some(Some("9.0.1".into())));
+    }
+
+    /// Asks GitHub itself.
+    #[test]
+    #[ignore = "needs the internet"]
+    fn github_tells_the_newest_version() {
+        let start = Instant::now();
+        let version = newest();
+        println!("{version:?} in {:?}", start.elapsed());
+        assert!(version.is_some());
     }
 
     #[test]

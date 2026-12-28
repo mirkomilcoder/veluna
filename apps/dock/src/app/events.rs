@@ -1379,15 +1379,14 @@ pub(super) unsafe extern "system" fn wndproc(
             }
             // Timers do not count the time asleep: aim it again by the clock.
             with_app("update", |app| {
-                app.schedule_update();
+                app.schedule_update(super::UPDATE_AFTER_WAKE);
                 Ok(())
             });
         }
         _ if UPDATE_ASKED.get() == Some(&msg) => match w.0 {
-            veluna_shell::dock_link::UPDATE_LOOK => {
-                veluna_shell::updates::mark_checked();
-                crate::update::look();
-            }
+            veluna_shell::dock_link::UPDATE_LOOK => crate::update::look(),
+            // The island is brought up to date after every event.
+            veluna_shell::dock_link::UPDATE_READY => with_app("update", |_| Ok(())),
             veluna_shell::dock_link::UPDATE_INSTALL => crate::update::install(),
             _ => {}
         },

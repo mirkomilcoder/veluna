@@ -62,7 +62,7 @@ use super::{
     MAIN_WINDOW, MAX_SNAPSHOTS, MENU_BAR_START, MINIMIZE_HOOK, MOVESIZE_HOOK, Outside,
     PINS_CHANGED, PreviewOrder, SHELL_HOOK, SHOW_HOOK, SYNC_DELAY_MS, SYNC_TIMER, TASKBAR_CREATED,
     TASKBAR_DELAY_MS, TASKBAR_MAX_ATTEMPTS, TASKBAR_PREFS_CHANGED, TASKBAR_TAKEN, TASKBAR_TIMER,
-    UPDATE_AFTER_START, UPDATE_EVERY, UPDATE_RETRY, UPDATE_TIMER, VISUAL_WINDOW_CLASS,
+    UPDATE_AFTER_START, UPDATE_EVERY, UPDATE_SAVING, UPDATE_TIMER, VISUAL_WINDOW_CLASS,
     WINDOW_CLASS,
     events::{on_win_event, wndproc},
     feedback::query_bin_in_background,
@@ -361,8 +361,6 @@ pub fn run() -> Result<()> {
             switching: false,
             switch_started: Instant::now(),
             switch_ended: None,
-            launched: Instant::now(),
-            update_tried: None,
             follow: None,
             pointed: false,
             pending_drop: None,
@@ -576,7 +574,7 @@ pub fn run() -> Result<()> {
         if app.config.check_updates {
             crate::update::recall();
         }
-        app.schedule_update();
+        app.schedule_update(UPDATE_AFTER_START);
         crate::search_worker::launch(app.config.search.enabled);
         app.sync_break_timer();
         app.sync_taskband();
@@ -654,52 +652,31 @@ pub fn run() -> Result<()> {
 }
 
 impl App {
-    /// Aims the update timer at the next look: a day after the last one,
-    /// which survives restarts, and never sooner than two minutes after the
-    /// dock starts. So the dock wakes for it once a day, not on a schedule.
-    pub(super) fn schedule_update(&self) {
+    /// The next glance at the newest release, `wait` from now.
+    pub(super) fn schedule_update(&self, wait: std::time::Duration) {
         // SAFETY: Timers on our own window; setting one again replaces it.
         unsafe {
-            if !self.config.check_updates {
+            if self.config.check_updates {
+                SetTimer(Some(self.input), UPDATE_TIMER, millis(wait), None);
+            } else {
                 let _ = KillTimer(Some(self.input), UPDATE_TIMER);
-                return;
             }
-            // Also counted from the last try in this session: if the date
-            // could not be saved, the registry would call it due again at
-            // once, and the dock would start one update after another.
-            let since_try = self
-                .update_tried
-                .map_or(std::time::Duration::ZERO, |tried| {
-                    UPDATE_EVERY.saturating_sub(tried.elapsed())
-                });
-            let wait = veluna_shell::updates::due_in(UPDATE_EVERY)
-                .max(UPDATE_AFTER_START.saturating_sub(self.launched.elapsed()))
-                .max(since_try);
-            SetTimer(Some(self.input), UPDATE_TIMER, millis(wait), None);
         }
     }
 
-    /// Looks for a new version in the background; the live island offers it
-    /// (see `crate::update`).
+    /// Glances at the newest release in the background; the live island offers
+    /// a newer one (see `crate::update`).
     pub(super) fn update_now(&mut self) {
-        // SAFETY: Our own timer.
-        unsafe {
-            let _ = KillTimer(Some(self.input), UPDATE_TIMER);
+        self.schedule_update(if veluna_shell::system::energy_saver_on() {
+            UPDATE_SAVING
+        } else {
+            UPDATE_EVERY
+        });
+        // Installing restarts the dock, and a game wants the network for
+        // itself: not while something fills the screen.
+        if self.config.check_updates && !self.fullscreen {
+            crate::update::glance();
         }
-        if !self.config.check_updates {
-            return;
-        }
-        // Installing restarts the dock: not in the middle of a game.
-        if self.fullscreen {
-            // SAFETY: Our own timer.
-            unsafe { SetTimer(Some(self.input), UPDATE_TIMER, millis(UPDATE_RETRY), None) };
-            return;
-        }
-        // Recorded first: whatever happens, the next look is tomorrow.
-        veluna_shell::updates::mark_checked();
-        self.update_tried = Some(Instant::now());
-        self.schedule_update();
-        crate::update::look();
     }
 
     pub(super) fn tick(&mut self) -> Result<Option<Outside>> {
