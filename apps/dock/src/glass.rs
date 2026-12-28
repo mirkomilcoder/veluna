@@ -87,7 +87,17 @@ fn read_screen(area: RECT) -> Result<Vec<u8>> {
         let memory = CreateCompatibleDC(Some(screen));
         let bitmap = CreateCompatibleBitmap(screen, w, h);
         let old = SelectObject(memory, bitmap.into());
-        let copied = BitBlt(memory, 0, 0, w, h, Some(screen), area.left, area.top, SRCCOPY);
+        let copied = BitBlt(
+            memory,
+            0,
+            0,
+            w,
+            h,
+            Some(screen),
+            area.left,
+            area.top,
+            SRCCOPY,
+        );
         SelectObject(memory, old);
         let mut info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -210,7 +220,12 @@ impl Small {
         let right = (left + 1).min(self.width - 1);
         let below = (top + 1).min(self.height - 1);
         let at = |x: usize, y: usize| self.pixels[y * self.width + x];
-        let (a, b, c, d) = (at(left, top), at(right, top), at(left, below), at(right, below));
+        let (a, b, c, d) = (
+            at(left, top),
+            at(right, top),
+            at(left, below),
+            at(right, below),
+        );
         std::array::from_fn(|i| {
             let upper = a[i] + (b[i] - a[i]) * fx;
             let lower = c[i] + (d[i] - c[i]) * fx;
@@ -281,9 +296,8 @@ impl Backdrop {
         for tile in tiles {
             for row in 0..8 {
                 for column in 0..8 {
-                    let at = |start: f32, size: f32, step: i32| {
-                        start + size * (step as f32 + 0.5) / 8.0
-                    };
+                    let at =
+                        |start: f32, size: f32, step: i32| start + size * (step as f32 + 0.5) / 8.0;
                     let color = self.far.sample(
                         at(tile.left, tile.width, column),
                         at(tile.top, tile.height, row),
@@ -500,7 +514,11 @@ fn luminance(c: Pixel) -> f32 {
 /// `to_srgb` in steps too fine to see: it is asked for three times a pixel.
 fn srgb_table() -> &'static [f32] {
     static TABLE: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| (0..=SRGB_STEPS).map(|i| to_srgb(i as f32 / SRGB_STEPS as f32)).collect())
+    TABLE.get_or_init(|| {
+        (0..=SRGB_STEPS)
+            .map(|i| to_srgb(i as f32 / SRGB_STEPS as f32))
+            .collect()
+    })
 }
 
 const SRGB_STEPS: usize = 8192;
@@ -635,9 +653,22 @@ mod tests {
     #[ignore = "a measurement"]
     fn the_glass_of_a_wide_switcher_is_quick() {
         let (width, height) = (1400usize, 520usize);
-        let pixels: Vec<u8> = (0..width * height * 4).map(|i| (i * 31 % 251) as u8).collect();
-        let tile = Tile { left: 50.0, top: 50.0, width: 1300.0, height: 210.0, radius: 42.0 };
-        let under = Tile { top: 278.0, left: 400.0, width: 600.0, ..tile };
+        let pixels: Vec<u8> = (0..width * height * 4)
+            .map(|i| (i * 31 % 251) as u8)
+            .collect();
+        let tile = Tile {
+            left: 50.0,
+            top: 50.0,
+            width: 1300.0,
+            height: 210.0,
+            radius: 42.0,
+        };
+        let under = Tile {
+            top: 278.0,
+            left: 400.0,
+            width: 600.0,
+            ..tile
+        };
         let start = std::time::Instant::now();
         let glass = Backdrop::new(&pixels, width, height, 1.25);
         let read = start.elapsed();

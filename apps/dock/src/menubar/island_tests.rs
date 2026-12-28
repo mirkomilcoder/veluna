@@ -2730,6 +2730,7 @@ fn tour_of_the_bar() -> Result<()> {
         look.status.battery_percentage = true;
         look.status.bluetooth_on = true;
         look.status.airplane = true;
+        look.status.privacy.microphone = tint.is_none();
         look.status.network = Network::Wifi { bars: 4, has_internet: true };
         look.status.volume = Some(Volume { muted: false, level: 2, percent: 42 });
         look.input = Some("UZ".into());

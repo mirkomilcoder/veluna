@@ -71,6 +71,25 @@ pub struct WifiNetwork {
     cipher: i32,
 }
 
+impl WifiNetwork {
+    /// A made-up network, for pictures of the panel on a PC without Wi-Fi.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn example() -> Self {
+        Self {
+            ssid: Vec::new(),
+            name: String::new(),
+            bars: 4,
+            quality: 100,
+            security: Security::Open,
+            profile: None,
+            connected: false,
+            auth: 0,
+            cipher: 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     /// The first reading is complete.

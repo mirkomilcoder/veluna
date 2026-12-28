@@ -2223,8 +2223,6 @@ pub enum Ink {
     Dark,
     /// Light content for a dark bar.
     Light,
-    /// Veluna blue, on a white control that is on.
-    Accent,
 }
 
 impl Ink {
@@ -2232,7 +2230,6 @@ impl Ink {
         match self {
             Self::Dark => rgb(0.0, 0.0, 0.0, 0.86),
             Self::Light => rgb(1.0, 1.0, 1.0, 0.94),
-            Self::Accent => rgb(0.0, 0.38, 0.90, 1.0),
         }
     }
 
@@ -2240,7 +2237,6 @@ impl Ink {
         match self {
             Self::Dark => rgb(0.0, 0.0, 0.0, 0.5),
             Self::Light => rgb(1.0, 1.0, 1.0, 0.55),
-            Self::Accent => rgb(0.0, 0.38, 0.90, 0.35),
         }
     }
 }

@@ -68,8 +68,8 @@ pub(super) struct Wall {
 /// When Windows last wrote the wallpaper it shows; it keeps one copy for all
 /// displays, or one for each.
 fn written() -> Option<SystemTime> {
-    let folder = std::path::PathBuf::from(std::env::var_os("APPDATA")?)
-        .join(r"Microsoft\Windows\Themes");
+    let folder =
+        std::path::PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\Themes");
     std::fs::read_dir(folder)
         .ok()?
         .flatten()
@@ -159,12 +159,8 @@ impl Wall {
                 }
                 // SAFETY: Posting to a window that has closed fails harmlessly.
                 unsafe {
-                    let _ = PostMessageW(
-                        Some(HWND(bar as *mut _)),
-                        WALL_READ,
-                        WPARAM(0),
-                        LPARAM(0),
-                    );
+                    let _ =
+                        PostMessageW(Some(HWND(bar as *mut _)), WALL_READ, WPARAM(0), LPARAM(0));
                 }
             });
         self.reading = started.ok().map(|_| reading);

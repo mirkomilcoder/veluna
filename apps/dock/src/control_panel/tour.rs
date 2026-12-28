@@ -158,6 +158,7 @@ pub(crate) fn prepare() -> Result<windows::System::DispatcherQueueController> {
 fn tour() -> Result<()> {
     let _queue = prepare()?;
     let gfx = Gfx::new()?;
+    let _behind = picture(system::monitor_rects().first().copied().unwrap_or_default(), 3)?;
     let place = Place {
         anchor: RECT {
             left: 1640,
@@ -224,8 +225,12 @@ fn tour() -> Result<()> {
     // From here the state is made up, so that nothing real is touched.
     let real = panel.state.clone();
     let mut sample = real.clone();
-    let model = real.networks.first().cloned();
-    if let Some(model) = model {
+    let model = real
+        .networks
+        .first()
+        .cloned()
+        .unwrap_or_else(veluna_shell::quick_controls::WifiNetwork::example);
+    {
         let make = |name: &str, bars, security, profile: bool, connected| {
             let mut network = model.clone();
             network.ssid = name.as_bytes().to_vec();
@@ -320,9 +325,11 @@ fn hidden_icons() -> Result<()> {
     let _queue = prepare()?;
     let gfx = Gfx::new()?;
     let tray = veluna_shell::tray_icons::hidden().unwrap_or_default();
+    let screen = system::monitor_rects().first().copied().unwrap_or_default();
+    let _behind = picture(screen, 2)?;
     let place = Place {
-        anchor: RECT { left: 1400, top: 0, right: 1440, bottom: 35 },
-        screen: RECT { left: 0, top: 0, right: 1920, bottom: 1080 },
+        anchor: RECT { left: screen.right - 300, top: 0, right: screen.right - 260, bottom: 35 },
+        screen,
         side: Side::Below,
         scale: 1.25,
         size: tray_size(tray.len()),
@@ -345,17 +352,20 @@ fn notifications() -> Result<()> {
     use veluna_shell::notices::{Notice, Open};
     let _queue = prepare()?;
     let gfx = Gfx::new()?;
+    let screen = system::monitor_rects().first().copied().unwrap_or_default();
+    let tall = screen.bottom as f32;
+    let behind = picture(screen, 1)?;
     let place = |anchor: RECT, side, room| Place {
         anchor,
-        screen: RECT { left: 0, top: 0, right: 1920, bottom: 1080 },
+        screen,
         side,
         scale: 1.25,
         size: notices::size(room),
     };
     let under = place(
-        RECT { left: 1780, top: 0, right: 1880, bottom: 35 },
+        RECT { left: screen.right - 140, top: 0, right: screen.right - 40, bottom: 35 },
         Side::Below,
-        (1080.0 - 35.0) / 1.25 - 22.0,
+        (tall - 35.0) / 1.25 - 22.0,
     );
     let mut panel = ControlPanel::open(&gfx, under, Page::Notices, None, Vec::new())?;
     let now = veluna_shell::app_badges::now_filetime();
@@ -397,10 +407,12 @@ fn notifications() -> Result<()> {
     settle(MOMENT);
     shoot(&panel, "notices-empty")?;
     drop(panel);
+    drop(behind);
+    let _behind = picture(screen, 8)?;
     let over = place(
-        RECT { left: 1500, top: 980, right: 1560, bottom: 1060 },
+        RECT { left: screen.right - 300, top: screen.bottom - 100, right: screen.right - 240, bottom: screen.bottom - 20 },
         Side::Dock(DockEdge::Bottom),
-        980.0 / 1.25 - 22.0,
+        (tall - 100.0) / 1.25 - 22.0,
     );
     let mut panel = ControlPanel::open(&gfx, over, Page::Notices, None, Vec::new())?;
     panel.set_notices(&gfx, list[..2].to_vec())?;
@@ -425,6 +437,13 @@ impl Drop for Picture {
             let _ = DestroyWindow(self.0);
         }
     }
+}
+
+/// A wallpaper over the whole screen.
+fn picture(screen: RECT, number: u32) -> Result<Picture> {
+    let image = veluna_shell::imagery::decode(&std::fs::read(wallpaper(number))?, 1920, 64 << 20)
+        .ok_or_else(|| anyhow::anyhow!("the wallpaper cannot be read"))?;
+    Picture::show(screen, &image.bgra, image.width as i32, image.height as i32)
 }
 
 impl Picture {

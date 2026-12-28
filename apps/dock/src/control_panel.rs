@@ -92,7 +92,7 @@ mod text {
 
     words! {
         OFF: "O‘chirilgan", "Выключено", "Off";
-        NOT_CONNECTED: "Ulanmagan", "Не подключено", "Not connected";
+        NOT_CONNECTED: "Ulanmagan", "Не в сети", "Offline";
         CONNECTING: "Ulanmoqda…", "Подключение…", "Connecting…";
         NO_ADAPTER: "Qurilma topilmadi", "Нет адаптера", "No adapter";
         AIRPLANE: "Samolyot", "В самолёте", "Airplane";
