@@ -38,6 +38,7 @@ mod folder_menu;
 mod folder_stack_view;
 mod gfx;
 mod glass;
+mod glass_board;
 mod group_view;
 mod guard;
 mod live;
