@@ -13,6 +13,9 @@
 | Dock to'lqini: sichqoncha ortidan silliq ergashish | `crates/veluna-core/src/magnify.rs` dagi `glide`, `app/input.rs` dagi `lead_to` |
 | Alt+Tab | `apps/dock/src/switcher.rs` |
 | Win+Tab va ish stollari | `apps/dock/src/overview.rs`, `crates/veluna-shell/src/desktops.rs` |
+| Win+Tab: oynalarning yumaloq burchagi | `apps/dock/src/overview/veil.rs` |
+| Jonli fonning kichik surati (Win+Tab orqasi uchun) | `apps/dock/src/wallpaper/still.rs` |
+| Shisha ikonkalar: orqasidan fon ko'rinadi, logo o'zgarmaydi | `crates/veluna-shell/src/tiles.rs` dagi `Clear`, `apps/dock/src/scene.rs` dagi `Pane` |
 | Tugmalar | `crates/veluna-shell/src/switch_keys.rs` |
 | Jonli fon: jarayon va chizish | `apps/dock/src/wallpaper.rs` |
 | Jonli fon: ranglar, kun vaqti, V ning harakati | `apps/dock/src/wallpaper/scene.rs`, shader `ipak.hlsl` |

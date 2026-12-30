@@ -19,8 +19,16 @@ interface WallpaperTexts {
   saveErrorDetails: string;
 }
 
-export function WallpaperGallery({ texts, selectionRevision = 0, onApplied }: { texts: WallpaperTexts; selectionRevision?: number; onApplied: (preview: string) => void }) {
-  const [selected, setSelected] = useState<number | null>(null);
+export function WallpaperGallery({ texts, living = false, selectionRevision = 0, onApplied }: {
+  texts: WallpaperTexts;
+  /** A living wallpaper covers the picture: none of these is the one seen. */
+  living?: boolean;
+  selectionRevision?: number;
+  /** `chosen`: a picture was asked for, not only taken off the rotation. */
+  onApplied: (preview: string, chosen: boolean) => void;
+}) {
+  const [picture, setSelected] = useState<number | null>(null);
+  const selected = living ? null : picture;
   const [pending, setPending] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [slideshow, setSlideshow] = useState<WallpaperSlideshow>();
@@ -64,7 +72,7 @@ export function WallpaperGallery({ texts, selectionRevision = 0, onApplied }: { 
     setFailed(false);
     try {
       await applyWallpaper(id);
-      onApplied(preview);
+      onApplied(preview, true);
       if (mounted.current) setSelected(id);
       try {
         const state = await loadWallpaperSlideshow();
@@ -114,7 +122,7 @@ export function WallpaperGallery({ texts, selectionRevision = 0, onApplied }: { 
     const selected = await loadWallpaperSelection().catch(() => null);
     if (mounted.current && revision.current === current) setSelected(selected);
     const preview = await loadWallpaperPreview();
-    if (mounted.current && revision.current === current && preview) onApplied(preview);
+    if (mounted.current && revision.current === current && preview) onApplied(preview, enabled);
   };
 
   const intervals = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];

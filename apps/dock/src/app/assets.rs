@@ -87,6 +87,9 @@ impl App {
             && self.config.dock_apps == veluna_config::DockApps::Display)
             .then(|| self.current_entries());
         let entries = all_entries.as_deref().unwrap_or(&self.entries);
+        // Clear glass tiles: what is behind the Dock shows through them.
+        let clear = self.config.icon_tiles
+            && self.config.icon_tile_style == veluna_config::IconTileStyle::Glass;
         for entry in entries {
             // A separator is a line: no icon, no name.
             let Some(id) = entry.id.as_ref().filter(|_| entry.role != Role::Separator) else {
@@ -144,6 +147,7 @@ impl App {
                         label,
                         label_text,
                         rest: None,
+                        glass: clear.then_some(crate::gfx::GROUP_MARGIN),
                         drawn_for: entry.members.clone(),
                     },
                 );
@@ -176,6 +180,7 @@ impl App {
                         label,
                         label_text: title,
                         rest: None,
+                        glass: None,
                         drawn_for: Vec::new(),
                     },
                 );
@@ -192,7 +197,14 @@ impl App {
                 } else {
                     (0.08, 0.44)
                 };
+                let glass =
+                    (clear && self.config.start_icon == StartIcon::Tile).then_some(inset);
                 let icon = match self.config.start_icon {
+                    StartIcon::Tile if clear => self.gfx.start_glass_brush(
+                        wanted,
+                        self.config.icon_tile_scale,
+                        logo_fraction,
+                    ),
                     StartIcon::Tile => self.gfx.start_brush(wanted, inset, logo_fraction),
                     // With no tile, the logo spans most of the tile's place.
                     StartIcon::Logo => self
@@ -214,6 +226,7 @@ impl App {
                         label,
                         label_text,
                         rest: None,
+                        glass,
                         drawn_for: Vec::new(),
                     },
                 );
@@ -223,6 +236,7 @@ impl App {
                 // File Explorer keeps the picture chosen for it (`ExplorerIcon`).
                 .filter(|_| *id != explorer_id());
             let mut rest = None;
+            let mut glass = None;
             // A missing icon should not prevent the rest of the dock from rendering.
             let icon = visual
                 .and_then(|visual| {
@@ -242,6 +256,14 @@ impl App {
                             .map(|brush| (brush, self.rest_side));
                     }
                     let tiled = tiled_icon(&self.config, id, image, glyph, side);
+                    if clear
+                        && self.config.icon_plate(id).is_none()
+                        && glyph.is_some_and(|glyph| {
+                            crate::tiles::shows_through(image, &glyph, crate::tiles::Style::Glass)
+                        })
+                    {
+                        glass = Some(crate::tiles::inset_for(self.config.icon_tile_scale));
+                    }
                     self.gfx
                         .icon_brush(tiled.as_ref().unwrap_or(image), side)
                         .inspect_err(|error| eprintln!("veluna: icon of `{id}`: {error:#}"))
@@ -264,6 +286,7 @@ impl App {
                     label,
                     label_text: name,
                     rest,
+                    glass,
                     drawn_for: Vec::new(),
                 },
             );

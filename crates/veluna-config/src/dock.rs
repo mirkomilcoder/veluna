@@ -28,6 +28,9 @@ pub enum IconTileStyle {
     Dark,
     /// Glass of one color.
     Tinted,
+    /// Clear glass: it takes its colors from the picture behind it, still or
+    /// living, and the art on it keeps its own.
+    Glass,
     /// Also what an unknown value from a newer version reads as (serde needs
     /// this fallback last).
     #[default]

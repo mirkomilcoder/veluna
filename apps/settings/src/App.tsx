@@ -47,8 +47,6 @@ import {
   pickFolder,
   saveConfig,
   setAutostart,
-  WALLPAPER_WORLDS,
-  type WallpaperWorld,
 } from "./config";
 import { Card, FeatureTile, FeatureTiles, Row, Segmented, Select, Slider, SubRow, Toggle, VisualChoices } from "./controls";
 import {
@@ -60,13 +58,9 @@ import { type Found, Jumps, findSettings, showSetting } from "./find";
 import { type SectionId, SectionIcon } from "./icons";
 import { BuddySection } from "./BuddySection";
 import { SearchSection } from "./SearchSection";
+import { LivingWallpapers, STILLS } from "./LivingWallpapers";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { OwnWallpapers } from "./OwnWallpapers";
-import silkDay from "./assets/wallpapers/silk-day.jpg";
-import silkEmerald from "./assets/wallpapers/silk-emerald.jpg";
-import silkOcean from "./assets/wallpapers/silk-ocean.jpg";
-import silkSilver from "./assets/wallpapers/silk-silver.jpg";
-import silkViolet from "./assets/wallpapers/silk-violet.jpg";
 import { DockQuoteRows, QuotesCard } from "./QuotesCard";
 import { UpdateRow, UpdateTile } from "./Updates";
 import { WeatherSettings } from "./WeatherSettings";
@@ -435,13 +429,13 @@ export function App() {
     setSection(result.section);
     setFound(result);
   };
-  const wallpaperApplied = (image: string | null) => {
+  const wallpaperApplied = (image: string | null, chosen: boolean) => {
     wallpaperRevision.current += 1;
     setWallpaper(image);
     // Both galleries read again which picture is the chosen one.
     setWallpaperChanges((changes) => changes + 1);
     // The chosen picture would stay hidden under the living one.
-    if (config.liveWallpaper) update({ liveWallpaper: false });
+    if (chosen && config.liveWallpaper) update({ liveWallpaper: false });
   };
 
   return (
@@ -590,33 +584,13 @@ export function App() {
                   </Row>
                 ) : null}
               </Card>
-              <Card>
-                <VisualChoices<WallpaperKind>
-                  label={t.wallpaperKind}
-                  columns={2}
-                  value={config.liveWallpaper ? "living" : "still"}
-                  options={[
-                    { value: "still", label: t.wallpaperStill, preview: <span className="wallpaper-kind" style={wallpaper ? { backgroundImage: `url("${wallpaper}")` } : undefined} /> },
-                    { value: "living", label: t.wallpaperLiving, preview: <span className="wallpaper-kind living" style={{ backgroundImage: `url("${SILKS[config.liveWallpaperWorld ?? "day"]}")` }} /> },
-                  ]}
-                  onChange={(kind) => update({ liveWallpaper: kind === "living" })}
-                />
-                <p className="card-note row-hint">{t.wallpaperLivingHint}</p>
-                {config.liveWallpaper ? (
-                  <VisualChoices<WallpaperWorld>
-                    label={t.wallpaperWorld}
-                    value={config.liveWallpaperWorld ?? "day"}
-                    options={WALLPAPER_WORLDS.map((world, index) => ({
-                      value: world,
-                      label: t.wallpaperWorlds[index],
-                      preview: <span className="wallpaper-kind" style={{ backgroundImage: `url("${SILKS[world]}")` }} />,
-                    }))}
-                    onChange={(liveWallpaperWorld) => update({ liveWallpaperWorld })}
-                  />
-                ) : null}
-              </Card>
-              <WallpaperGallery texts={t} selectionRevision={wallpaperChanges} onApplied={wallpaperApplied} />
-              <OwnWallpapers texts={t} selectionRevision={wallpaperChanges} onApplied={wallpaperApplied} />
+              <LivingWallpapers
+                texts={t}
+                value={config.liveWallpaper ? config.liveWallpaperWorld ?? "day" : null}
+                onChoose={(liveWallpaperWorld) => update({ liveWallpaper: true, liveWallpaperWorld })}
+              />
+              <WallpaperGallery texts={t} living={config.liveWallpaper} selectionRevision={wallpaperChanges} onApplied={wallpaperApplied} />
+              <OwnWallpapers texts={t} living={config.liveWallpaper} selectionRevision={wallpaperChanges} onApplied={wallpaperApplied} />
             </>
           ) : section === "dock" ? (
             <>
@@ -720,12 +694,13 @@ export function App() {
                   value={config.iconTiles ? config.iconTileStyle ?? "light" : "original"}
                   options={(
                     [
+                      ["glass", t.iconStyleGlass, t.iconStyleGlassHint],
                       ["original", t.iconStyleOriginal, undefined],
                       ["light", t.iconStyleLight, t.iconStyleLightHint],
                       ["dark", t.iconStyleDark, undefined],
                       ["tinted", t.iconStyleTinted, undefined],
                     ] as const
-                  ).map(([value, label, hint]) => ({ value, label, hint, preview: <IconStylePreview style={value} tint={config.iconTint ?? ""} tileScale={config.iconTileScale ?? ICON_TILE_SCALE.default} start={config.startIcon ?? "logo"} explorer={config.explorerIcon ?? "finder"} /> }))}
+                  ).map(([value, label, hint]) => ({ value, label, hint, preview: <IconStylePreview style={value} wallpaper={config.liveWallpaper ? STILLS[config.liveWallpaperWorld ?? "day"] : wallpaper ?? STILLS.evening} tint={config.iconTint ?? ""} tileScale={config.iconTileScale ?? ICON_TILE_SCALE.default} start={config.startIcon ?? "logo"} explorer={config.explorerIcon ?? "finder"} /> }))}
                   onChange={(style) => update(style === "original" ? { iconTiles: false } : { iconTiles: true, iconTileStyle: style })}
                 />
                 <SubRow label={t.iconTint} open={Boolean(config.iconTiles) && config.iconTileStyle === "tinted"}>
@@ -1710,15 +1685,7 @@ function themeName(t: Texts, theme: Appearance): string {
   }
 }
 
-type WallpaperKind = "still" | "living";
 
-const SILKS: Record<WallpaperWorld, string> = {
-  day: silkDay,
-  ocean: silkOcean,
-  emerald: silkEmerald,
-  violet: silkViolet,
-  silver: silkSilver,
-};
 
 type DisplayPositionChoice = "default" | DockPosition;
 

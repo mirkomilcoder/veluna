@@ -18,7 +18,7 @@ use veluna_shell::{
 use windows::{
     UI::Composition::Desktop::DesktopWindowTarget,
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
         System::{LibraryLoader::GetModuleHandleW, WinRT::Composition::ICompositorDesktopInterop},
         UI::{
             Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture},
@@ -593,11 +593,6 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
     };
     crate::app::dock_status_volume_event(hwnd, event);
     LRESULT(0)
-}
-
-#[allow(dead_code)]
-fn _point_unused() -> POINT {
-    POINT::default()
 }
 
 #[cfg(test)]

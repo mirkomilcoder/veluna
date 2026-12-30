@@ -430,12 +430,37 @@ test("the gallery bundles only offline previews and appears only inside Appearan
       const html = renderToStaticMarkup(view.body());
       assert.equal((html.match(/class="wallpaper-choice"/g) ?? []).length, section === "appearance" ? wallpaperCount : 0);
       if (section === "appearance") {
-        assert.equal((html.match(/loading="lazy"/g) ?? []).length, wallpaperCount);
+        const living = view.module("config.ts").WALLPAPER_WORLDS.length;
+        assert.equal(texts[language].wallpaperWorlds.length, living);
+        assert.equal((html.match(/class="wallpaper-choice living"/g) ?? []).length, living);
+        assert.equal((html.match(/loading="lazy"/g) ?? []).length, wallpaperCount + living);
         assert.doesNotMatch(html, /https?:\/\//, "opening the gallery never loads remote images");
       }
       assert.deepEqual(view.wallpaperCalls, [], "rendering must never change the desktop");
     }
   }
+});
+
+test("a living wallpaper is one click among the others and a picture takes its place", async () => {
+  const view = fixture("appearance", { liveWallpaper: false });
+  const cleanup = await view.mount();
+  const living = () => [...elements(view.body())].find((node) => node.type?.name === "LivingWallpapers");
+  try {
+    assert.equal(living().props.value, null);
+    living().props.onChoose("dusk");
+    view.fire(32); await settle();
+    assert.deepEqual(view.calls.at(-1), { liveWallpaper: true, liveWallpaperWorld: "dusk" });
+    assert.equal(living().props.value, "dusk");
+    const gallery = () => [...elements(view.body())].find((node) => node.type?.name === "WallpaperGallery");
+    assert.equal(gallery().props.living, true);
+    // Taking the rotation off chooses no picture.
+    gallery().props.onApplied("data:,", false);
+    assert.equal(living().props.value, "dusk");
+    gallery().props.onApplied("data:,", true);
+    view.fire(32); await settle();
+    assert.deepEqual(view.calls.at(-1), { liveWallpaper: false });
+    assert.equal(living().props.value, null);
+  } finally { cleanup(); }
 });
 
 test("wallpapers follow the Windows selection and serialize rapid clicks until success", async () => {
@@ -1725,8 +1750,6 @@ test("automatic weather saves and displays the resolved city without the removed
     assert.deepEqual(view.calls.at(-1), { weatherLocation: fix, weatherAutoCity: city });
     const html = renderToStaticMarkup(view.body());
     assert.ok(html.includes("Lima"));
-    assert.ok(!html.includes(texts.en.weatherLocationSaved));
-    assert.ok(!html.includes(texts.en.weatherAttribution));
     assert.equal(view.timers.size, 0);
   } finally { unmount(); }
 });

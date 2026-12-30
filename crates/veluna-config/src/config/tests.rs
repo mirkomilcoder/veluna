@@ -387,12 +387,13 @@ fn dock_geometry_preferences_preserve_defaults_and_accept_small_icons()
 }
 
 #[test]
-fn icon_tiles_are_off_and_keep_only_valid_choices() {
+fn icon_tiles_are_glass_and_keep_only_valid_choices() {
     let config: Config = serde_json::from_str(
             r##"{"iconTiles":true,"iconTileColors":{"a.exe":"#3478F6","b.exe":"none","c.exe":"blue","":"#000000","d.exe":"#12345"}}"##,
         )
         .unwrap_or_default();
-    assert!(!Config::default().icon_tiles);
+    assert!(Config::default().icon_tiles);
+    assert_eq!(Config::default().icon_tile_style, IconTileStyle::Glass);
     let config = config.sanitized();
     assert!(config.icon_tiles);
     assert_eq!(config.icon_tile_colors.len(), 2);

@@ -271,9 +271,9 @@ pub struct SearchConfig {
     pub keep_query: bool,
     pub close_on_blur: bool,
 
-    /// Spotlight on a new install. A file saved before there was a choice
-    /// also stays with the search window, so an update does not take Start's
-    /// place.
+    /// Both on a new install: the Windows key opens the launcher. A file saved
+    /// before there was a choice stays with the search window, so an update
+    /// does not take Start's place.
     #[serde(default)]
     pub style: SearchStyle,
     /// Whether the wallpaper behind the launcher is blurred.
@@ -332,7 +332,7 @@ impl Default for SearchConfig {
             monitor: SearchMonitor::Mouse,
             keep_query: true,
             close_on_blur: true,
-            style: SearchStyle::Spotlight,
+            style: SearchStyle::Both,
             launch_blur: true,
             launch_dim: 30,
             theme: SearchTheme::Dock,
@@ -463,11 +463,11 @@ mod tests {
     }
 
     #[test]
-    fn a_new_install_starts_with_spotlight_only() -> Result<(), serde_json::Error> {
+    fn a_new_install_has_both_and_an_older_file_keeps_the_search_window() -> Result<(), serde_json::Error> {
         let fresh = SearchConfig::default();
-        assert_eq!(fresh.style, SearchStyle::Spotlight);
+        assert_eq!(fresh.style, SearchStyle::Both);
         assert!(fresh.spotlight());
-        assert!(!fresh.launchpad());
+        assert!(fresh.launchpad());
         let updated: SearchConfig = serde_json::from_str(r#"{"enabled":true}"#)?;
         assert_eq!(updated.style, SearchStyle::Spotlight);
         Ok(())

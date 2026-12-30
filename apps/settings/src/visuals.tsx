@@ -562,8 +562,8 @@ function tileScaleVars(scalePercent: number): Record<string, string> {
  * in white on a tile of its color, any other art on a white tile, and art
  * that is a tile of its own (Veluna's) cut to the tile. Start and File
  * Explorer are the ones chosen below. */
-export function IconStylePreview({ style, tint, tileScale = 100, start = "tile", explorer = "native" }: {
-  style: "original" | "light" | "dark" | "tinted"; tint: string; tileScale?: number;
+export function IconStylePreview({ style, wallpaper, tint, tileScale = 100, start = "tile", explorer = "native" }: {
+  style: "original" | "glass" | "light" | "dark" | "tinted"; wallpaper: string; tint: string; tileScale?: number;
   start?: "tile" | "logo"; explorer?: "native" | "finder";
 }) {
   const tiles = style !== "original";
@@ -579,7 +579,7 @@ export function IconStylePreview({ style, tint, tileScale = 100, start = "tile",
   ];
   return <span className="preview-density">
     <span className="preview-dock preview-icon-style" data-tiles={tiles ? "" : undefined} data-style={style}
-      style={{ "--tint": tint || "var(--windows-accent)", ...(tiles ? tileScaleVars(tileScale) : {}) } as CSSProperties}>
+      style={{ "--tint": tint || "var(--windows-accent)", ...(style === "glass" ? { "--behind": `url("${wallpaper}")` } : {}), ...(tiles ? tileScaleVars(tileScale) : {}) } as CSSProperties}>
       <DockItemPreview item={start === "logo" ? "start-logo" : "start"} />
       {items.map(({ art, plain, tile, white, own }, index) => <span key={index} className="icon-style-item"
         data-white={white ? "" : undefined} data-own={own ? "" : undefined}

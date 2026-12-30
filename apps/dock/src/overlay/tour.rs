@@ -83,6 +83,7 @@ fn tour() -> Result<()> {
         .map(|window| Item {
             hwnd: window.hwnd,
             id: window.app_id.clone(),
+            app: String::new(),
         })
         .collect();
     let start = Instant::now();
