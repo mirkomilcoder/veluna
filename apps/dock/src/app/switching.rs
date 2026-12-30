@@ -406,12 +406,49 @@ impl App {
         }
     }
 
+    pub(super) fn on_desktop_frame(
+        &mut self,
+        step: crate::desktop_frame::Step,
+        at: windows::Win32::Foundation::POINT,
+    ) -> Result<()> {
+        use crate::desktop_frame::{Frame, Step};
+        match step {
+            Step::Begins => self.desktop_frame = Some(Frame::begin(&self.gfx, at)?),
+            Step::Moves(icons) => {
+                if let Some(frame) = &mut self.desktop_frame {
+                    frame.stretch(&self.gfx, at, icons)?;
+                }
+            }
+            Step::Ends(_) => {
+                let gone = match &mut self.desktop_frame {
+                    Some(frame) => frame.end(&self.gfx)?,
+                    None => false,
+                };
+                if gone {
+                    self.desktop_frame = None;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn handle_overlay_event(
         &mut self,
         hwnd: HWND,
         event: Event,
     ) -> Result<Option<Outside>> {
         if self.handle_live_event(hwnd, event)? {
+            return Ok(None);
+        }
+        if self
+            .desktop_frame
+            .as_ref()
+            .is_some_and(|frame| frame.hwnd() == hwnd)
+        {
+            // Faded out, or the screens changed under it.
+            if matches!(event, Event::Timer(_) | Event::Close) {
+                self.desktop_frame = None;
+            }
             return Ok(None);
         }
         let gfx = self.gfx.clone();
