@@ -469,6 +469,14 @@
   "wallpaperStill": "Fijo",
   "wallpaperLiving": "En movimiento",
   "wallpaperLivingHint": "La cinta de seda de Veluna se mueve despacio detrás de los iconos. Descansa cuando una ventana cubre el escritorio y con el ahorro de energía.",
+  "wallpaperWorld": "Colores",
+  "wallpaperWorlds": [
+    "Según la hora",
+    "Océano",
+    "Esmeralda",
+    "Violeta",
+    "Plata"
+  ],
   "checkUpdates": "Buscar actualizaciones automáticamente",
   "checkUpdatesHint": "Consulta GitHub una vez al día y ofrece la nueva versión. Nada se instala sin tu permiso y, si una versión falla, vuelve la anterior.",
   "settingsFind": "Buscar ajustes",

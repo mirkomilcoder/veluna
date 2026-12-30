@@ -181,6 +181,7 @@ impl Fixture {
             moments: crate::moments::Moments::default(),
             welcome_tries: 0,
             cursor: 0.0,
+            aim: None,
             amount: Spring::at(0.0, HOVER_OMEGA),
             last_frame: Instant::now(),
         };

@@ -150,6 +150,10 @@ export type BuddyChat = "claude" | "codex" | "api";
 export type ApiFormat = "openai" | "anthropic";
 
 /** Mirrors `veluna_config::Config`. */
+/** The living wallpaper's colors, in the order of `wallpaperWorlds`. */
+export const WALLPAPER_WORLDS = ["day", "ocean", "emerald", "violet", "silver"] as const;
+export type WallpaperWorld = (typeof WALLPAPER_WORLDS)[number];
+
 export interface Config {
   version: number;
   pinned: string[];
@@ -321,8 +325,9 @@ export interface Config {
   buddyApiUrl?: string;
   buddyApiModel?: string;
   checkUpdates: boolean;
-  /** Veluna's ribbon moves behind the desktop icons. */
+  /** Veluna's silk and glass mark move behind the desktop icons. */
   liveWallpaper?: boolean;
+  liveWallpaperWorld?: WallpaperWorld;
   language: Language;
   appearance: Appearance;
   /** The menu bar's own theme; null (or missing) gives it the dock's. */

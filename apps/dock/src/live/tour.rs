@@ -21,7 +21,7 @@ fn tour() -> Result<()> {
         left: middle - (240.0 * scale) as i32,
         right: middle + (240.0 * scale) as i32,
         top: screen.top,
-        bottom: screen.top + (190.0 * scale) as i32,
+        bottom: screen.top + (250.0 * scale) as i32,
     };
     let place = Place {
         bar,
@@ -123,6 +123,39 @@ fn tour() -> Result<()> {
     island.rest(&gfx)?;
     settle(Duration::from_millis(900));
     shoot_area(area, "p3-sanoq")?;
+    // The quick row: awake is a switch, breathing opens and ends by a click.
+    let press = |island: &mut LiveIsland, wanted: Quick| -> Result<()> {
+        island.show(&gfx, Scene::Card)?;
+        settle(Duration::from_millis(700));
+        let (_, area) = *island
+            .hits
+            .iter()
+            .find(|(hit, _)| *hit == Hit::Quick(wanted))
+            .ok_or_else(|| anyhow::anyhow!("no button"))?;
+        let from = ((CANVAS - CARD.0) * scale / 2.0).round();
+        let (x, y) = (from + area.0 + area.2 / 2.0, TOP * scale + area.1 + area.3 / 2.0);
+        island.handle(&gfx, Event::Click(x, y))?;
+        Ok(())
+    };
+    press(&mut island, Quick::Awake)?;
+    assert!(island.awake);
+    settle(Duration::from_millis(300));
+    shoot_area(area, "p4-uyqusiz")?;
+    island.ends = None;
+    island.rest(&gfx)?;
+    settle(Duration::from_millis(900));
+    shoot_area(area, "p5-uyqusiz-kichik")?;
+    press(&mut island, Quick::Awake)?;
+    assert!(!island.awake);
+    press(&mut island, Quick::Breath)?;
+    assert_eq!(island.scene, Scene::Breath);
+    settle(Duration::from_millis(700));
+    shoot_area(area, "p6-nafas")?;
+    settle(Duration::from_millis(3_600));
+    shoot_area(area, "p7-nafas")?;
+    island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 60.0))?;
+    assert_eq!(island.scene, Scene::Idle { hovered: false });
+    settle(Duration::from_millis(700));
     // A notch, then at both ends; a card opened there stays on the screen.
     for (name, align, at) in [("orta", 0.5, place.at), ("chap", 0.0, area.left), ("ong", 1.0, area.right)] {
         let place = Place { align, at, notch: true, hover_opens: true, ..place };

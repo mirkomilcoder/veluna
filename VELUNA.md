@@ -9,10 +9,13 @@
 | Yashirin vazifalar paneliga joy qoldirgan oynalarni to'ldirish | `crates/veluna-shell/src/fit.rs` |
 | Windows'ning eski ovoz oynasini yopish | `crates/veluna-shell/src/osd.rs` |
 | Jonli orol | `apps/dock/src/live.rs` |
+| Oroldagi tez tugmalar: ustda tutish, yonma-yon, uxlatmaslik, nafas | `apps/dock/src/live/quick.rs`, `crates/veluna-shell/src/arrange.rs` |
+| Dock to'lqini: sichqoncha ortidan silliq ergashish | `crates/veluna-core/src/magnify.rs` dagi `glide`, `app/input.rs` dagi `lead_to` |
 | Alt+Tab | `apps/dock/src/switcher.rs` |
 | Win+Tab va ish stollari | `apps/dock/src/overview.rs`, `crates/veluna-shell/src/desktops.rs` |
 | Tugmalar | `crates/veluna-shell/src/switch_keys.rs` |
-| Jonli fon | `apps/dock/src/wallpaper.rs` |
+| Jonli fon: jarayon va chizish | `apps/dock/src/wallpaper.rs` |
+| Jonli fon: ranglar, kun vaqti, V ning harakati | `apps/dock/src/wallpaper/scene.rs`, shader `ipak.hlsl` |
 | Yangilanish | `apps/dock/src/update.rs` |
 | O'rnatuvchi (nashr zipi oxiriga qo'shiladi) | `apps/setup` |
 | Tepa panel shishasi: fon rasmining tepasidan yasaladi | `apps/dock/src/menubar/wall.rs` |

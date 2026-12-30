@@ -469,6 +469,14 @@
   "wallpaperStill": "Unbewegt",
   "wallpaperLiving": "Bewegt",
   "wallpaperLivingHint": "Velunas Seidenband bewegt sich langsam hinter den Symbolen. Es ruht, wenn ein Fenster den Desktop verdeckt und im Energiesparmodus.",
+  "wallpaperWorld": "Farben",
+  "wallpaperWorlds": [
+    "Tageszeit",
+    "Ozean",
+    "Smaragd",
+    "Violett",
+    "Silber"
+  ],
   "checkUpdates": "Automatisch nach Updates suchen",
   "checkUpdatesHint": "Schaut einmal täglich auf GitHub nach und bietet die neue Version an. Ohne Ihre Zustimmung wird nichts installiert; schlägt eine Version fehl, kehrt die vorherige zurück.",
   "settingsFind": "Einstellungen suchen",

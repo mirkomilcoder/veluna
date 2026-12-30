@@ -76,6 +76,20 @@ pub enum IslandPosition {
     Auto,
 }
 
+/// The colours of the living wallpaper.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WallpaperWorld {
+    Ocean,
+    Emerald,
+    Violet,
+    Silver,
+    /// Follows the hour: dawn, day, dusk and night.
+    #[default]
+    #[serde(other)]
+    Day,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum IslandStyle {

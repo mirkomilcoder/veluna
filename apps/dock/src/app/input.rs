@@ -102,7 +102,7 @@ impl App {
         };
         let (along, _) = stage.to_dock(point);
         if self.update_drag(point) {
-            self.cursor = along;
+            self.point_at(along);
             return self.drag_to(point);
         }
         let Some(stage) = &self.stage else {
@@ -133,7 +133,7 @@ impl App {
             return self.on_mouse_leave();
         }
 
-        self.cursor = along;
+        self.lead_to(along);
         let amount = if over_weather { 0.0 } else { 1.0 };
         if !self.hovering || self.amount.target != amount || self.slide.target != 0.0 {
             // Every part of the reveal strip opens the Dock. The weather tail
@@ -155,6 +155,32 @@ impl App {
         self.render()?;
         self.aim_preview();
         Ok(())
+    }
+
+    /// Puts the wave there at once.
+    pub(super) fn point_at(&mut self, along: f32) {
+        self.cursor = along;
+        self.aim = None;
+    }
+
+    /// Leads the wave there: gliding if it is up, at once if it only rises.
+    pub(super) fn lead_to(&mut self, along: f32) {
+        if self.amount.value < 0.05 {
+            self.point_at(along);
+        } else if along != self.cursor {
+            if !self.is_animating() {
+                self.last_frame = Instant::now();
+            }
+            self.aim = Some(along);
+        } else {
+            self.aim = None;
+        }
+    }
+
+    /// Where the pointer is along the dock, which the wave may still be on
+    /// its way to.
+    pub(super) fn pointer_along(&self) -> f32 {
+        self.aim.unwrap_or(self.cursor)
     }
 
     pub(super) fn track_leave(&self) -> Result<()> {

@@ -105,6 +105,22 @@ pub fn magnify(layout: &Layout, cursor: f32, amount: f32, magnifier: &Magnifier)
     }
 }
 
+/// Seconds in which the wave covers most of the way to the pointer. A mouse
+/// reports its moves on a beat of its own, so between two frames it may have
+/// moved twice or not at all; this evens that out and is too short to see as
+/// a delay.
+const GLIDE: f32 = 0.022;
+/// Closer than this, in pixels, the wave is where the pointer is.
+const THERE: f32 = 0.25;
+
+/// Where the wave is `dt` seconds later on its way from `at` to `aim`; `aim`
+/// itself once it is there.
+#[must_use]
+pub fn glide(at: f32, aim: f32, dt: f32) -> f32 {
+    let next = aim + (at - aim) * (-dt.max(0.0) / GLIDE).exp();
+    if (next - aim).abs() < THERE { aim } else { next }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,5 +230,44 @@ mod tests {
         let result = magnify(&rest, 0.0, 0.0, &MAGNIFIER);
         let on_line = center(&result.rects[1]);
         assert_eq!(result.icon_at(&rest, on_line, 0.0), None);
+    }
+
+    #[test]
+    fn the_wave_moves_evenly_under_a_mouse_that_does_not() {
+        // 125 reports a second against 144 frames: the pointer stands still
+        // in some frames and moves in most.
+        let (mut at, mut uneven, mut last, mut even) = (0.0, 0.0f32, 0.0, 0.0f32);
+        let mut step_before = None;
+        let mut raw_before = None;
+        for frame in 1..200 {
+            let time = frame as f32 / 144.0;
+            let pointer = (time * 125.0).floor() / 125.0 * 1_000.0;
+            let next = glide(at, pointer, 1.0 / 144.0);
+            if frame > 40 {
+                let (step, raw) = (next - at, pointer - last);
+                if let (Some(a), Some(b)) = (step_before, raw_before) {
+                    even = even.max(f32::abs(step - a));
+                    uneven = uneven.max(f32::abs(raw - b));
+                }
+                (step_before, raw_before) = (Some(step), Some(raw));
+            }
+            (at, last) = (next, pointer);
+        }
+        assert!(even < uneven * 0.4, "{even} {uneven}");
+    }
+
+    #[test]
+    fn the_wave_arrives_and_never_passes_the_pointer() {
+        let mut at = 0.0;
+        let mut frames = 0;
+        while at != 400.0 {
+            let next = glide(at, 400.0, 1.0 / 60.0);
+            assert!(next > at && next <= 400.0);
+            at = next;
+            frames += 1;
+        }
+        assert!(frames <= 12, "{frames}");
+        assert_eq!(glide(0.0, 400.0, 1.0), 400.0);
+        assert_eq!(glide(5.0, 400.0, 0.0), 5.0);
     }
 }

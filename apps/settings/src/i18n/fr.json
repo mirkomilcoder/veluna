@@ -469,6 +469,14 @@
   "wallpaperStill": "Fixe",
   "wallpaperLiving": "Animé",
   "wallpaperLivingHint": "Le ruban de soie de Veluna bouge lentement derrière vos icônes. Il se repose quand une fenêtre couvre le bureau et en économie d’énergie.",
+  "wallpaperWorld": "Couleurs",
+  "wallpaperWorlds": [
+    "Heure du jour",
+    "Océan",
+    "Émeraude",
+    "Violet",
+    "Argent"
+  ],
   "checkUpdates": "Rechercher les mises à jour automatiquement",
   "checkUpdatesHint": "Consulte GitHub une fois par jour et propose la nouvelle version. Rien ne s’installe sans votre accord et, si une version échoue, la précédente revient.",
   "settingsFind": "Rechercher un réglage",
