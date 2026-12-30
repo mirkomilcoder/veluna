@@ -19,6 +19,20 @@
         if ($LASTEXITCODE -ne 0) { throw $xato }
     }
 
+    # Rust va yig'ish dasturlari alohida papkada turgan bo'lsa, shu oynaga ulanadi.
+    $asbob = Join-Path $env:USERPROFILE 'veluna-tools'
+    if (Test-Path (Join-Path $asbob 'cargo\bin\cargo.exe')) {
+        $env:CARGO_HOME = Join-Path $asbob 'cargo'
+        $env:RUSTUP_HOME = Join-Path $asbob 'rustup'
+        $binlar = @(Join-Path $asbob 'cargo\bin')
+        $kerakli = 'x86_64-w64-mingw32-clang.exe', 'node.exe', 'npm.cmd', 'git.exe'
+        $binlar += Get-ChildItem $asbob -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $kerakli -contains $_.Name -and $_.FullName -notmatch 'node_modules' } |
+            ForEach-Object { $_.DirectoryName } | Select-Object -Unique
+        $env:Path = ($binlar -join ';') + ';' + $env:Path
+        Write-Host "Asboblar: $asbob" -ForegroundColor Green
+    }
+
     Kerak 'git' 'https://git-scm.com'
     Kerak 'cargo' 'https://rustup.rs'
     Kerak 'npm.cmd' 'https://nodejs.org'
@@ -30,6 +44,15 @@
         Yur { git -C $joy fetch origin $branch } "Kod yangilanmadi. Internetni tekshiring."
         Yur { git -C $joy checkout --detach FETCH_HEAD } "Kod yangilanmadi: $joy ichida o'zgargan fayl bor."
     }
+
+    # Yig'ish sozlamasi repoda turmaydi: eski loyihadan olinadi.
+    $eski = Join-Path ([Environment]::GetFolderPath('Desktop')) 'VELUNA\.cargo\config.toml'
+    if (Test-Path $eski) {
+        New-Item (Join-Path $joy '.cargo') -ItemType Directory -Force | Out-Null
+        Copy-Item $eski (Join-Path $joy '.cargo\config.toml') -Force
+    }
+    $eskiJoy = $env:CARGO_TARGET_DIR
+    $env:CARGO_TARGET_DIR = Join-Path $joy 'target'
 
     Push-Location $joy
     try {
@@ -86,5 +109,8 @@
         Remove-Item $zip
         Write-Host "`nTAYYOR: $tayyor" -ForegroundColor Green
         Write-Host 'Uni ochib, yangi Veluna ni sinab ko''ring. Yoqmasa, eski o''rnatuvchini qayta oching.'
-    } finally { Pop-Location }
+    } finally {
+        Pop-Location
+        $env:CARGO_TARGET_DIR = $eskiJoy
+    }
 }

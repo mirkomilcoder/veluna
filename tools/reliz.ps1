@@ -9,8 +9,22 @@
         if ($LASTEXITCODE -ne 0) { throw $xato }
     }
 
+    # Rust va yig'ish dasturlari alohida papkada turgan bo'lsa, shu oynaga ulanadi.
+    $asbob = Join-Path $env:USERPROFILE 'veluna-tools'
+    if (Test-Path (Join-Path $asbob 'cargo\bin\cargo.exe')) {
+        $env:CARGO_HOME = Join-Path $asbob 'cargo'
+        $env:RUSTUP_HOME = Join-Path $asbob 'rustup'
+        $binlar = @(Join-Path $asbob 'cargo\bin')
+        $kerakli = 'x86_64-w64-mingw32-clang.exe', 'node.exe', 'npm.cmd', 'git.exe'
+        $binlar += Get-ChildItem $asbob -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $kerakli -contains $_.Name -and $_.FullName -notmatch 'node_modules' } |
+            ForEach-Object { $_.DirectoryName } | Select-Object -Unique
+        $env:Path = ($binlar -join ';') + ';' + $env:Path
+        Write-Host "Asboblar: $asbob" -ForegroundColor Green
+    }
+
     Write-Host "`nchiqar.ps1 qidirilmoqda (bir necha daqiqa olishi mumkin)" -ForegroundColor Cyan
-    $joylar = @($env:USERPROFILE) + @(
+    $joylar = @(Join-Path ([Environment]::GetFolderPath('Desktop')) 'VELUNA'; $env:USERPROFILE) + @(
         Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -gt 0 } | ForEach-Object { $_.Root })
     $skript = $null
     foreach ($qayer in $joylar) {
