@@ -6,7 +6,7 @@
 //!
 //! - [`words`]: Uzbek as people say and recognizers write it, evened out
 //! - [`numbers`]: numbers in words and digits
-//! - [`when`]: moments, "ertaga ertalab yettida"
+//! - [`mod@when`]: moments, "ertaga ertalab yettida"
 //! - [`mind`]: a sentence to an [`mind::Intent`]
 //! - [`tools`]: the same intents as tools for an AI, with what each may do
 //! - [`wake`]: whether Veluna was called
