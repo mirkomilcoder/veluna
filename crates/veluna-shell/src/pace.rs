@@ -220,10 +220,6 @@ impl Pace {
         self.hands.held().len()
     }
 
-    /// See [`expect`].
-    pub fn make_room(&mut self) {
-        self.mind.expect();
-    }
 }
 
 #[cfg(test)]

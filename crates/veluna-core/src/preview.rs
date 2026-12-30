@@ -113,12 +113,6 @@ impl ClosingCard {
         self.progress >= 1.0
     }
 
-    /// Card scale factor: 1.0 at start, shrinking to 0.0 at completion.
-    #[must_use]
-    pub fn scale_factor(&self) -> f32 {
-        (1.0 - self.progress).max(0.0)
-    }
-
     /// Opacity factor: 1.0 at start, fading to 0.0 at completion.
     #[must_use]
     pub fn opacity_factor(&self) -> f32 {

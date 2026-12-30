@@ -34,10 +34,22 @@ use crate::{
     thumbnails::Thumbnails,
 };
 
+mod veil;
+
+use veil::Veil;
+
 const WATCH: usize = 1;
 const WATCH_MS: u32 = 120;
-/// Speed of the spring the windows glide on.
+/// Speed of the spring the windows glide on: there in about a third of a
+/// second, and back a little sooner, as the choice is made by then.
 const GLIDE: f32 = 17.0;
+const RETURN: f32 = 21.0;
+/// How much the window under the pointer grows, and how fast.
+const LIFT: f32 = 0.028;
+const LIFT_SPEED: f32 = 32.0;
+/// The wallpaper behind the windows is this wide: soft, so that the eye stays
+/// on the windows, and quick to read on any PC.
+const SOFT: u32 = 480;
 
 const TOP: f32 = 158.0;
 /// The strip of virtual desktops: its top, and the size and gap of its cards.
@@ -53,11 +65,16 @@ const GAP: f32 = 36.0;
 const CAPTION: f32 = 44.0;
 const ICON: f32 = 20.0;
 
+/// Over the wallpaper, so that the windows stand out from any.
+const SHADE: windows::UI::Color = rgba(6, 6, 18, 84);
+
 type Area = (f32, f32, f32, f32);
 
 pub struct Item {
     pub hwnd: isize,
     pub id: String,
+    /// The app's name, which its icon tells already.
+    pub app: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -94,6 +111,9 @@ struct SpaceView {
 
 struct Window {
     hwnd: isize,
+    app: String,
+    /// From 0 to 1 while it is the chosen one.
+    lift: Spring,
     /// Moves from one drawing of the captions to the next.
     icon: Option<SpriteVisual>,
     minimized: bool,
@@ -127,6 +147,8 @@ pub struct Overview {
     /// The bare wallpaper, being read, which fades in over those icons.
     bare: Option<mpsc::Receiver<(IconImage, IconImage)>>,
     wallpaper: Option<SpriteVisual>,
+    /// The windows' round corners, over their pictures.
+    veil: Option<Veil>,
     monitor: Monitor,
     thumbnails: Thumbnails,
     windows: Vec<Window>,
@@ -275,6 +297,57 @@ fn shrink(image: &IconImage, width: u32) -> IconImage {
     }
 }
 
+/// Neighbouring pixels mixed, so that the picture can be stretched over the
+/// screen without its pixels being seen.
+fn soften(image: &mut IconImage) {
+    let (width, height) = (image.width as usize, image.height as usize);
+    let mut line = vec![[0u8; 4]; width.max(height)];
+    let mut run = |start: usize, step: usize, count: usize| {
+        for (at, pixel) in line.iter_mut().take(count).enumerate() {
+            let from = (start + at * step) * 4;
+            pixel.copy_from_slice(&image.bgra[from..from + 4]);
+        }
+        for at in 0..count {
+            let (before, after) = (at.saturating_sub(1), (at + 1).min(count - 1));
+            let to = (start + at * step) * 4;
+            for channel in 0..4 {
+                let mixed = u16::from(line[before][channel])
+                    + 2 * u16::from(line[at][channel])
+                    + u16::from(line[after][channel]);
+                image.bgra[to + channel] = ((mixed + 2) / 4) as u8;
+            }
+        }
+    };
+    for _ in 0..3 {
+        (0..height).for_each(|y| run(y * width, 1, width));
+        (0..width).for_each(|x| run(x, width, height));
+    }
+}
+
+/// `title` without the app's name at its end: the icon beside it says that.
+fn plain_title<'a>(title: &'a str, app: &str) -> &'a str {
+    let app = app.trim().to_lowercase();
+    [" - ", " \u{2014} ", " \u{2013} "]
+        .iter()
+        .filter_map(|between| title.rsplit_once(between))
+        .max_by_key(|(rest, _)| rest.len())
+        .filter(|(rest, last)| {
+            let last = last.trim().to_lowercase();
+            // "Google Chrome" for Chrome, "Word" for Microsoft Word.
+            !rest.trim().is_empty()
+                && last.chars().count() > 2
+                && !app.is_empty()
+                && (last.contains(&app) || app.contains(&last))
+        })
+        .map_or(title, |(rest, _)| rest.trim_end())
+}
+
+/// `area` larger by `share` of itself, around the same middle.
+fn grown(area: Area, share: f32) -> Area {
+    let (x, y) = (area.2 * share, area.3 * share);
+    (area.0 - x / 2.0, area.1 - y / 2.0, area.2 + x, area.3 + y)
+}
+
 /// The nearest place from `from` towards (`dx`, `dy`).
 fn toward(places: &[Area], from: usize, dx: f32, dy: f32) -> usize {
     let middle = |a: Area| (a.0 + a.2 / 2.0, a.1 + a.3 / 2.0);
@@ -323,19 +396,45 @@ fn lowest(ours: &[HWND]) -> Option<HWND> {
 
 /// Reads the bare wallpaper away from the window's thread, with a small one
 /// about `card` pixels wide.
-fn read_wallpaper(side: u32, card: u32) -> Option<mpsc::Receiver<(IconImage, IconImage)>> {
+fn read_wallpaper(card: u32) -> Option<mpsc::Receiver<(IconImage, IconImage)>> {
     let window = tracker::foreground_window();
     let (sender, receiver) = mpsc::channel();
     thread::Builder::new()
         .name("veluna-wallpaper".into())
         .spawn(move || {
-            if let Some(image) = imagery::wallpaper(window, side) {
+            // While a living wallpaper plays, Windows' own picture is not
+            // what is on the desktop.
+            let image = if crate::wallpaper::playing() {
+                crate::wallpaper::still::read().map(|still| shrink(&still, SOFT))
+            } else {
+                imagery::wallpaper(window, SOFT)
+            };
+            if let Some(mut image) = image {
                 let small = shrink(&image, card);
+                soften(&mut image);
                 let _ = sender.send((image, small));
             }
         })
         .ok()?;
     Some(receiver)
+}
+
+/// Comes a little closer while it fades in, as if the eye settled on it.
+fn settle(gfx: &Gfx, visual: &SpriteVisual, size: Vector2) -> Result<()> {
+    if !system::animations_enabled() {
+        return Ok(());
+    }
+    visual.SetCenterPoint(Vector3::new(size.X / 2.0, size.Y / 2.0, 0.0))?;
+    let c = &gfx.compositor;
+    let ease = c.CreateCubicBezierEasingFunction(Vector2::new(0.2, 0.0), Vector2::new(0.0, 1.0))?;
+    let animation = c.CreateVector3KeyFrameAnimation()?;
+    animation.InsertKeyFrame(0.0, Vector3::new(1.05, 1.05, 1.0))?;
+    animation.InsertKeyFrameWithEasingFunction(1.0, Vector3::new(1.0, 1.0, 1.0), &ease)?;
+    animation.SetDuration(windows::Foundation::TimeSpan {
+        Duration: 420 * 10_000,
+    })?;
+    visual.StartAnimation(h!("Scale"), &animation)?;
+    Ok(())
 }
 
 fn fade(gfx: &Gfx, visual: &Visual, from: f32, to: f32, milliseconds: i64) -> Result<()> {
@@ -411,6 +510,8 @@ impl Overview {
                 }
                 Some(Window {
                     hwnd: item.hwnd,
+                    app: item.app,
+                    lift: Spring::at(0.0, LIFT_SPEED),
                     icon: icon_visual(gfx, &icons, &item.id),
                     minimized,
                     home,
@@ -424,7 +525,7 @@ impl Overview {
         let root = c.CreateContainerVisual()?;
         root.SetSize(size)?;
         // A little shade, so that the windows stand out from any wallpaper.
-        let shade = c.CreateColorBrushWithColor(rgba(6, 6, 18, 70))?.cast()?;
+        let shade = c.CreateColorBrushWithColor(SHADE)?.cast()?;
         add_visual(c, &root.Children()?, &shade, 0.0, 0.0, size.X, size.Y)?;
         let cards = c.CreateContainerVisual()?;
         cards.SetSize(size)?;
@@ -438,11 +539,9 @@ impl Overview {
         let mut overview = Self {
             overlay,
             _mirror: None,
-            bare: read_wallpaper(
-                size.X.max(size.Y) as u32,
-                (CARD.0 * monitor.scale) as u32,
-            ),
+            bare: read_wallpaper((CARD.0 * monitor.scale) as u32),
             wallpaper: None,
+            veil: None,
             monitor,
             thumbnails,
             windows,
@@ -528,6 +627,8 @@ impl Overview {
         {
             window.from = window.now;
             window.place = place;
+            // What it had grown is in `from` already.
+            window.lift = Spring { target: window.lift.target, ..Spring::at(0.0, LIFT_SPEED) };
         }
     }
 
@@ -535,14 +636,18 @@ impl Overview {
         self.phase = phase;
         self.since = None;
         // Each glide starts from where the windows are now.
-        self.glide = Spring { target: 1.0, ..Spring::at(0.0, GLIDE) };
+        let speed = if phase == Phase::Closing { RETURN } else { GLIDE };
+        self.glide = Spring { target: 1.0, ..Spring::at(0.0, speed) };
         self.ticker = Some(Ticker::new(self.overlay.hwnd));
     }
 
     /// Moves every picture to `share` of its way.
     fn place(&mut self, share: f32) {
         for window in &mut self.windows {
-            window.now = mix(window.from, window.place, share);
+            window.now = grown(
+                mix(window.from, window.place, share),
+                LIFT * window.lift.value,
+            );
             let opacity = match (window.minimized, self.phase) {
                 (true, Phase::Opening) => share,
                 (true, Phase::Closing) => 1.0 - share,
@@ -554,6 +659,33 @@ impl Overview {
                 (opacity * 255.0).round() as u8,
             );
         }
+    }
+
+    /// The round corners follow the pictures, which only they may cover.
+    fn round(&mut self, gfx: &Gfx) -> Result<()> {
+        let areas: Vec<Area> = self
+            .windows
+            .iter()
+            .map(|window| {
+                let now = rect(window.now);
+                (
+                    now.left as f32,
+                    now.top as f32,
+                    (now.right - now.left) as f32,
+                    (now.bottom - now.top) as f32,
+                )
+            })
+            .collect();
+        let Some(veil) = &mut self.veil else {
+            return Ok(());
+        };
+        veil.place(gfx, &areas)?;
+        // The wallpaper may come before the windows are in place, or after.
+        if !veil.shown {
+            veil.shown = true;
+            fade(gfx, &veil.root.cast()?, 0.0, 1.0, 160)?;
+        }
+        Ok(())
     }
 
     /// Puts the bare wallpaper in place once it has been read. `true` while
@@ -569,16 +701,29 @@ impl Overview {
         self.bare = None;
         if let Some((image, small)) = image {
             self.draw_cards(gfx, &small)?;
-            let brush = gfx
-                .compositor
-                .CreateSurfaceBrushWithSurface(&gfx.image_surface(&image)?)?;
+            let surface = gfx.image_surface(&image)?;
+            let brush = gfx.compositor.CreateSurfaceBrushWithSurface(&surface)?;
             brush.SetStretch(CompositionStretch::UniformToFill)?;
             let visual = gfx.compositor.CreateSpriteVisual()?;
-            visual.SetSize(self.root.Size()?)?;
+            let size = self.root.Size()?;
+            visual.SetSize(size)?;
             visual.SetBrush(&brush)?;
             self.root.Children()?.InsertAtBottom(&visual)?;
             fade(gfx, &visual.cast()?, 0.0, 1.0, 180)?;
+            settle(gfx, &visual, size)?;
             self.wallpaper = Some(visual);
+            // Without it the windows only keep their square corners.
+            self.veil = Veil::new(
+                gfx,
+                self.overlay.hwnd,
+                self.monitor.screen,
+                &surface,
+                (image.width as f32, image.height as f32),
+                (10.0 * self.monitor.scale).round(),
+                SHADE,
+            )
+            .inspect_err(|error| eprintln!("veluna: Win+Tab corners: {error:#}"))
+            .ok();
         }
         Ok(false)
     }
@@ -594,12 +739,23 @@ impl Overview {
         } else {
             self.glide = Spring { target: 1.0, ..Spring::at(1.0, GLIDE) };
         }
+        let step = step.as_secs_f32().min(0.05);
+        for window in &mut self.windows {
+            if system::animations_enabled() {
+                window.lift.step(step);
+            } else {
+                window.lift = Spring::at(window.lift.target, LIFT_SPEED);
+            }
+        }
         let done = self.glide.value;
         self.place(done);
         if !self.glide.is_settled() {
             return Ok(Outcome::Stay);
         }
-        if !waiting {
+        if self.phase == Phase::Open {
+            self.round(gfx)?;
+        }
+        if !waiting && self.windows.iter().all(|window| window.lift.is_settled()) {
             self.ticker = None;
         }
         if self.phase == Phase::Closing {
@@ -608,6 +764,7 @@ impl Overview {
         if self.phase == Phase::Opening {
             self.phase = Phase::Open;
             self.draw(gfx)?;
+            self.round(gfx)?;
             fade(gfx, &self.captions.cast()?, 0.0, 1.0, 120)?;
             fade(gfx, &self.cards.cast()?, 0.0, 1.0, 160)?;
         }
@@ -620,6 +777,8 @@ impl Overview {
             return Ok(Outcome::Stay);
         }
         switch_keys::set_overview(None);
+        // Its corners are of the wallpaper: not over windows on their way.
+        self.veil = None;
         let chosen = window.and_then(|index| self.windows.get_mut(index));
         let hwnd = chosen.map(|window| {
             window.minimized = false;
@@ -631,6 +790,7 @@ impl Overview {
         for window in &mut self.windows {
             window.from = window.now;
             window.place = window.home;
+            window.lift = Spring::at(0.0, LIFT_SPEED);
         }
         if self.phase == Phase::Open {
             fade(gfx, &self.cards.cast()?, 1.0, 0.0, 120)?;
@@ -647,6 +807,13 @@ impl Overview {
         if self.chosen != chosen || self.lit != lit {
             self.chosen = chosen;
             self.lit = lit;
+            for (index, window) in self.windows.iter_mut().enumerate() {
+                window.lift.target = f32::from(chosen == Some(index));
+            }
+            if self.ticker.is_none() {
+                self.since = None;
+                self.ticker = Some(Ticker::new(self.overlay.hwnd));
+            }
             self.draw(gfx)?;
         }
         Ok(())
@@ -760,6 +927,11 @@ impl Overview {
         for window in &mut self.windows {
             // Already here: no fading in again.
             window.minimized = false;
+        }
+        if let Some(veil) = &mut self.veil {
+            veil.shown = false;
+            veil.root.StopAnimation(h!("Opacity"))?;
+            veil.root.SetOpacity(0.0)?;
         }
         self.arrange();
         self.glide(Phase::Opening);
@@ -906,7 +1078,7 @@ impl Overview {
         let window = &self.windows[index];
         let chosen = self.chosen == Some(index);
         let place = window.place;
-        let edge = pen.px(5.0);
+        let edge = pen.px(4.0);
         self.hits.push((
             Hit::Window(index),
             (
@@ -917,29 +1089,32 @@ impl Overview {
             ),
         ));
         if chosen {
-            pen.ring(
+            let around = grown(place, LIFT);
+            let ring = |edge: f32| {
                 (
-                    place.0 - edge,
-                    place.1 - edge,
-                    place.2 + edge * 2.0,
-                    place.3 + edge * 2.0,
-                ),
-                pen.px(12.0),
-                pen.px(3.0),
-            )?;
+                    around.0 - edge,
+                    around.1 - edge,
+                    around.2 + edge * 2.0,
+                    around.3 + edge * 2.0,
+                )
+            };
+            // A thin line, as round as the window itself.
+            pen.ring(ring(edge), pen.px(14.0), pen.px(2.0))?;
         }
         let icon = window.icon.as_ref();
         let (side, inset) = (pen.px(ICON), pen.px(10.0));
         let cross = if chosen { pen.px(26.0) } else { 0.0 };
         let icon_room = if icon.is_some() { side + pen.px(7.0) } else { 0.0 };
         let room = place.2.max(pen.px(150.0)) - inset * 2.0 - icon_room - cross;
-        let label = pen.text(&tracker::title(window.hwnd), 12.5, false, room)?;
+        let title = tracker::title(window.hwnd);
+        let label = pen.text(plain_title(&title, &window.app), 12.5, false, room)?;
         let (width, height) = (
             inset * 2.0 + icon_room + label.width + cross,
             pen.px(30.0),
         );
         let left = (place.0 + (place.2 - width) / 2.0).round();
-        let top = (place.1 + place.3 + pen.px(11.0)).round();
+        // Clear of the ring around the chosen one.
+        let top = (place.1 + place.3 * (1.0 + LIFT / 2.0) + pen.px(11.0)).round();
         let fill = if chosen { rgba(24, 24, 40, 215) } else { rgba(24, 24, 40, 150) };
         pen.boxed((left, top, width, height), height / 2.0, fill, Some(white(48)))?;
         let middle = top + height / 2.0;
@@ -1029,6 +1204,40 @@ mod tests {
         let small = shrink(&image, 2);
         assert_eq!((small.width, small.height), (2, 1));
         assert_eq!(small.bgra, [10, 20, 30, 255].repeat(2));
+    }
+
+    #[test]
+    fn a_title_leaves_out_what_the_icon_says() {
+        for (title, app, plain) in [
+            ("Dars 3 - Claude - Google Chrome", "Google Chrome", "Dars 3 - Claude"),
+            ("Reja.txt - Notepad", "Notepad", "Reja.txt"),
+            ("Hisobot \u{2014} Word", "Microsoft Word", "Hisobot"),
+            ("Veluna - Settings", "Chrome", "Veluna - Settings"),
+            ("Google Chrome", "Google Chrome", "Google Chrome"),
+            ("A - B", "", "A - B"),
+            ("", "Chrome", ""),
+        ] {
+            assert_eq!(plain_title(title, app), plain);
+        }
+    }
+
+    #[test]
+    fn a_grown_window_keeps_its_middle_and_clear_of_its_neighbour() {
+        let area = grown((100.0, 50.0, 200.0, 100.0), 0.1);
+        assert_eq!(area, (90.0, 45.0, 220.0, 110.0));
+        // The widest window on a 4K screen, with its ring.
+        const { assert!(3840.0 * 0.72 * LIFT / 2.0 + 4.0 < GAP * 1.2) };
+    }
+
+    #[test]
+    fn softening_keeps_a_flat_colour_and_evens_out_a_dot() {
+        let mut flat = IconImage { width: 9, height: 5, bgra: [40, 90, 200, 255].repeat(45) };
+        soften(&mut flat);
+        assert_eq!(flat.bgra, [40, 90, 200, 255].repeat(45));
+        let mut dot = IconImage { width: 9, height: 5, bgra: [0, 0, 0, 255].repeat(45) };
+        dot.bgra[(2 * 9 + 4) * 4] = 255;
+        soften(&mut dot);
+        assert!(dot.bgra[(2 * 9 + 4) * 4] < 60 && dot.bgra[(2 * 9 + 5) * 4] > 0);
     }
 
     #[test]

@@ -101,6 +101,9 @@ use windows::{
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
+/// A group tile's margin, as a fraction of the icon.
+pub const GROUP_MARGIN: f32 = 0.02;
+
 /// Static coating for a cached group tile. The scene supplies its own palette;
 /// drawing also stays usable by diagnostics without app/theme globals.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -640,7 +643,7 @@ impl Gfx {
         style: GroupStyle,
     ) -> Result<CompositionSurfaceBrush> {
         let size = side as f32;
-        let inset = size * 0.02;
+        let inset = size * GROUP_MARGIN;
         let tile = size - 2.0 * inset;
         let radius = tile * 0.225;
         let pad = tile * 0.075;

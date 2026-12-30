@@ -160,6 +160,22 @@ fn a_frame_shows_silk_and_the_mark() -> Result<()> {
     };
     // The front half of the V is pearl; without it the dark silk is there.
     assert!(middle(&with, 280, 185) > middle(&without, 280, 185) + 60);
+    // The still is that picture, only smaller.
+    painter.draw(&Scene::settled(colors, 10.0))?;
+    let still = painter.still()?;
+    assert_eq!((still.width, still.height), size);
+    let brightness = |sum: u64, count: usize| sum / count as u64;
+    let whole = brightness(with.iter().map(|v| u64::from(*v)).sum(), with.len());
+    let small = still
+        .bgra
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|pixel| &pixel[..3])
+        .map(|v| u64::from(*v))
+        .sum();
+    let small = brightness(small, still.bgra.len() / 4 * 3);
+    assert!(whole.abs_diff(small) <= 2, "{whole} {small}");
     // Coarser silk is the same picture.
     painter.weave(FINENESS[3])?;
     let coarse = look(&painter, &Scene::settled(colors, 10.0))?;

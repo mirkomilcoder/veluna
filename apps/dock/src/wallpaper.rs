@@ -52,6 +52,7 @@ use windows::{
 };
 
 mod scene;
+pub mod still;
 
 use scene::{Palette, Scene};
 
@@ -798,6 +799,8 @@ pub fn run(dock: u32) -> Result<()> {
     let mut looked = Instant::now();
     let mut pace_now = pace(refresh).filter(|_| !covered(work));
     let mut last = Instant::now();
+    // Whether the picture has moved since its still was left.
+    let mut moved = false;
     loop {
         let mut message = MSG::default();
         // SAFETY: This thread's own messages.
@@ -823,6 +826,12 @@ pub fn run(dock: u32) -> Result<()> {
             colors = Palette::of(wish.world, hour());
         }
         let Some(every) = pace_now else {
+            if std::mem::take(&mut moved) {
+                painter.draw(&scene)?;
+                if let Err(error) = painter.leave_still() {
+                    log::line(&format!("jonli fon surati saqlanmadi: {error:#}"));
+                }
+            }
             std::thread::sleep(LOOK);
             last = Instant::now();
             continue;
@@ -847,6 +856,7 @@ pub fn run(dock: u32) -> Result<()> {
             pressed = down;
         }
         scene.go(step, &colors, pointer);
+        moved = true;
         if let Some(busy) = painter.draw_timed(&scene)?
             && let Some(fineness) = weaver.heard(busy, every as f32 / refresh as f32)
         {

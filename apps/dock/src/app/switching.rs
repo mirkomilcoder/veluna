@@ -351,6 +351,11 @@ impl App {
             .map(|window| Item {
                 hwnd: window.hwnd,
                 id: window.app_id.clone(),
+                app: self
+                    .icons
+                    .peek(&window.app_id, "")
+                    .map(|visual| visual.name.clone())
+                    .unwrap_or_default(),
             })
             .collect();
         ask_spaces(self.input, items.first().map(|item| item.hwnd));

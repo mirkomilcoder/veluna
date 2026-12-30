@@ -16,15 +16,18 @@ interface OwnWallpaperTexts {
 const previewCache = new Map<string, string | null>();
 
 /** The pictures in the Veluna folder of the user's Pictures. */
-export function OwnWallpapers({ texts, selectionRevision, onApplied }: {
+export function OwnWallpapers({ texts, living = false, selectionRevision, onApplied }: {
   texts: OwnWallpaperTexts;
+  /** A living wallpaper covers the picture: none of these is the one seen. */
+  living?: boolean;
   /** Changes when a wallpaper is applied anywhere in Settings. */
   selectionRevision: number;
-  onApplied: (preview: string | null) => void;
+  onApplied: (preview: string | null, chosen: boolean) => void;
 }) {
   const [names, setNames] = useState<string[]>([]);
   const [previews, setPreviews] = useState<Record<string, string | null>>(() => Object.fromEntries(previewCache));
-  const [selected, setSelected] = useState<string | null>(null);
+  const [picture, setSelected] = useState<string | null>(null);
+  const selected = living ? null : picture;
   const [pending, setPending] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -74,7 +77,7 @@ export function OwnWallpapers({ texts, selectionRevision, onApplied }: {
     setPending(name);
     await applyOwnWallpaper(name);
     if (mounted.current) setSelected(name);
-    onApplied(await readPreview(name));
+    onApplied(await readPreview(name), true);
   };
 
   const run = async (action: () => Promise<void>) => {

@@ -49,7 +49,7 @@ export type DockAutoHideSpeed = "smooth" | "normal" | "fast";
 /** View of the existing two settings; saved atomically as a mutually exclusive pair. */
 export type DockHidingMode = "visible" | "automatic" | "intelligent";
 /** What icon tiles are made of. */
-export type IconTileStyle = "light" | "dark" | "tinted";
+export type IconTileStyle = "glass" | "light" | "dark" | "tinted";
 /** Icons as they are, or on tiles (`iconTiles`), on the Dock and Launchpad. */
 export type IconStyle = "original" | IconTileStyle;
 /** File Explorer on the Dock: Windows' icon or macOS's Finder. */
@@ -151,7 +151,7 @@ export type ApiFormat = "openai" | "anthropic";
 
 /** Mirrors `veluna_config::Config`. */
 /** The living wallpaper's colors, in the order of `wallpaperWorlds`. */
-export const WALLPAPER_WORLDS = ["day", "ocean", "emerald", "violet", "silver"] as const;
+export const WALLPAPER_WORLDS = ["day", "dawn", "noon", "dusk", "evening", "night", "ocean", "emerald", "violet", "silver", "rest"] as const;
 export type WallpaperWorld = (typeof WALLPAPER_WORLDS)[number];
 
 export interface Config {

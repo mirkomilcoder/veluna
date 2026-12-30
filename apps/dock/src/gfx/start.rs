@@ -72,6 +72,33 @@ impl Gfx {
         })
     }
 
+    /// Veluna's mark on a clear glass tile like the other icons' (see
+    /// `tiles::Style::Glass`).
+    pub fn start_glass_brush(
+        &self,
+        side: u32,
+        scale_percent: u32,
+        logo_fraction: f32,
+    ) -> Result<CompositionSurfaceBrush> {
+        let size = side as f32;
+        let tile = veluna_shell::tiles::glass(side, scale_percent);
+        self.draw(side, side, |dc| {
+            let whole = D2D_RECT_F {
+                left: 0.0,
+                top: 0.0,
+                right: size,
+                bottom: size,
+            };
+            draw_image_in(
+                dc,
+                &tile,
+                whole,
+                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+            )?;
+            veluna::fill_mark(dc, size, (logo_fraction * 1.4).min(0.8), Ink::Light)
+        })
+    }
+
     /// Veluna's mark alone, with no tile (`StartIcon::Logo`), in white.
     /// `logo_fraction`: how much of a square logo's side fits in `side`; the
     /// mark is wider than tall, so it takes a little more.

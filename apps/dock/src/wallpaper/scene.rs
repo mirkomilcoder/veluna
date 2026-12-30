@@ -109,11 +109,25 @@ const SILVER: Palette = palette(
     0.0,
 );
 
+const REST: Palette = palette(
+    [0x050908, 0x0e1a17, 0x1c312b, 0x3b5b50, 0x7c9d8e, 0xcfddd4],
+    0x6f8d74,
+    0.74,
+);
+
 impl Palette {
-    /// `hour` counts from midnight; only `World::Day` takes its colours from
-    /// it, the others just grow brighter by day.
+    /// `hour` counts from midnight. `World::Day` takes its colours from it,
+    /// a held hour from its own, and the other worlds just grow brighter by
+    /// day.
     pub fn of(world: World, hour: f32) -> Self {
-        let hour = hour.rem_euclid(24.0);
+        let hour = match world {
+            World::Dawn => 5.8,
+            World::Noon => 13.0,
+            World::Dusk => 17.8,
+            World::Evening => 20.5,
+            World::Night => 0.0,
+            _ => hour.rem_euclid(24.0),
+        };
         let next = DAY
             .iter()
             .position(|(at, _)| *at > hour)
@@ -122,7 +136,13 @@ impl Palette {
         let part = (hour - from) / (to - from);
         let now = a.toward(&b, part * part * (3.0 - 2.0 * part));
         let own = match world {
-            World::Day => return now,
+            World::Day
+            | World::Dawn
+            | World::Noon
+            | World::Dusk
+            | World::Evening
+            | World::Night => return now,
+            World::Rest => return REST,
             World::Ocean => OCEAN,
             World::Emerald => EMERALD,
             World::Violet => VIOLET,
@@ -429,8 +449,14 @@ pub fn outline() -> Vec<[i16; 2]> {
 mod tests {
     use super::*;
 
-    const WORLDS: [World; 5] = [
+    const WORLDS: [World; 11] = [
         World::Day,
+        World::Dawn,
+        World::Noon,
+        World::Dusk,
+        World::Evening,
+        World::Night,
+        World::Rest,
         World::Ocean,
         World::Emerald,
         World::Violet,

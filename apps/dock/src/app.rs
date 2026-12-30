@@ -711,6 +711,8 @@ struct Asset {
     icon: Option<CompositionSurfaceBrush>,
     /// The icon again, drawn at its exact size while nothing is magnified.
     rest: Option<(CompositionSurfaceBrush, u32)>,
+    /// The margin of the clear glass tile it is drawn on, if it is.
+    glass: Option<f32>,
     label: Option<LabelBrush>,
     /// Text used to render `label`, kept so mirrors on a different screen edge
     /// can build an edge-oriented tooltip without re-querying the shell.
