@@ -1,4 +1,8 @@
 {
+  "home": "Home",
+  "homeAll": "All",
+  "homeWinKey": "Windows key opens Launchpad",
+  "homeWinKeyHint": "All your apps on one screen. Win+D, Win+E and the rest keep working.",
   "dockApps": "Apps shown",
   "dockAppsHint": "Pinned apps stay available on every display.",
   "dockAppsAll": "From all displays",

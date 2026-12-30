@@ -1,4 +1,8 @@
 {
+  "home": "홈",
+  "homeAll": "모두",
+  "homeWinKey": "Windows 키로 Launchpad 열기",
+  "homeWinKeyHint": "모든 앱을 한 화면에서 봅니다. Win+D, Win+E 등은 그대로 작동합니다.",
   "dockApps": "표시할 앱",
   "dockAppsHint": "고정된 앱은 모든 디스플레이에서 항상 표시됩니다.",
   "dockAppsAll": "모든 디스플레이의 앱",

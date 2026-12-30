@@ -6,9 +6,16 @@
 
 import type { ReactNode } from "react";
 
-export type SectionId = "appearance" | "dock" | "windows" | "menubar" | "island" | "buddy" | "search" | "system";
+export type SectionId = "home" | "appearance" | "dock" | "windows" | "menubar" | "island" | "buddy" | "search" | "system";
+
+export const VELUNA_MARK = <>
+  <path opacity=".86" d="M756 377C850 285 930 190 1000 122C1060 65 1120 36 1195 36C1270 36 1330 60 1392 94C1310 130 1250 230 1180 312C1120 385 1040 438 945 438C870 438 810 405 756 377z" />
+  <path opacity=".45" d="M700 312C740 372 830 438 945 438C1040 438 1120 385 1180 312C1145 370 1110 415 1075 455C1030 505 980 533 920 533C800 533 760 410 700 312z" />
+  <path d="M32 36C153 36 274 36 395 36C480 36 535 75 575 135C620 200 660 255 700 312C760 410 800 533 920 533C980 533 1030 505 1075 455C1010 535 960 605 890 652C850 685 800 708 745 708C660 708 600 675 550 620C470 530 420 455 375 395C330 335 290 285 250 235C180 130 130 70 32 36z" />
+</>;
 
 const TILES: Record<SectionId, [string, string]> = {
+  home: ["#8f7bff", "#4636c8"],
   appearance: ["#5c5c62", "#1c1c1e"],
   dock: ["#4aa3ff", "#0a6cf0"],
   windows: ["#b57bff", "#7d3ff0"],
@@ -20,6 +27,10 @@ const TILES: Record<SectionId, [string, string]> = {
 };
 
 const GLYPHS: Record<SectionId, ReactNode> = {
+  // Veluna's mark.
+  home: (
+    <g fill="#fff" transform="translate(12 12) scale(.0098) translate(-712 -372)">{VELUNA_MARK}</g>
+  ),
   // A circle half light, half dark, as macOS draws Appearance.
   appearance: (
     <>

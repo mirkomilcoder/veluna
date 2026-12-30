@@ -7,6 +7,7 @@ type Name = { [K in keyof Texts]: Texts[K] extends string ? K : never }[keyof Te
 
 /** Every setting by its name, on the page that has it (see tests/find.test.mjs). */
 export const NAMES: Record<SectionId, readonly Name[]> = {
+  home: ["homeWinKey"],
   appearance: [
     "theme", "menuBarThemeSame", "menuBarTheme", "menuBarWindowTint", "wallpaperLiving", "wallpaperGalleryTitle",
     "wallpaperAutomatic", "wallpaperInterval", "ownWallpapers",

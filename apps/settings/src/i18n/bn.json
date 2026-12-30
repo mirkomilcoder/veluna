@@ -1,4 +1,8 @@
 {
+  "home": "হোম",
+  "homeAll": "সব",
+  "homeWinKey": "Windows কী Launchpad খুলবে",
+  "homeWinKeyHint": "সব অ্যাপ এক পর্দায়। Win+D, Win+E ইত্যাদি আগের মতোই কাজ করে।",
   "dockApps": "দেখানো অ্যাপ",
   "dockAppsHint": "পিন করা অ্যাপ সব ডিসপ্লেতে উপলব্ধ থাকে।",
   "dockAppsAll": "সব ডিসপ্লে থেকে",

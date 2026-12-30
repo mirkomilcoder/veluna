@@ -1720,6 +1720,15 @@ summary:focus-visible {
   background: none;
 }
 
+/* This art brings its glass tile along, margin and all. */
+.preview-icon-style[data-style="glass"] .icon-style-item[data-own] {
+  width: var(--mini-icon);
+  height: var(--mini-icon);
+  margin: 0;
+  background: none;
+  box-shadow: none;
+}
+
 .preview-icon-style[data-style="dark"] .icon-style-item[data-own] {
   background: none;
 }
@@ -3569,4 +3578,149 @@ input.tint-swatch::-webkit-color-swatch {
 .buddy-field {
   display: flex;
   gap: 7px;
+}
+
+/* The first page: the desktop itself, and what changes it. */
+.stage {
+  position: relative;
+  height: 216px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #14112a center / cover;
+  box-shadow: inset 0 0 0 1px #ffffff1f;
+  color: #fff;
+}
+
+.stage-bar {
+  position: absolute;
+  inset: 8px 10px auto;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+
+.stage-pill,
+.stage-dock {
+  background: linear-gradient(#0f122447, #0f12242e);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: inset 0 0 0 0.8px #ffffff3d, inset 0 1px 0 -0.2px #ffffff66, 0 4px 14px #0003;
+}
+
+.stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  height: 21px;
+  padding: 0 10px;
+  border-radius: 11px;
+  font-size: 11px;
+}
+
+.stage-pill:last-child { justify-self: end; }
+.stage-pill .dock-item { width: 13px; height: 13px; filter: none; }
+
+.stage-pill i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffffffb3;
+}
+
+.stage-island {
+  width: 74px;
+  height: 21px;
+  border-radius: 11px;
+  background: #07080c;
+}
+
+.stage-dock {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 16px;
+  transform: translateX(-50%);
+}
+
+.stage-icon {
+  width: var(--side);
+  height: var(--side);
+  transition: width 130ms var(--ease), height 130ms var(--ease);
+}
+
+/* Icons grow out of the dock, not the dock with them. */
+.stage-icon { margin-top: calc(-1 * max(0px, var(--side) - 30px)); }
+
+.stage-icon .dock-item {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: none;
+}
+
+.worlds {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.world {
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 140ms ease, transform 180ms var(--ease);
+}
+
+.world img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.world:hover { transform: translateY(-1px); }
+.world:active { transform: scale(0.98); }
+.world[aria-pressed="true"],
+.world:focus-visible { outline-color: var(--accent); }
+.world-all:hover { background: var(--hover); }
+
+/* How much is drawn: one bar, two, all three. */
+.gauge {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+  height: 44px;
+}
+
+.gauge i {
+  width: 9px;
+  border-radius: 5px;
+  background: var(--track);
+}
+
+.gauge i:nth-child(1) { height: 14px; background: var(--accent); }
+.gauge i:nth-child(2) { height: 24px; }
+.gauge i:nth-child(3) { height: 34px; }
+.gauge[data-kind="auto"] i:nth-child(2),
+.gauge[data-kind="full"] i { background: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-icon,
+  .world { transition: none; }
 }

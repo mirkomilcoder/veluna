@@ -7,6 +7,10 @@ import windowsFolderIcon from "./assets/icons/file-explorer.webp";
 import folderIcon from "./assets/icons/papka.webp";
 import trashIcon from "./assets/icons/savat.webp";
 import downloadsIcon from "./assets/icons/yuklama.webp";
+import { VELUNA_MARK } from "./icons";
+import folderGlass from "./assets/icons/papka-shisha.webp";
+import trashGlass from "./assets/icons/savat-shisha.webp";
+import downloadsGlass from "./assets/icons/yuklama-shisha.webp";
 
 const PATHS = {
   size: <><rect x="3" y="9" width="6" height="6" rx="1.5" /><rect x="13" y="5" width="9" height="14" rx="2" /></>,
@@ -246,11 +250,6 @@ export function TintSwatches({ value, auto, custom, onChange }: {
 
 /** Veluna's mark, as the Dock and the menu bar draw it (`Gfx::veluna_brush`):
  * a ribbon folded into a V, one ink in three strengths. */
-const VELUNA_MARK = <>
-  <path opacity=".86" d="M756 377C850 285 930 190 1000 122C1060 65 1120 36 1195 36C1270 36 1330 60 1392 94C1310 130 1250 230 1180 312C1120 385 1040 438 945 438C870 438 810 405 756 377z" />
-  <path opacity=".45" d="M700 312C740 372 830 438 945 438C1040 438 1120 385 1180 312C1145 370 1110 415 1075 455C1030 505 980 533 920 533C800 533 760 410 700 312z" />
-  <path d="M32 36C153 36 274 36 395 36C480 36 535 75 575 135C620 200 660 255 700 312C760 410 800 533 920 533C980 533 1030 505 1075 455C1010 535 960 605 890 652C850 685 800 708 745 708C660 708 600 675 550 620C470 530 420 455 375 395C330 335 290 285 250 235C180 130 130 70 32 36z" />
-</>;
 
 /** The left end of the menu bar with one look of the icon. */
 export function MenuIconPreview({ icon, picture }: { icon: "ring" | "windows" | "custom"; picture?: string | null }) {
@@ -567,19 +566,20 @@ export function IconStylePreview({ style, wallpaper, tint, tileScale = 100, star
   start?: "tile" | "logo"; explorer?: "native" | "finder";
 }) {
   const tiles = style !== "original";
+  const glass = style === "glass";
   // `tile`: the tile's top and bottom colors; `white`: drawn as a glyph;
   // `own`: a tile of its own.
   const items: { art: ReactNode; plain: string; tile: [string, string]; white?: boolean; own?: boolean }[] = [
     explorer === "finder"
-      ? { art: <img src={folderIcon} alt="" />, plain: "", tile: ["#ffffff", "#e7e7ec"], own: true }
+      ? { art: <img src={glass ? folderGlass : folderIcon} alt="" />, plain: "", tile: ["#ffffff", "#e7e7ec"], own: true }
       : { art: <img src={windowsFolderIcon} alt="" />, plain: "", tile: ["#ffffff", "#e7e7ec"] },
     { art: SEND_GLYPH, plain: "#1f7ff2", tile: ["#6cb8ff", "#1e74ee"], white: true },
     { art: CHAT_GLYPH, plain: "#2fbf58", tile: ["#7ee08a", "#26b04c"], white: true },
-    { art: <img src={trashIcon} alt="" />, plain: "", tile: ["#ffffff", "#e7e7ec"], own: true },
+    { art: <img src={glass ? trashGlass : trashIcon} alt="" />, plain: "", tile: ["#ffffff", "#e7e7ec"], own: true },
   ];
   return <span className="preview-density">
     <span className="preview-dock preview-icon-style" data-tiles={tiles ? "" : undefined} data-style={style}
-      style={{ "--tint": tint || "var(--windows-accent)", ...(style === "glass" ? { "--behind": `url("${wallpaper}")` } : {}), ...(tiles ? tileScaleVars(tileScale) : {}) } as CSSProperties}>
+      style={{ "--tint": tint || "var(--windows-accent)", ...(glass ? { "--behind": `url("${wallpaper}")` } : {}), ...(tiles ? tileScaleVars(tileScale) : {}) } as CSSProperties}>
       <DockItemPreview item={start === "logo" ? "start-logo" : "start"} />
       {items.map(({ art, plain, tile, white, own }, index) => <span key={index} className="icon-style-item"
         data-white={white ? "" : undefined} data-own={own ? "" : undefined}
@@ -599,7 +599,8 @@ export function DockIconPreview({ item }: { item: DockItem }) {
   </span>;
 }
 
-export function DockItemPreview({ item }: { item: DockItem }) {
+/** `glass`: on a clear glass tile, drawn as the Dock draws it. */
+export function DockItemPreview({ item, glass }: { item: DockItem; glass?: boolean }) {
   if (item === "start-logo") {
     return <svg className="dock-item" viewBox="-28 -308 1480 1360" fill="#fff" aria-hidden="true">{VELUNA_MARK}</svg>;
   }
@@ -609,6 +610,9 @@ export function DockItemPreview({ item }: { item: DockItem }) {
       <rect x="3.84" y="3.84" width="40.32" height="40.32" rx="9.07" fill="url(#start-tile)" />
       <g fill="#fff" transform="translate(24 24) scale(.0182) translate(-712 -372)">{VELUNA_MARK}</g>
     </svg>;
+  }
+  if (glass && item !== "explorer") {
+    return <img className="dock-item" src={{ finder: folderGlass, downloads: downloadsGlass, trash: trashGlass }[item]} alt="" />;
   }
   const icon = { explorer: windowsFolderIcon, finder: folderIcon, downloads: downloadsIcon, trash: trashIcon }[item];
   return <img className="dock-item" data-tile={item === "explorer" ? undefined : ""} src={icon} alt="" />;

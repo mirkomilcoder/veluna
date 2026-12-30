@@ -1,4 +1,8 @@
 {
+  "home": "Ana sayfa",
+  "homeAll": "Tümü",
+  "homeWinKey": "Windows tuşu Launchpad’i açsın",
+  "homeWinKeyHint": "Tüm uygulamalarınız tek ekranda. Win+D, Win+E ve diğerleri çalışmaya devam eder.",
   "dockApps": "Gösterilen uygulamalar",
   "dockAppsHint": "Sabitlenen uygulamalar her ekranda kullanılabilir.",
   "dockAppsAll": "Tüm ekranlardan",
