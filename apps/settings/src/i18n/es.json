@@ -1,4 +1,8 @@
 {
+  "home": "Inicio",
+  "homeAll": "Todos",
+  "homeWinKey": "La tecla Windows abre Launchpad",
+  "homeWinKeyHint": "Todas tus apps en una pantalla. Win+D, Win+E y las demás siguen funcionando.",
   "dockApps": "Apps que se muestran",
   "dockAppsHint": "Las apps fijadas siguen disponibles en todas las pantallas.",
   "dockAppsAll": "De todas las pantallas",

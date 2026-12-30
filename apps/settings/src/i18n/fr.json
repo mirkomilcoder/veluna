@@ -1,4 +1,8 @@
 {
+  "home": "Accueil",
+  "homeAll": "Tous",
+  "homeWinKey": "La touche Windows ouvre Launchpad",
+  "homeWinKeyHint": "Toutes vos apps sur un seul écran. Win+D, Win+E et les autres continuent de fonctionner.",
   "dockApps": "Applications affichées",
   "dockAppsHint": "Les apps épinglées restent disponibles sur tous les écrans.",
   "dockAppsAll": "De tous les écrans",

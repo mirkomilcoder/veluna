@@ -1,4 +1,8 @@
 {
+  "home": "Start",
+  "homeAll": "Alle",
+  "homeWinKey": "Windows-Taste öffnet Launchpad",
+  "homeWinKeyHint": "Alle Apps auf einem Bildschirm. Win+D, Win+E und die übrigen Kürzel bleiben.",
   "dockApps": "Angezeigte Apps",
   "dockAppsHint": "Angeheftete Apps bleiben auf jedem Bildschirm verfügbar.",
   "dockAppsAll": "Von allen Bildschirmen",

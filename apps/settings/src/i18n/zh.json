@@ -1,4 +1,8 @@
 {
+  "home": "主页",
+  "homeAll": "全部",
+  "homeWinKey": "Windows 键打开启动台",
+  "homeWinKeyHint": "所有应用显示在一个屏幕上。Win+D、Win+E 等快捷键照常工作。",
   "dockApps": "显示的应用",
   "dockAppsHint": "固定的应用在所有屏幕上均可用。",
   "dockAppsAll": "来自所有屏幕",

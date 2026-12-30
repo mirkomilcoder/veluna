@@ -1,4 +1,8 @@
 {
+  "home": "Asosiy",
+  "homeAll": "Hammasi",
+  "homeWinKey": "Win tugmasi Launchpad’ni ochsin",
+  "homeWinKeyHint": "Hamma ilova bitta ekranda. Win+D, Win+E kabi tugmalar ishlayveradi.",
   "dockApps": "Ko‘rinadigan ilovalar",
   "dockAppsHint": "Mahkamlangan ilovalar har bir ekranda qoladi.",
   "dockAppsAll": "Barcha ekranlardan",

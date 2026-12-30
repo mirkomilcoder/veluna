@@ -1,4 +1,8 @@
 {
+  "home": "الرئيسية",
+  "homeAll": "الكل",
+  "homeWinKey": "مفتاح Windows يفتح Launchpad",
+  "homeWinKeyHint": "كل تطبيقاتك في شاشة واحدة. تبقى Win+D وWin+E وغيرها تعمل.",
   "dockApps": "التطبيقات المعروضة",
   "dockAppsHint": "تبقى التطبيقات المثبتة متاحة على جميع الشاشات.",
   "dockAppsAll": "من جميع الشاشات",

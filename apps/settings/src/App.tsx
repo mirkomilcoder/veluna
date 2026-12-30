@@ -58,6 +58,7 @@ import { type Found, Jumps, findSettings, showSetting } from "./find";
 import { type SectionId, SectionIcon } from "./icons";
 import { BuddySection } from "./BuddySection";
 import { SearchSection } from "./SearchSection";
+import { HomeSection } from "./HomeSection";
 import { LivingWallpapers, STILLS } from "./LivingWallpapers";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { OwnWallpapers } from "./OwnWallpapers";
@@ -78,7 +79,7 @@ export function App() {
   const [windowsPreferences, setWindowsPreferences] = useState<WindowsPreferences | null>(null);
   // Keep the animation notice from flashing while the initial system read is pending.
   const animations = windowsPreferences?.animations ?? true;
-  const [section, setSection] = useState<SectionId>("dock");
+  const [section, setSection] = useState<SectionId>("home");
   const [weatherTarget, setWeatherTarget] = useState(0);
   const [quotesTarget, setQuotesTarget] = useState(false);
   const [typed, setTyped] = useState("");
@@ -544,7 +545,9 @@ export function App() {
         </header>
         <Jumps key={`jumps-${section}`} page={page} />
         <div className="content-body" key={section} ref={page}>
-          {section === "appearance" ? (
+          {section === "home" ? (
+            <HomeSection config={config} texts={t} wallpaper={wallpaper} onChange={update} onAllWallpapers={() => openFound({ section: "appearance", name: t.wallpaperLiving })} />
+          ) : section === "appearance" ? (
             <>
               <Card>
                 <VisualChoices<Appearance>
@@ -1654,7 +1657,7 @@ export function App() {
   );
 }
 
-const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "menubar", "island", "buddy", "search", "system"];
+const SECTIONS: readonly SectionId[] = ["home", "appearance", "dock", "windows", "menubar", "island", "buddy", "search", "system"];
 
 const ICON_PROBLEMS: readonly IconProblem[] = ["format", "size", "square", "dimensions", "save"];
 /** What each refusal says. */
@@ -1730,6 +1733,8 @@ const windowTheme = (theme: Appearance) =>
 
 function sectionTitle(t: Texts, section: SectionId): string {
   switch (section) {
+    case "home":
+      return t.home;
     case "appearance":
       return t.appearance;
     case "dock":

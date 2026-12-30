@@ -1,4 +1,8 @@
 {
+  "home": "首頁",
+  "homeAll": "全部",
+  "homeWinKey": "Windows 鍵開啟啟動台",
+  "homeWinKeyHint": "所有應用程式顯示在一個畫面上。Win+D、Win+E 等快速鍵照常運作。",
   "dockApps": "顯示的應用",
   "dockAppsHint": "固定的應用在所有螢幕上均可用。",
   "dockAppsAll": "來自所有螢幕",

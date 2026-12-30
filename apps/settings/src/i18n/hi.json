@@ -1,4 +1,8 @@
 {
+  "home": "होम",
+  "homeAll": "सभी",
+  "homeWinKey": "Windows कुंजी Launchpad खोले",
+  "homeWinKeyHint": "सभी ऐप एक स्क्रीन पर। Win+D, Win+E और बाकी शॉर्टकट पहले जैसे चलते हैं।",
   "dockApps": "दिखाए जाने वाले ऐप",
   "dockAppsHint": "पिन किए गए ऐप सभी डिस्प्ले पर उपलब्ध रहते हैं।",
   "dockAppsAll": "सभी डिस्प्ले के",
