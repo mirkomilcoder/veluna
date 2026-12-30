@@ -93,7 +93,8 @@ float4 silk(float4 at : SV_Position) : SV_Target {
     return float4(lerp(c, c * c * (3 - 2 * c), .32), 1);
 }
 
-float3 behind(float2 p, float level) { return cloth.SampleLevel(even, p / frame.xy, level).rgb; }
+// `p` in the screen's pixels, of which the silk may have fewer.
+float3 behind(float2 p, float level) { return cloth.SampleLevel(even, p * mark.w / frame.xy, level).rgb; }
 float3 blurred(float2 p, float reach) {
     float level = max(0, log2(reach * mark.w * .62));
     float3 c = behind(p, level) * 2;
