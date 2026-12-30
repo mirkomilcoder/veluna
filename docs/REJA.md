@@ -30,7 +30,7 @@ Har bosqich alohida branch va PR. Relizga, tegga va versiyaga tegilmaydi.
 | Nusxalash tarixi | qidiruv oynasi ichida | qidiruvda bo'lim; tugmasi sozlanadi |
 | Ilovalar ovozi | boshqaruv markazi, ovoz ostida | ovoz yonidagi o'q |
 | Skrinshot rasmchasi va OCR | burchakda, 5 soniya | skrinshotdan keyin o'zi |
-| Uxlatmaslik | boshqaruv markazida tugma | bir bosish; vaqtini tanlash |
+| Uxlatmaslik | orol kartasidagi tugma (tayyor) | bir bosish; batareya kam qolganda o'zi o'chadi |
 
 Nusxalash tarixi `ExcludeClipboardContentFromMonitorProcessing` va
 `CanIncludeInClipboardHistory = 0` belgisi bor matnni yozmaydi.

@@ -36,8 +36,8 @@ pub(super) const CUP: char = '\u{EC32}';
 const PIN: char = '\u{E718}';
 const PAGES: char = '\u{E89A}';
 
-const AWAKE: Color = rgba(255, 159, 10, 235);
-const KEPT: Color = rgba(10, 132, 255, 235);
+/// What is on, dark enough for the small white word on it.
+const LIT: Color = rgba(12, 104, 214, 255);
 /// Soft green: of all colours the easiest on a tired head.
 const CALM: (u8, u8, u8) = (126, 214, 176);
 
@@ -56,8 +56,8 @@ impl LiveIsland {
         for (index, quick) in ROW.into_iter().enumerate() {
             let area = (left + index as f32 * (side + gap), top, side, height);
             let fill = match quick {
-                Quick::Above if kept => KEPT,
-                Quick::Awake if self.awake => AWAKE,
+                Quick::Above if kept => LIT,
+                Quick::Awake if self.awake => LIT,
                 _ => white(26),
             };
             pen.boxed(area, px(15.0), fill, None)?;
