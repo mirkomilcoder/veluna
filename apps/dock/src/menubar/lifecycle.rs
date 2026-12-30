@@ -249,6 +249,8 @@ impl MenuBar {
             visual_height: 0,
             triggers_span: Span::default(),
             live_span: Span::default(),
+            spots: Vec::new(),
+            light: None,
             usage_span: Span::default(),
             shelf_span: Span::default(),
             shelf_press: None,

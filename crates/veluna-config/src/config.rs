@@ -180,6 +180,10 @@ pub struct Config {
     /// it always did; the clock opens notifications either way unless
     /// `menu_bar_clock_target` says otherwise.
     pub menu_bar_notifications: bool,
+    /// Every sign on the right, each on its own: hidden icons, Bluetooth, the
+    /// mouse's battery, the switches. Off, only what is looked at every day
+    /// shows: language, search, sound, network, battery.
+    pub menu_bar_extras: bool,
     /// What clicking the clock opens: an app, a shortcut, a document or a URI
     /// (e.g. the Clock app or a calendar). `None` keeps the notification
     /// center and calendar, as on the Windows taskbar.
@@ -700,6 +704,7 @@ impl Default for Config {
             menu_bar_island_style: IslandStyle::Notch,
             menu_bar_island_hover_expand: false,
             menu_bar_notifications: false,
+            menu_bar_extras: false,
             menu_bar_system_monitor: false,
             menu_bar_all_displays: true,
             menu_bar_dim_inactive: false,

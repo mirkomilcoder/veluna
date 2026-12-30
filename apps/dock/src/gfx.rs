@@ -9,6 +9,8 @@ pub(crate) mod fitness;
 pub(crate) mod media;
 #[path = "gfx/paragraph.rs"]
 mod paragraph;
+#[path = "gfx/signs.rs"]
+mod signs;
 #[path = "gfx/start.rs"]
 mod start;
 mod veluna;

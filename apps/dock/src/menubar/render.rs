@@ -25,7 +25,7 @@ use crate::{
 };
 
 use super::{
-    Action, CIRCLE_GAP, CIRCLE_LINE, HEIGHT, HIT_SLOP, ICON_DIP, ICON_MARGIN, ICON_PRESSED_INSET,
+    Action, HoverLight, LIGHT_INSET, LIGHT_REACH, TEXT, CIRCLE_GAP, CIRCLE_LINE, HEIGHT, HIT_SLOP, ICON_DIP, ICON_MARGIN, ICON_PRESSED_INSET,
     ISLAND_EXPANDED_WIDTH, ITEM_GAP, Island, IslandAction, IslandHit, Look, MONITOR_COLUMN_GAP,
     MONITOR_FONT, MONITOR_TUCK, MenuBar, PANEL_GAP, PANEL_RADIUS, PANEL_SHADOW_MARGIN, PILL_INSET,
     PILL_APART, PILL_PAD, PLAYER_CARD_WIDTH, SIDE_MARGIN, Span, animate_scale,
@@ -55,6 +55,9 @@ const NAME_LIFT: f32 = 1.2;
 const DOT: f32 = 7.0;
 /// How long the grown notch takes to open.
 const OPENING: Duration = Duration::from_millis(280);
+
+/// The light goes from item to item in a quarter of a second.
+const GLIDES: crate::motion::Curve = crate::motion::curve(0.26, 0.86);
 
 impl MenuBar {
     /// The icon before the app's name, `side` pixels square, as it is while
@@ -166,7 +169,7 @@ impl MenuBar {
         // Its own glass goes in last, under everything, once it is known where
         // the capsules in it are.
         let own = look.wall != 0;
-        let fills = if own {
+        let fills = if own || look.living {
             Vec::new()
         } else if clear {
             let shade = c.CreateLinearGradientBrush()?;
@@ -200,6 +203,11 @@ impl MenuBar {
             bed = fill;
         }
 
+        // Over the glass and under the signs, for the light on what is open or
+        // pointed at.
+        let bare = c.CreateContainerVisual()?;
+        layers.InsertAtTop(&bare)?;
+
         // `lift` raises an item above the middle of the bar.
         let place = |layers: &windows::UI::Composition::VisualCollection,
                      item: &LabelBrush,
@@ -225,6 +233,7 @@ impl MenuBar {
         // front, the state of the PC, the time.
         let mut capsules: Vec<Span> = Vec::with_capacity(3);
         self.zones.clear();
+        self.spots.clear();
         let mut left_end = px(if look.widgets.circle {
             ICON_MARGIN
         } else {
@@ -242,20 +251,6 @@ impl MenuBar {
                 look.widgets.icon
             };
             let side = px(icon_side(shown));
-            if look.held == Some(Action::SystemMenu) {
-                let inset = px(ICON_PRESSED_INSET);
-                add_rounded_box(
-                    c,
-                    &layers,
-                    left_end - inset,
-                    px(3.0),
-                    side + inset * 2.0,
-                    height - px(6.0),
-                    (height - px(6.0)) / 2.0,
-                    pressed_fill(look.light),
-                    None,
-                )?;
-            }
             let open = look.held == Some(Action::SystemMenu);
             let was_open = self
                 .look
@@ -277,7 +272,7 @@ impl MenuBar {
             let name = gfx.text_brush_fitted(
                 &look.app_name,
                 scale,
-                13.0,
+                13.0 * TEXT,
                 true,
                 ink,
                 px(220.0).min(width * 0.22),
@@ -335,11 +330,20 @@ impl MenuBar {
                 .push((zone_left - slop, left + slop, Action::SystemMonitor));
             left_end = left;
         }
-        if left_end > left_start {
+        let fronted = left_end > left_start;
+        if fronted {
             capsules.push(Span {
                 left: left_start - px(PILL_PAD),
                 right: left_end + px(PILL_PAD),
             });
+            // Veluna and the app's name are one button.
+            if icon_end.is_some() && look.widgets.circle_menu {
+                self.spots.push((
+                    left_start - px(PILL_PAD) + px(LIGHT_INSET + LIGHT_REACH),
+                    left_end + px(PILL_PAD) - px(LIGHT_INSET + LIGHT_REACH),
+                    Action::SystemMenu,
+                ));
+            }
             left_end += px(PILL_PAD);
         }
 
@@ -348,8 +352,13 @@ impl MenuBar {
         let status = look.status;
         // One chosen size for everything here, text included.
         let size = scale * f32::from(look.widgets.icon_size) / 15.0;
+        // Only what is looked at every day; sound, network and battery are one
+        // button: they open the control center together.
+        let calm = !look.widgets.extras;
         let spacing = f32::from(look.widgets.icon_spacing);
         let gap = px(spacing);
+        // Items of one button stand closer than the others.
+        let close = px(spacing * 0.75);
         // Neighbouring click zones never overlap.
         let reach = slop.min((gap / 2.0).floor());
         let symbol = |layers: &[(char, f32)]| gfx.glyph_brush(layers, size, ink);
@@ -358,7 +367,7 @@ impl MenuBar {
         let tall = |glyph: char| gfx.glyph_brush(&[(glyph, 1.0)], size * 0.87, ink);
         let mut items: Vec<(LabelBrush, Action)> = Vec::new();
         // The notification bell, when chosen, takes the very end of the bar.
-        if look.widgets.notifications {
+        if look.widgets.notifications && !calm {
             items.push((
                 gfx.notification_bell_brush(
                     glyph::NOTIFICATIONS,
@@ -369,88 +378,128 @@ impl MenuBar {
                 Action::Notifications,
             ));
         }
-        items.push((
-            gfx.text_brush(
-                &look.clock,
-                scale * f32::from(look.widgets.clock_size) / 13.0,
-                false,
-                ink,
-            )?,
-            Action::Clock,
-        ));
-        // The time stands apart; all the rest is one capsule.
-        let timed = items.len();
-        items.push((
-            gfx.control_center_brush(size * 0.82, ink)?,
-            Action::QuickSettings,
-        ));
-        // Airplane mode always shows, also while Wi-Fi was turned back on in it.
-        if status.airplane && status.network != Network::Airplane {
-            items.push((symbol(&[(glyph::AIRPLANE, 1.0)])?, Action::Network));
-        }
-        // The control center already opens all of quick settings: the network
-        // icon goes straight to the list of networks (issue #55).
-        match status.network {
-            Network::Wifi { bars, has_internet } => {
-                items.push((
-                    gfx.wifi_brush(bars, has_internet, size, ink)?,
-                    Action::Network,
-                ));
-            }
-            Network::Ethernet => {
-                items.push((symbol(&[(glyph::ETHERNET, 1.0)])?, Action::Network));
-            }
-            Network::Offline => {
-                items.push((symbol(&[(glyph::OFFLINE, 1.0)])?, Action::Network));
-            }
-            Network::Airplane => {
-                items.push((symbol(&[(glyph::AIRPLANE, 1.0)])?, Action::Network));
-            }
-        }
-        let mut battery_label = None;
-        if let Some(battery) = look.battery {
-            if status.battery_percentage {
-                battery_label = Some((
-                    items.len(),
-                    gfx.text_brush(&format!("{}%", battery.percent), size, false, ink)?,
-                ));
-            }
+        // The date, and the time in bold after it.
+        let clock_scale = scale * f32::from(look.widgets.clock_size) / 13.0 * TEXT;
+        let (date, time) = look
+            .clock
+            .rsplit_once("  ")
+            .map_or(("", look.clock.as_str()), |(date, time)| (date, time));
+        let time = gfx.text_brush(time, clock_scale, true, ink)?;
+        let mut clock_label = None;
+        if date.is_empty() {
+            items.push((time, Action::Clock));
+        } else {
+            clock_label = Some((items.len(), time));
             items.push((
-                gfx.battery_brush(battery.percent, battery.charging, battery.saver, size, ink)?,
-                Action::Power,
+                gfx.text_brush(date, clock_scale, false, ink)?,
+                Action::Clock,
             ));
         }
-        if let Some(volume) = status.volume {
-            let speaker = if volume.muted {
-                glyph::MUTE
-            } else {
-                glyph::VOLUME[usize::from(volume.level.min(3))]
-            };
-            items.push((symbol(&[(speaker, 1.0)])?, Action::Sound));
-        }
-        if status.bluetooth_on {
-            items.push((symbol(&[(glyph::BLUETOOTH, 1.0)])?, Action::Bluetooth));
-        }
+        // The time stands apart; all the rest is one capsule.
+        let timed = items.len();
+        let mut battery_label = None;
         let mut accessory_labels = Vec::new();
-        for device in look.accessories.into_iter().flatten().rev() {
-            let value = device
-                .percent
-                .map_or_else(|| "—".to_owned(), |percent| format!("{percent}%"));
-            accessory_labels.push((items.len(), gfx.text_brush(&value, size, false, ink)?));
-            let icon = match device.kind {
-                AccessoryKind::Mouse => glyph::MOUSE,
-                AccessoryKind::Keyboard => glyph::KEYBOARD,
-                AccessoryKind::Headset => glyph::HEADSET,
+        if calm {
+            if let Some(battery) = look.battery {
+                items.push((
+                    gfx.battery_sign(battery.percent, battery.charging, battery.saver, size)?,
+                    Action::QuickSettings,
+                ));
+            }
+            let network = match status.network {
+                _ if status.airplane => symbol(&[(glyph::AIRPLANE, 1.0)])?,
+                Network::Wifi { bars, has_internet } => {
+                    gfx.wifi_sign(bars, has_internet, size, ink)?
+                }
+                Network::Ethernet => symbol(&[(glyph::ETHERNET, 1.0)])?,
+                Network::Offline => symbol(&[(glyph::OFFLINE, 1.0)])?,
+                Network::Airplane => symbol(&[(glyph::AIRPLANE, 1.0)])?,
             };
-            let item = match device.kind {
-                AccessoryKind::Headset => tall(icon)?,
-                AccessoryKind::Mouse | AccessoryKind::Keyboard => symbol(&[(icon, 1.0)])?,
-            };
-            items.push((item, Action::AccessoryIndicator));
-        }
-        items.push((symbol(&[(glyph::SEARCH, 1.0)])?, Action::Search));
-        if let Some(language) = &look.input {
-            items.push((gfx.input_brush(language, size, ink)?, Action::InputLanguage));
+            items.push((network, Action::QuickSettings));
+            if let Some(volume) = status.volume {
+                items.push((
+                    gfx.sound_sign(volume.level, volume.muted, size, ink)?,
+                    Action::QuickSettings,
+                ));
+            }
+            items.push((gfx.search_sign(size, ink)?, Action::Search));
+            if let Some(language) = &look.input {
+                items.push((
+                    gfx.text_brush(&language.to_uppercase(), size * TEXT, true, ink)?,
+                    Action::InputLanguage,
+                ));
+            }
+        } else {
+            items.push((
+                gfx.control_center_brush(size * 0.82, ink)?,
+                Action::QuickSettings,
+            ));
+            // Airplane mode always shows, also while Wi-Fi was turned back on in it.
+            if status.airplane && status.network != Network::Airplane {
+                items.push((symbol(&[(glyph::AIRPLANE, 1.0)])?, Action::Network));
+            }
+            // The control center already opens all of quick settings: the network
+            // icon goes straight to the list of networks (issue #55).
+            match status.network {
+                Network::Wifi { bars, has_internet } => {
+                    items.push((
+                        gfx.wifi_brush(bars, has_internet, size, ink)?,
+                        Action::Network,
+                    ));
+                }
+                Network::Ethernet => {
+                    items.push((symbol(&[(glyph::ETHERNET, 1.0)])?, Action::Network));
+                }
+                Network::Offline => {
+                    items.push((symbol(&[(glyph::OFFLINE, 1.0)])?, Action::Network));
+                }
+                Network::Airplane => {
+                    items.push((symbol(&[(glyph::AIRPLANE, 1.0)])?, Action::Network));
+                }
+            }
+            if let Some(battery) = look.battery {
+                if status.battery_percentage {
+                    battery_label = Some((
+                        items.len(),
+                        gfx.text_brush(&format!("{}%", battery.percent), size, false, ink)?,
+                    ));
+                }
+                items.push((
+                    gfx.battery_brush(battery.percent, battery.charging, battery.saver, size, ink)?,
+                    Action::Power,
+                ));
+            }
+            if let Some(volume) = status.volume {
+                let speaker = if volume.muted {
+                    glyph::MUTE
+                } else {
+                    glyph::VOLUME[usize::from(volume.level.min(3))]
+                };
+                items.push((symbol(&[(speaker, 1.0)])?, Action::Sound));
+            }
+            if status.bluetooth_on {
+                items.push((symbol(&[(glyph::BLUETOOTH, 1.0)])?, Action::Bluetooth));
+            }
+            for device in look.accessories.into_iter().flatten().rev() {
+                let value = device
+                    .percent
+                    .map_or_else(|| "—".to_owned(), |percent| format!("{percent}%"));
+                accessory_labels.push((items.len(), gfx.text_brush(&value, size, false, ink)?));
+                let icon = match device.kind {
+                    AccessoryKind::Mouse => glyph::MOUSE,
+                    AccessoryKind::Keyboard => glyph::KEYBOARD,
+                    AccessoryKind::Headset => glyph::HEADSET,
+                };
+                let item = match device.kind {
+                    AccessoryKind::Headset => tall(icon)?,
+                    AccessoryKind::Mouse | AccessoryKind::Keyboard => symbol(&[(icon, 1.0)])?,
+                };
+                items.push((item, Action::AccessoryIndicator));
+            }
+            items.push((symbol(&[(glyph::SEARCH, 1.0)])?, Action::Search));
+            if let Some(language) = &look.input {
+                items.push((gfx.input_brush(language, size, ink)?, Action::InputLanguage));
+            }
         }
         for icon in look.tray.icons().iter().rev() {
             let side = (15.0 * size).round();
@@ -465,8 +514,10 @@ impl MenuBar {
         }
         // The notification area (antivirus, OneDrive, apps in the background)
         // lives only in the hidden taskbar; this arrow opens its flyout.
-        items.push((symbol(&[(glyph::HIDDEN_ICONS, 1.0)])?, Action::HiddenIcons));
-        if status.buttons.task_view {
+        if !calm {
+            items.push((symbol(&[(glyph::HIDDEN_ICONS, 1.0)])?, Action::HiddenIcons));
+        }
+        if status.buttons.task_view && !calm {
             items.push((symbol(&[(glyph::TASK_VIEW, 1.0)])?, Action::TaskView));
         }
         // Last, so that they come and go without moving the other icons.
@@ -496,31 +547,22 @@ impl MenuBar {
             }
             // The first item answers up to the corner of the screen.
             let zone_right = if index == 0 { width } else { right };
+            let drawn_right = right;
             if let Some((_, label)) = battery_label
                 .iter()
+                .chain(clock_label.iter())
                 .chain(accessory_labels.iter())
                 .find(|(item_index, _)| *item_index == index)
             {
                 right -= label.width;
                 place(&layers, label, right, 0.0)?;
-                right -= (6.0 * size).round();
+                right -= if *action == Action::Clock {
+                    px(9.0)
+                } else {
+                    (6.0 * size).round()
+                };
             }
             let left = right - item.width;
-            // The icon whose panel is open sits in a capsule, as in macOS.
-            if look.held == Some(*action) {
-                let inset = px(9.0);
-                add_rounded_box(
-                    c,
-                    &layers,
-                    left - inset,
-                    px(PILL_INSET),
-                    right - left + inset * 2.0,
-                    height - px(PILL_INSET) * 2.0,
-                    height / 2.0 - px(PILL_INSET),
-                    pressed_fill(look.light),
-                    None,
-                )?;
-            }
             // A small lit dot, as on a phone: seen, and never in the way.
             if let Some(color) = match action {
                 Action::Microphone => Some(rgba(255, 159, 10, 255)),
@@ -548,10 +590,18 @@ impl MenuBar {
             // The battery icon and its percentage form one control.
             // Accessory readings are passive status indicators, not controls.
             if *action != Action::AccessoryIndicator {
-                self.zones.push((left - reach, zone_right + reach, *action));
+                match self.zones.last_mut().filter(|zone| calm && zone.2 == *action) {
+                    Some(zone) => zone.0 = left - reach,
+                    None => self.zones.push((left - reach, zone_right + reach, *action)),
+                }
+                match self.spots.last_mut().filter(|spot| calm && spot.2 == *action) {
+                    Some(spot) => spot.0 = left,
+                    None => self.spots.push((left, drawn_right, *action)),
+                }
             }
             pill.left = left - px(PILL_PAD);
-            right = left - gap;
+            let joined = calm && items.get(index + 1).is_some_and(|next| next.1 == *action);
+            right = left - if joined { close } else { gap };
         }
         capsules.push(pill);
         right = pill.left - gap;
@@ -565,7 +615,31 @@ impl MenuBar {
                 radius: height / 2.0 - px(PILL_INSET),
             })
             .collect();
-        if own
+        // The wallpaper draws these itself, or nobody: a bar that is hidden, on
+        // another screen or over a window's colour keeps its own.
+        if self.mirror.is_none() {
+            use crate::glass_board::{self, Shape, Slot};
+            let piece = |tile: Option<&Tile>| {
+                tile.filter(|_| look.living).map(|tile| Shape {
+                    left: tile.left,
+                    top: tile.top,
+                    width: tile.width,
+                    height: tile.height,
+                    radius: tile.radius,
+                    frost: 2.0,
+                    black: 0.0,
+                    springs: 1.0,
+                })
+            };
+            let mut rest = tiles.iter();
+            glass_board::unit(scale);
+            glass_board::set(Slot::App, piece(if fronted { rest.next() } else { None }));
+            glass_board::set(Slot::Clock, piece(rest.next()));
+            glass_board::set(Slot::Status, piece(rest.next()));
+        }
+        if look.living {
+            // Nothing of ours lies under the signs.
+        } else if own
             && let Some(brush) = self.wall.draw(gfx, height, scale, look.tint, &tiles)?
         {
             let glass = add_visual(c, &layers, &brush.cast()?, 0.0, 0.0, width, height)?;
@@ -587,6 +661,8 @@ impl MenuBar {
                 }
             }
         }
+
+        self.lay_light(gfx, look, &bare.Children()?, height)?;
 
         // From the screen's edge, as macOS's Apple menu, so a flick of the
         // pointer into the corner finds it.
@@ -803,6 +879,121 @@ impl MenuBar {
             }),
         );
         self.place()
+    }
+
+    /// The light under the open item, and the one that follows the pointer.
+    fn lay_light(
+        &mut self,
+        gfx: &Gfx,
+        look: &Look,
+        under: &VisualCollection,
+        height: f32,
+    ) -> Result<()> {
+        let c = &gfx.compositor;
+        let px = |logical: f32| (logical * look.scale).round();
+        let top = px(PILL_INSET + LIGHT_INSET);
+        let tall = height - top * 2.0;
+        if let Some((left, right, _)) = self
+            .spots
+            .iter()
+            .find(|(.., action)| look.held == Some(*action))
+        {
+            add_rounded_box(
+                c,
+                under,
+                left - px(LIGHT_REACH),
+                top,
+                right - left + px(LIGHT_REACH) * 2.0,
+                tall,
+                tall / 2.0,
+                pressed_fill(look.light),
+                None,
+            )?;
+        }
+        let (visual, outline) = retained_rounded_box(
+            c,
+            under,
+            0.0,
+            top,
+            px(40.0),
+            tall,
+            tall / 2.0,
+            if look.light {
+                rgba(0, 0, 0, 22)
+            } else {
+                rgba(255, 255, 255, 42)
+            },
+            None,
+        )?;
+        visual.SetOpacity(0.0)?;
+        // The bar was drawn again under a pointer that has not moved.
+        let on = self.light.take().and_then(|light| light.on);
+        self.light = Some(HoverLight {
+            visual,
+            outline,
+            on: None,
+        });
+        self.light_up(on, false)
+    }
+
+    /// Moves the light to `action`, or puts it out.
+    pub(super) fn light_up(&mut self, action: Option<Action>, glides: bool) -> Result<()> {
+        let action = action.filter(|action| self.held != Some(*action));
+        let spot = action.and_then(|action| {
+            self.spots
+                .iter()
+                .find(|spot| spot.2 == action)
+                .map(|&(left, right, _)| (left, right))
+        });
+        let scale = self.look.as_ref().map_or(self.scale, |look| look.scale);
+        let Some(light) = &mut self.light else {
+            return Ok(());
+        };
+        let action = action.filter(|_| spot.is_some());
+        if light.on == action {
+            return Ok(());
+        }
+        let was_on = light.on.is_some();
+        light.on = action;
+        let c = light.visual.Compositor()?;
+        let moves = glides && system::animations_enabled();
+        let visual = &light.visual;
+        let fade = |to: f32, ms: i64| -> Result<()> {
+            if !moves {
+                visual.StopAnimation(h!("Opacity"))?;
+                visual.SetOpacity(to)?;
+                return Ok(());
+            }
+            let fade = c.CreateScalarKeyFrameAnimation()?;
+            fade.InsertKeyFrame(1.0, to)?;
+            fade.SetDuration(TimeSpan {
+                Duration: ms * 10_000,
+            })?;
+            visual.StartAnimation(h!("Opacity"), &fade)?;
+            Ok(())
+        };
+        let Some((left, right)) = spot else {
+            return fade(0.0, 160);
+        };
+        let reach = (LIGHT_REACH * scale).round();
+        let (left, width) = (left - reach, right - left + reach * 2.0);
+        if moves && was_on {
+            visual.StartAnimation(h!("Offset.X"), &GLIDES.scalar_to(&c, left)?)?;
+            visual.StartAnimation(h!("Size.X"), &GLIDES.scalar_to(&c, width)?)?;
+            light
+                .outline
+                .StartAnimation(h!("Size.X"), &GLIDES.scalar_to(&c, width)?)?;
+        } else {
+            visual.StopAnimation(h!("Offset.X"))?;
+            visual.StopAnimation(h!("Size.X"))?;
+            light.outline.StopAnimation(h!("Size.X"))?;
+            let tall = light.outline.Size()?.Y;
+            let top = visual.Offset()?.Y;
+            visual.SetOffset(Vector3::new(left, top, 0.0))?;
+            visual.SetSize(Vector2::new(width, tall))?;
+            light.outline.SetSize(Vector2::new(width, tall))?;
+        }
+        fade(1.0, 110)
     }
 
     #[expect(

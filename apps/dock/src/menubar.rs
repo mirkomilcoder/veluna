@@ -96,26 +96,33 @@ pub use shelf_panel::ShelfDrag;
 pub use status_menu::StatusMenu;
 
 // Logical pixels.
-const HEIGHT: f32 = 28.0;
-const SIDE_MARGIN: f32 = 14.0;
+// As in the design: capsules of 34 with a little air above and below.
+const HEIGHT: f32 = 42.0;
+const SIDE_MARGIN: f32 = 10.0;
 const ITEM_GAP: f32 = 16.0;
 /// The capsules the items stand in: how far they reach past them, how far
 /// they stay from the bar's edges, and from each other.
-const PILL_PAD: f32 = 11.0;
-const PILL_INSET: f32 = 2.0;
-const PILL_APART: f32 = 6.0;
+const PILL_PAD: f32 = 15.0;
+const PILL_INSET: f32 = 4.0;
+const PILL_APART: f32 = 9.0;
+/// The light under the pointer: how far it stays inside its capsule, and how
+/// far it reaches past the item.
+const LIGHT_INSET: f32 = 3.0;
+const LIGHT_REACH: f32 = 9.0;
+/// The bar's text beside its usual size.
+const TEXT: f32 = 13.5 / 13.0;
 /// Left margin and spacing for the system-menu icon before the app's name,
 /// tuned to match macOS's Apple menu spacing (issue #177).
-const ICON_MARGIN: f32 = 24.0;
+const ICON_MARGIN: f32 = 25.0;
 const ICON_PRESSED_INSET: f32 = 9.0;
 /// The hollow circle before the app's name: its size, the thickness of its
 /// line and the room after it.
 const CIRCLE: f32 = 12.0;
 const CIRCLE_LINE: f32 = 1.5;
-const CIRCLE_GAP: f32 = 17.0;
+const CIRCLE_GAP: f32 = 11.0;
 /// The other looks' sizes: Windows' squares, with the room between them, and
 /// the user's picture.
-const SQUARES: f32 = 21.0;
+const SQUARES: f32 = 25.0;
 const PICTURE: f32 = 16.0;
 /// Pixels read from the user's picture, enough for any scale.
 const PICTURE_PIXELS: u32 = 64;
@@ -198,7 +205,7 @@ const HIDE_ANIMATION_DONE: u32 = WM_APP + 29;
 const ISLAND_SINGLE_WIDTH: f32 = 145.0;
 pub(crate) const ISLAND_EXPANDED_WIDTH: f32 = 440.0;
 const ISLAND_ROW_HEIGHT: f32 = 118.0;
-const BUBBLE_VERTICAL_INSET: f32 = 2.5;
+const BUBBLE_VERTICAL_INSET: f32 = 4.0;
 const BUBBLE_MUSIC_WIDTH: f32 = 164.0;
 const BUBBLE_PROVIDER_WIDTH: f32 = 62.0;
 const BUBBLE_USAGE_PADDING: f32 = 16.0;
@@ -292,6 +299,8 @@ pub struct MenuBarWidgets {
     pub music_visualizer: bool,
     /// The notification bell at the right end (`Config::menu_bar_notifications`).
     pub notifications: bool,
+    /// Every sign on the right (`Config::menu_bar_extras`).
+    pub extras: bool,
     /// CPU, memory and network speed (`Config::menu_bar_system_monitor`).
     pub system_monitor: bool,
     /// A circle before the app's name (`Config::menu_bar_circle`).
@@ -351,6 +360,7 @@ impl Default for MenuBarWidgets {
             island_hover_expand: false,
             music_visualizer: false,
             notifications: false,
+            extras: false,
             system_monitor: false,
             circle: true,
             circle_menu: true,
@@ -414,6 +424,8 @@ struct Look {
     tint: Option<[u8; 3]>,
     /// The wallpaper its glass is made of (see `wall`); 0 for Windows' blur.
     wall: u32,
+    /// The living wallpaper draws the bar's glass (see `glass_board`).
+    living: bool,
     /// The app in front is on another display: its name shows dimmed here,
     /// as macOS does on the menu bars of the other displays.
     dim_app: bool,
@@ -478,6 +490,14 @@ fn animate_scale(c: &Compositor, visual: &Visual, keys: &[(f32, f32)]) -> Result
     animation.SetDuration(icon_time())?;
     visual.StartAnimation(h!("Scale"), &animation)?;
     Ok(())
+}
+
+/// The light under the pointer. One for the whole bar: it glides from item to
+/// item instead of blinking on and off.
+struct HoverLight {
+    visual: ShapeVisual,
+    outline: CompositionRoundedRectangleGeometry,
+    on: Option<Action>,
 }
 
 /// Behind a button whose panel is open.
@@ -1059,6 +1079,10 @@ pub struct MenuBar {
     triggers_span: Span,
     /// Where the live island (`crate::live`) stands, or the song's it goes under.
     live_span: Span,
+    /// Where each item is drawn, and the light that glides to the one under
+    /// the pointer.
+    spots: Vec<(f32, f32, Action)>,
+    light: Option<HoverLight>,
     /// The AI capsules apart from the island; empty without them.
     usage_span: Span,
     /// The shelf's capsule beside the island; empty while it holds nothing.

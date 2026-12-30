@@ -381,6 +381,7 @@ impl App {
             island_hover_expand: self.config.menu_bar_island_hover_expand,
             music_visualizer: self.config.menu_bar_music_visualizer,
             notifications: self.config.menu_bar_notifications,
+            extras: self.config.menu_bar_extras,
             system_monitor: self.config.menu_bar_system_monitor,
             circle: self.config.menu_bar_circle,
             circle_menu: self.config.menu_bar_circle_menu,

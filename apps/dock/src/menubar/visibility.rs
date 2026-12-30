@@ -338,6 +338,13 @@ impl MenuBar {
             self.catch_closing_panel(gfx)?;
         }
         self.update_status_tip(gfx, x, y);
+        let bar = (self.bounds.bottom - self.bounds.top) as f32;
+        let under = self
+            .zones
+            .iter()
+            .find(|(left, right, _)| (0.0..bar).contains(&y) && x >= *left && x < *right)
+            .map(|zone| zone.2);
+        self.light_up(under, true)?;
         self.update_island_hover(x, y)?;
         self.hover(gfx, true)
     }
