@@ -30,12 +30,13 @@ use windows::{
 use windows_numerics::{Vector2, Vector3};
 
 /// How the island grows, with a little life, and how it draws back in.
-const GROWS: Curve = curve(0.40, 0.80);
+const GROWS: Curve = curve(0.44, 0.78);
 const SHRINKS: Curve = curve(0.34, 1.0);
 
 use crate::{
     motion::{Curve, curve},
     gfx::{Gfx, Ink},
+    glass_board::{self, Shape, Slot},
     menubar::paint::rgba,
     overlay::{Event, Overlay, Pen, white},
 };
@@ -54,10 +55,12 @@ const CANVAS: f32 = 420.0;
 const TOP: f32 = 4.0;
 /// A notch hangs from the edge of the screen: this much of it is above.
 const ABOVE: f32 = 40.0;
-const IDLE: (f32, f32) = (78.0, 20.0);
-const HOVERED: (f32, f32) = (92.0, 22.0);
-const COUNTING: (f32, f32) = (94.0, 21.0);
-const PILL_HEIGHT: f32 = 38.0;
+const IDLE: (f32, f32) = (122.0, 34.0);
+const HOVERED: (f32, f32) = (130.0, 34.0);
+const COUNTING: (f32, f32) = (112.0, 34.0);
+const PILL_HEIGHT: f32 = 34.0;
+/// The round of colours before the word.
+const ORB: f32 = 16.0;
 const CARD: (f32, f32) = (372.0, 208.0);
 const MINUTES: [u32; 4] = [5, 15, 25, 60];
 
@@ -111,9 +114,21 @@ impl Activity {
         }
     }
 
+    /// The light it throws on the wallpaper; none for what is no news.
+    fn glow(&self) -> [f32; 4] {
+        match self {
+            Self::Charging(_) => [0.22, 1.0, 0.5, 0.85],
+            Self::LowBattery(_) | Self::Offline => [1.0, 0.2, 0.2, 0.7],
+            Self::TimerDone => [1.0, 0.62, 0.2, 0.85],
+            Self::Update(_) => [0.55, 0.5, 1.0, 0.6],
+            Self::Bluetooth(true) | Self::Online(_) => [0.35, 0.6, 1.0, 0.45],
+            _ => [0.0; 4],
+        }
+    }
+
     fn width(&self) -> f32 {
         match self {
-            Self::Volume(..) => 250.0,
+            Self::Volume(..) => 320.0,
             Self::Input(_) => 116.0,
             Self::Update(_) => 344.0,
             Self::Online(_) | Self::Offline | Self::Bluetooth(_) => 184.0,
@@ -215,6 +230,22 @@ impl Place {
         if self.hangs() { 0.0 } else { TOP }
     }
 
+    /// The same place on the primary screen, for the wallpaper to draw the
+    /// island's shadow and light around.
+    fn shape(&self, (width, height): (f32, f32), radius: f32) -> Shape {
+        let above = if self.hangs() { ABOVE } else { 0.0 };
+        Shape {
+            left: self.at as f32 - (CANVAS * self.scale).round() * self.align + self.left(width),
+            top: self.bar.top as f32 + ((self.top() - above) * self.scale).round(),
+            width: (width * self.scale).round(),
+            height: ((height + above) * self.scale).round(),
+            radius: radius * self.scale,
+            frost: 2.0,
+            black: 1.0,
+            springs: 1.0,
+        }
+    }
+
     /// How far a shape `width` wide is from the left of the canvas, in pixels.
     fn left(&self, width: f32) -> f32 {
         ((CANVAS - width) * self.scale * self.align).round()
@@ -227,6 +258,8 @@ pub enum Outcome {
     /// The screens changed: made again at the next reading.
     Gone,
     Install,
+    /// Open the search, which also answers.
+    Ask,
 }
 
 pub struct LiveIsland {
@@ -353,6 +386,7 @@ impl LiveIsland {
             if moved {
                 self.attach()?;
                 self.jump(self.size())?;
+                self.light(self.size());
                 if self.scene != Scene::Hidden {
                     self.draw(gfx, false)?;
                 }
@@ -403,6 +437,7 @@ impl LiveIsland {
             return Ok(());
         }
         self.told = Some(Instant::now());
+        glass_board::burst();
         self.timer(BACK, (activity.seconds() * 1000.0) as u32);
         self.show(gfx, Scene::Pill(activity))
     }
@@ -469,6 +504,7 @@ impl LiveIsland {
         } else {
             self.timer(SHRINK, 620);
         }
+        self.light(after);
         if self.scene == Scene::Hidden {
             self.stop(SHRINK);
             self.fit();
@@ -479,6 +515,25 @@ impl LiveIsland {
             self.spring(after)?;
         }
         self.draw(gfx, !same)
+    }
+
+    /// Tells the wallpaper where the island goes and what light it gives.
+    /// While a song's island has the place, that is the bar's to tell.
+    fn light(&self, size: (f32, f32)) {
+        if self.place.taken {
+            return;
+        }
+        let shown = self.scene != Scene::Hidden && self.place.visible;
+        glass_board::set(
+            Slot::Island,
+            shown.then(|| self.place.shape(size, self.radius(size.1))),
+        );
+        let [red, green, blue, strength] = match &self.scene {
+            Scene::Pill(activity) => activity.glow(),
+            Scene::Breath => [0.42, 0.68, 1.0, 0.85],
+            _ => [0.0; 4],
+        };
+        glass_board::glow([red, green, blue], strength);
     }
 
     fn jump(&self, (width, height): (f32, f32)) -> Result<()> {
@@ -632,21 +687,53 @@ impl LiveIsland {
     fn draw_idle(&self, pen: &Pen, size: (f32, f32)) -> Result<()> {
         let middle = pen.px(size.1 / 2.0);
         let Some(ends) = self.ends else {
+            let word = pen.text(
+                crate::strings::island(crate::strings::IslandWord::Ask),
+                13.5,
+                true,
+                size.0 - 44.0,
+            )?;
+            let (orb, gap) = (pen.px(ORB), pen.px(9.0));
+            let left = ((pen.px(size.0) - orb - gap - word.width) / 2.0).max(pen.px(8.0));
+            let side = (orb * orb::GLOW).round();
+            let picture = pen.gfx.icon_brush(&orb::image(side as u32), side as u32)?;
+            let round = pen.gfx.compositor.CreateSpriteVisual()?;
+            round.SetBrush(&picture)?;
+            round.SetSize(Vector2::new(side, side))?;
+            round.SetCenterPoint(Vector3::new(side / 2.0, side / 2.0, 0.0))?;
+            round.SetOffset(Vector3::new(
+                (left + orb / 2.0 - side / 2.0).round(),
+                (middle - side / 2.0).round(),
+                0.0,
+            ))?;
+            pen.layers.InsertAtTop(&round)?;
+            // It wakes up under the pointer, and costs nothing otherwise.
+            if self.scene == (Scene::Idle { hovered: true }) && system::animations_enabled() {
+                let c = &pen.gfx.compositor;
+                let turn = c.CreateScalarKeyFrameAnimation()?;
+                turn.InsertKeyFrameWithEasingFunction(1.0, 360.0, &c.CreateLinearEasingFunction()?)?;
+                turn.SetDuration(TimeSpan { Duration: 2_600 * 10_000 })?;
+                turn.SetIterationBehavior(
+                    windows::UI::Composition::AnimationIterationBehavior::Forever,
+                )?;
+                round.StartAnimation(h!("RotationAngleInDegrees"), &turn)?;
+            }
+            pen.put(&word, left + orb + gap, middle)?;
             if self.awake {
-                let cup = pen.gfx.glyph_brush(&[(quick::CUP, 1.0)], pen.scale * 0.72, Ink::Light)?;
-                pen.put(&cup, pen.px(11.0), middle)?.SetOpacity(0.8)?;
+                let cup = pen.gfx.glyph_brush(&[(quick::CUP, 1.0)], pen.scale * 0.62, Ink::Light)?;
+                pen.put(&cup, pen.px(size.0 - 5.0) - cup.width, middle)?.SetOpacity(0.7)?;
             }
             return Ok(());
         };
         pen.boxed(
-            (pen.px(10.0), middle - pen.px(4.0), pen.px(8.0), pen.px(8.0)),
+            (pen.px(15.0), middle - pen.px(4.0), pen.px(8.0), pen.px(8.0)),
             pen.px(4.0),
             ORANGE,
             None,
         )?;
         let left = ends.saturating_duration_since(Instant::now());
-        let time = pen.text(&remaining(left), 12.0, true, size.0)?;
-        pen.put(&time, pen.px(size.0 - 11.0) - time.width, middle)?;
+        let time = pen.text(&remaining(left), 13.5, true, size.0)?;
+        pen.put(&time, pen.px(size.0 - 15.0) - time.width, middle)?;
         Ok(())
     }
 
@@ -742,6 +829,16 @@ impl LiveIsland {
                 _ => {}
             },
             Event::Click(x, y) => return self.click(gfx, x, y),
+            // The card with the clock and the timers, whatever a click does.
+            Event::Menu(..) => {
+                self.stop(BACK);
+                let scene = if self.scene == Scene::Card {
+                    return self.rest(gfx).map(|()| Outcome::Stay);
+                } else {
+                    Scene::Card
+                };
+                self.show(gfx, scene)?;
+            }
         }
         Ok(Outcome::Stay)
     }
@@ -778,6 +875,11 @@ impl LiveIsland {
             self.stop(BREATHED);
             self.rest(gfx)?;
             return Ok(Outcome::Stay);
+        }
+        // At rest it says what a click does; a running timer opens its card.
+        if matches!(self.scene, Scene::Idle { .. }) && self.ends.is_none() {
+            self.stop(OPEN);
+            return Ok(Outcome::Ask);
         }
         if self.scene != Scene::Card {
             self.stop(BACK);
@@ -831,7 +933,7 @@ impl LiveIsland {
 
 /// A white glyph on a round of color, as iOS marks each kind of activity.
 fn badge(pen: &Pen, left: f32, middle: f32, glyph: char, color: Color) -> Result<f32> {
-    let side = pen.px(26.0);
+    let side = pen.px(24.0);
     pen.boxed(
         (left, (middle - side / 2.0).round(), side, side),
         side / 2.0,
@@ -853,7 +955,7 @@ fn draw_pill(
 ) -> Result<Vec<(Hit, (f32, f32, f32, f32))>> {
     let px = |value: f32| pen.px(value);
     let middle = (px(height) / 2.0).round();
-    let (left, right) = (px(6.0), px(width - 16.0));
+    let (left, right) = (px(5.0), px(width - 15.0));
     let labelled = |glyph, color, text: &str| -> Result<()> {
         let end = badge(pen, left, middle, glyph, color)?;
         let label = pen.text(text, 13.0, true, width - 48.0)?;
@@ -990,6 +1092,8 @@ mod tests {
     }
 }
 
+#[path = "live/orb.rs"]
+mod orb;
 #[path = "live/quick.rs"]
 mod quick;
 

@@ -12,7 +12,22 @@ use crate::{
 impl App {
     /// After every event: compares the bar's last readings, asks nothing.
     pub(super) fn sync_live(&mut self) -> Result<()> {
+        if self.config.live_wallpaper {
+            crate::glass_board::listen(super::lifecycle::main_window());
+        }
         self.wallpaper.keep(self.config.live_wallpaper);
+        // The wallpaper began or ended, or its light turned into another: the
+        // bar, the Dock and the icons go with it.
+        static SEEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+        let seen = usize::from(crate::glass_board::draws())
+            | crate::living_tiles::look(&self.config).map_or(0, |look| look + 1) << 1;
+        if SEEN.swap(seen, std::sync::atomic::Ordering::Relaxed) != seen {
+            let gfx = self.gfx.clone();
+            if let Some(bar) = &mut self.menubar {
+                bar.wall_read(&gfx)?;
+            }
+            self.glass_changed()?;
+        }
         crate::desktop_menu::set_enabled(self.config.desktop_menu, super::lifecycle::main_window());
         let seen = self
             .menubar
@@ -59,6 +74,7 @@ impl App {
             Outcome::Stay => {}
             Outcome::Gone => self.live = None,
             Outcome::Install => crate::update::install(),
+            Outcome::Ask => crate::search_worker::open(),
         }
         Ok(true)
     }

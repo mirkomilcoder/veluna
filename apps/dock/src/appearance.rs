@@ -74,6 +74,16 @@ pub fn menu_bar() -> Look {
     look_of(decode_menu_bar(MENU_BAR_CHOICE.load(Ordering::Relaxed)).unwrap_or(dock))
 }
 
+/// The look of what lies on the living wallpaper's glass, which is always dark
+/// enough for white signs, whatever Windows' own theme is.
+#[must_use]
+pub fn over_living(look: Look) -> Look {
+    Look {
+        light: look.light && !crate::glass_board::draws(),
+        ..look
+    }
+}
+
 /// Whether the dock's menus and labels are drawn light, with dark content.
 #[must_use]
 pub fn light() -> bool {

@@ -399,7 +399,7 @@ impl App {
             edge,
             top_inset: self.menu_bar_inset(monitor.screen, edge),
             scale: monitor.scale,
-            look: crate::appearance::current(),
+            look: crate::appearance::over_living(crate::appearance::current()),
             bin_full: self.bin_full,
             auto_hide: self.config.auto_hide,
             smart_hide: self.config.smart_hide,
@@ -931,6 +931,10 @@ impl App {
             visible: on_screen,
         })?;
 
+        self.lend_plate(on_screen, slide)?;
+        let Some(stage) = &self.stage else {
+            return Ok(());
+        };
         let visible = !self.fullscreen;
         let window_width = (stage.window_zone.right - stage.window_zone.left) as f32;
         let window_height = (stage.window_zone.bottom - stage.window_zone.top) as f32;
@@ -961,6 +965,48 @@ impl App {
         self.sync_weather();
         self.render_dock_mirrors()?;
         Ok(())
+    }
+
+    /// Tells the living wallpaper where the Dock's plate is, so that it draws
+    /// its glass, and leaves out ours while it does.
+    fn lend_plate(&self, on_screen: bool, slide: f32) -> Result<()> {
+        use crate::glass_board::{self, Shape, Slot};
+        let Some(stage) = &self.stage else {
+            return Ok(());
+        };
+        // It lies on the primary display, and only translucent glass is lent.
+        let screen = primary_monitor().map(|monitor| monitor.screen);
+        let lent = on_screen
+            && glass_board::draws()
+            && screen == Some(stage.key.screen)
+            && stage.key.look.glass.is_translucent();
+        let (plate, radius) = stage.scene.plate();
+        let (slide_x, slide_y) = stage.window_frame.outward(slide);
+        glass_board::unit(stage.scale);
+        glass_board::set(
+            Slot::Dock,
+            lent.then(|| Shape {
+                left: (stage.window_zone.left - stage.key.screen.left) as f32 + plate.x + slide_x,
+                top: (stage.window_zone.top - stage.key.screen.top) as f32 + plate.y + slide_y,
+                width: plate.width,
+                height: plate.height,
+                radius,
+                frost: 9.0,
+                black: 0.0,
+                springs: 0.0,
+            }),
+        );
+        stage
+            .scene
+            .set_living(lent && glass_board::shows(Slot::Dock))
+    }
+
+    /// The wallpaper began or ceased to draw the Dock's glass, or a window
+    /// came between them.
+    pub(super) fn glass_changed(&mut self) -> Result<()> {
+        // The look itself changes with it: signs on living glass are white.
+        self.refresh()?;
+        self.render()
     }
 }
 

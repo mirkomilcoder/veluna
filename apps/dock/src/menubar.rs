@@ -206,7 +206,7 @@ const ISLAND_SINGLE_WIDTH: f32 = 145.0;
 pub(crate) const ISLAND_EXPANDED_WIDTH: f32 = 440.0;
 const ISLAND_ROW_HEIGHT: f32 = 118.0;
 const BUBBLE_VERTICAL_INSET: f32 = 4.0;
-const BUBBLE_MUSIC_WIDTH: f32 = 164.0;
+const BUBBLE_MUSIC_WIDTH: f32 = 236.0;
 const BUBBLE_PROVIDER_WIDTH: f32 = 62.0;
 const BUBBLE_USAGE_PADDING: f32 = 16.0;
 const PANEL_GAP: f32 = 5.0;
@@ -342,12 +342,11 @@ pub struct MenuBarWidgets {
 
 impl MenuBarWidgets {
     /// Which end of its place the live island keeps: 0 left, 1 right. Left to
-    /// itself a notch hangs in the middle and a bubble floats by the icons,
-    /// as the song's does.
+    /// itself it is in the middle, as the song's is.
     fn live_align(&self) -> f32 {
         match (self.island_position, self.island_style) {
             (IslandPosition::Left, _) => 0.0,
-            (IslandPosition::Right, _) | (IslandPosition::Auto, IslandStyle::Bubble) => 1.0,
+            (IslandPosition::Right, _) => 1.0,
             _ => 0.5,
         }
     }

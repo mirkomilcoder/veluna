@@ -1,6 +1,6 @@
 //! DPI/theme-aware icon and label cache; bounded shell asset delivery.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use veluna_config::{ExplorerIcon, IconPlate, StartIcon};
 use veluna_core::frame::DockEdge;
 use veluna_shell::{icons::IconImage, recycle_bin, tracker};
@@ -90,6 +90,11 @@ impl App {
         // Clear glass tiles: what is behind the Dock shows through them.
         let clear = self.config.icon_tiles
             && self.config.icon_tile_style == veluna_config::IconTileStyle::Glass;
+        // Over the living wallpaper they are of its own glass instead.
+        let living = crate::living_tiles::look(&self.config);
+        if let Some(look) = living {
+            crate::living_tiles::share(look);
+        }
         for entry in entries {
             // A separator is a line: no icon, no name.
             let Some(id) = entry.id.as_ref().filter(|_| entry.role != Role::Separator) else {
@@ -199,7 +204,20 @@ impl App {
                 };
                 let glass =
                     (clear && self.config.start_icon == StartIcon::Tile).then_some(inset);
+                let living = living.filter(|_| self.config.start_icon == StartIcon::Tile);
+                let glass = glass.filter(|_| living.is_none());
                 let icon = match self.config.start_icon {
+                    StartIcon::Tile if living.is_some() => living
+                        .and_then(|look| {
+                            crate::living_tiles::sign(
+                                look,
+                                veluna_shell::living_icons::Sign::Veluna,
+                                wanted,
+                                self.config.icon_tile_scale,
+                            )
+                        })
+                        .context("no picture")
+                        .and_then(|icon| self.gfx.icon_brush(&icon, wanted)),
                     StartIcon::Tile if clear => self.gfx.start_glass_brush(
                         wanted,
                         self.config.icon_tile_scale,
@@ -250,13 +268,30 @@ impl App {
                     } else {
                         None
                     };
+                    // Glass has no pixels of its own to run out of: it is made at
+                    // the size it is seen, however small the logo is.
+                    let living = living.filter(|_| self.config.icon_plate(id).is_none());
+                    let side = if living.is_some() { wanted } else { side };
+                    let tiled_icon = |side: u32| match (living, glyph) {
+                        (Some(look), Some(glyph)) => crate::living_tiles::icon(
+                            look,
+                            id,
+                            variant == recycle_bin::FULL,
+                            image,
+                            &glyph,
+                            side,
+                            self.config.icon_tile_scale,
+                        ),
+                        _ => tiled_icon(&self.config, id, image, glyph, side),
+                    };
                     if self.config.icon_tiles && self.rest_side < side {
-                        rest = tiled_icon(&self.config, id, image, glyph, self.rest_side)
+                        rest = tiled_icon(self.rest_side)
                             .and_then(|icon| self.gfx.icon_brush(&icon, self.rest_side).ok())
                             .map(|brush| (brush, self.rest_side));
                     }
-                    let tiled = tiled_icon(&self.config, id, image, glyph, side);
+                    let tiled = tiled_icon(side);
                     if clear
+                        && living.is_none()
                         && self.config.icon_plate(id).is_none()
                         && glyph.is_some_and(|glyph| {
                             crate::tiles::shows_through(image, &glyph, crate::tiles::Style::Glass)
@@ -291,6 +326,7 @@ impl App {
                 },
             );
         }
+        crate::living_tiles::rest();
         self.assets
             .retain(|id, _| entries.iter().any(|entry| entry.id.as_ref() == Some(id)));
         self.glyphs
@@ -325,6 +361,7 @@ impl App {
                 crate::tiles::Style::of(&self.config),
                 self.config.icon_tile_scale,
                 self.config.icon_tile_colors.clone(),
+                crate::living_tiles::look(&self.config),
             )
         })
     }
@@ -371,7 +408,7 @@ fn retiled(
 ) -> Option<std::collections::BTreeSet<String>> {
     let (before, after) = (before?, after?);
     // Another style or tile scale changes every tile.
-    if before.0 != after.0 || before.1 != after.1 {
+    if before.0 != after.0 || before.1 != after.1 || before.3 != after.3 {
         return None;
     }
     let lower = |tiles: &super::IconTiles| -> std::collections::BTreeMap<String, String> {
@@ -433,7 +470,7 @@ mod tests {
                 .iter()
                 .map(|(id, tile)| ((*id).to_owned(), (*tile).to_owned()))
                 .collect();
-            (crate::tiles::Style::Light, scale, colors)
+            (crate::tiles::Style::Light, scale, colors, None)
         };
         let before = tiles(100, &[("A.exe", "#ff0000"), ("b.exe", "none")]);
         let after = tiles(100, &[("a.exe", "#ff0000"), ("c.exe", "#00ff00")]);

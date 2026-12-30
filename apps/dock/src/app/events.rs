@@ -888,9 +888,11 @@ pub fn menu_bar_island_hover_tick() {
 }
 
 pub fn menu_bar_wall_read() {
-    with_app("menu bar glass", |app| match &mut app.menubar {
-        Some(bar) => bar.wall_read(&app.gfx),
-        None => Ok(()),
+    with_app("menu bar glass", |app| {
+        if let Some(bar) = &mut app.menubar {
+            bar.wall_read(&app.gfx)?;
+        }
+        Ok(())
     });
 }
 
@@ -1009,6 +1011,10 @@ pub(super) unsafe extern "system" fn wndproc(
             // This is Windows' actual pointer activation negotiation. Preserve
             // the button message so the same click also opens the chosen app.
             return LRESULT(if activate { MA_ACTIVATE } else { MA_NOACTIVATE } as isize);
+        }
+        crate::glass_board::CHANGED => {
+            menu_bar_wall_read();
+            with_app("living glass", App::glass_changed);
         }
         ASSETS_READY => {
             // SAFETY: Coalesce background results on this UI window.

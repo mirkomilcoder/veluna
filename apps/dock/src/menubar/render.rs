@@ -37,7 +37,9 @@ use super::{
         island_providers, island_surface, move_triggers, panel_span, popup_surface,
         prepare_bubble_music, prepare_notch_music_width, track_title, trigger_layout_sized,
     },
-    merged::{MergedClip, Reveal, content_span, merged_span, merged_surface, tint_of, tint_panel},
+    merged::{
+        MergedClip, Reveal, content_span, merged_span, merged_surface, tint_of, tint_panel, vivid,
+    },
     paint::{add_rounded_box, add_visual, retained_rounded_box, rgba},
     pressed_fill,
     usage_capsules::{draw_groups, draw_ring_usage, groups_width, resize_usage, usage_groups},
@@ -1089,6 +1091,40 @@ impl MenuBar {
         Ok(())
     }
 
+    /// The wallpaper draws the shadow of the song's island and the light its
+    /// cover throws on the silk.
+    fn light_island(&self, look: &Look, bar_height: f32, style: IslandStyle) {
+        use crate::glass_board::{self, Shape, Slot};
+        let px = |logical: f32| (logical * look.scale).round();
+        let (inset, above) = match style {
+            IslandStyle::Bubble => (px(PILL_INSET), 0.0),
+            IslandStyle::Notch => (0.0, px(40.0)),
+        };
+        let height = bar_height - inset * 2.0;
+        glass_board::set(
+            Slot::Island,
+            Some(Shape {
+                left: self.triggers_span.left,
+                top: inset - above,
+                width: self.triggers_span.width(),
+                height: height + above,
+                radius: height / 2.0,
+                frost: 2.0,
+                black: 1.0,
+                springs: 1.0,
+            }),
+        );
+        let Some(track) = &look.track else {
+            return glass_board::glow([0.0; 3], 0.0);
+        };
+        let palette = crate::gfx::media::cover_palette_index(track_title(track), &track.artist);
+        let color = vivid(
+            track.artwork.as_deref(),
+            Some(crate::gfx::media::cover_palette_color(palette)),
+        );
+        glass_board::glow(color, if track.playing { 0.85 } else { 0.22 });
+    }
+
     /// The island itself: music, and AI usage unless it is `separate`.
     #[expect(
         clippy::too_many_arguments,
@@ -1197,7 +1233,7 @@ impl MenuBar {
             (IslandStyle::Bubble, IslandPosition::Left) => {
                 move_triggers(triggers, room.left, room.right, 0.0)
             }
-            (IslandStyle::Bubble, IslandPosition::Center) => {
+            (IslandStyle::Bubble, IslandPosition::Center | IslandPosition::Auto) => {
                 move_triggers(triggers, room.left, room.right, width / 2.0)
             }
             _ => triggers,
@@ -1210,6 +1246,9 @@ impl MenuBar {
             left: first.left,
             right: last.right,
         };
+        if look.living {
+            self.light_island(look, bar_height, style);
+        }
         let geometry = IslandGeometry::new(self.triggers_span, 0.0, look);
         let (compact, compact_height, divider_inset) = match style {
             IslandStyle::Notch => (

@@ -25,6 +25,7 @@ pub mod imagery;
 pub mod jumplist;
 pub mod keyboard;
 pub mod launcher;
+pub mod living_icons;
 pub mod log;
 pub mod menu_icon;
 pub mod monitor;

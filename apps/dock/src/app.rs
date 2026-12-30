@@ -641,6 +641,8 @@ type IconTiles = (
     crate::tiles::Style,
     u32,
     std::collections::BTreeMap<String, String>,
+    // The living wallpaper's look, while the tiles are of its glass.
+    Option<usize>,
 );
 
 pub(crate) struct MenuRequest {

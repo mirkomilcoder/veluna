@@ -854,13 +854,15 @@ pub fn run(dock: u32) -> Result<()> {
     let mut glass = Glass::default();
     let mut turn = None;
     let mut drawn = None;
+    let mut covered_pieces = [false; SLOTS];
     loop {
         if let Some((now, wanted)) = board.as_ref().and_then(Board::read) {
             glass = wanted;
             if turn.replace(now).is_none()
                 && let Some(board) = &board
             {
-                board.answer(true, over(&glass, screen, owner));
+                covered_pieces = over(&glass, screen, owner);
+                board.answer(true, covered_pieces);
             }
         }
         let mut message = MSG::default();
@@ -877,7 +879,8 @@ pub fn run(dock: u32) -> Result<()> {
             looked = Instant::now();
             pace_now = pace(refresh).filter(|_| !covered(work));
             if let Some(board) = &board {
-                board.answer(true, over(&glass, screen, owner));
+                covered_pieces = over(&glass, screen, owner);
+                board.answer(true, covered_pieces);
             }
             // SAFETY: A live handle, not waited on.
             if unsafe { windows::Win32::System::Threading::WaitForSingleObject(*dock, 0) }
@@ -905,7 +908,7 @@ pub fn run(dock: u32) -> Result<()> {
             // grows under the pointer while a window covers all the rest.
             let step = last.elapsed().as_secs_f32().min(0.05);
             last = Instant::now();
-            if panes.go(step, &glass) || drawn != turn {
+            if panes.go(step, &glass.seen(covered_pieces)) || drawn != turn {
                 drawn = turn;
                 painter.draw(&scene, &panes, pointer)?;
                 if !painter.present(1)? {
@@ -936,7 +939,7 @@ pub fn run(dock: u32) -> Result<()> {
         }
         scene.go(step, &colors, pointer);
         moved = true;
-        panes.go(step, &glass);
+        panes.go(step, &glass.seen(covered_pieces));
         drawn = turn;
         if let Some(busy) = painter.draw_timed(&scene, &panes, pointer)?
             && let Some(fineness) = weaver.heard(busy, every as f32 / refresh as f32)

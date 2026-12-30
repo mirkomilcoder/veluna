@@ -24,7 +24,7 @@ use windows::{
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, GetWindowRect, HTCLIENT, HTTRANSPARENT, IDC_ARROW, LoadCursorW,
                 MA_NOACTIVATE, PostMessageW, RegisterClassW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, SetCursor, WM_APP, WM_CLOSE,
-                WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+                WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_LBUTTONUP, WM_RBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
                 WM_NCHITTEST, WM_SETCURSOR, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
                 WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
@@ -54,6 +54,8 @@ pub enum Event {
     Move(f32, f32),
     Leave,
     Click(f32, f32),
+    /// The right button.
+    Menu(f32, f32),
     Timer(usize),
     Frame,
     Close,
@@ -171,6 +173,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
         WM_LBUTTONUP => {
             let (x, y) = at();
             Event::Click(x, y)
+        }
+        WM_RBUTTONUP => {
+            let (x, y) = at();
+            Event::Menu(x, y)
         }
         WM_MOUSEMOVE => {
             let mut track = TRACKMOUSEEVENT {

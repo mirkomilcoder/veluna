@@ -765,7 +765,7 @@ pub(super) fn prepare_notch_music_width(
     // left curve inset so the visualizer / title never clips into the right ear.
     let right_pad = if has_usage { px(12.0) } else { px(22.0) };
     let max_text = (px(214.0) - left_pad - side - text_gap - viz_room - right_pad).max(px(18.0));
-    let label = gfx.text_brush_fitted(track_title(track), look.scale, 11.5, true, ink, max_text)?;
+    let label = gfx.text_brush_fitted(track_title(track), look.scale, 13.5, true, ink, max_text)?;
     Ok(
         (left_pad + side + text_gap + label.width + viz_room + right_pad)
             .clamp(px(100.0), px(214.0))
@@ -890,13 +890,19 @@ pub(super) struct BubbleMusic {
     pub(super) visualizer_room: f32,
 }
 
+/// The song's capsule: its cover, and the room around it.
+const BUBBLE_COVER: f32 = 24.0;
+const BUBBLE_LEFT: f32 = 6.0;
+const BUBBLE_GAP: f32 = 10.0;
+const BUBBLE_RIGHT: f32 = 14.0;
+
 pub(super) fn prepare_bubble_music(gfx: &Gfx, look: &Look, track: &Track) -> Result<BubbleMusic> {
     let px = |v: f32| (v * look.scale).round();
     let ink = if look.light { Ink::Dark } else { Ink::Light };
-    let artwork_size = px(18.0);
-    let left_pad = px(10.0);
-    let gap = px(6.0);
-    let right_pad = px(8.0);
+    let artwork_size = px(BUBBLE_COVER);
+    let left_pad = px(BUBBLE_LEFT);
+    let gap = px(BUBBLE_GAP);
+    let right_pad = px(BUBBLE_RIGHT);
     let visualizer_room = if look.widgets.music_visualizer {
         px(VISUALIZER_ROOM)
     } else {
@@ -927,7 +933,9 @@ pub(super) fn bubble_visualizer_room(
     visualizer_room: f32,
 ) -> f32 {
     let px = |v: f32| (v * scale).round();
-    if visualizer_room > 0.0 && width >= px(10.0) + side + visualizer_room + px(8.0) {
+    if visualizer_room > 0.0
+        && width >= px(BUBBLE_LEFT) + side + visualizer_room + px(BUBBLE_RIGHT)
+    {
         visualizer_room
     } else {
         0.0
@@ -950,9 +958,9 @@ pub(super) fn draw_bubble_player(
     let px = |v| geometry.px(v);
     let ink = geometry.ink();
     let side = prepared.artwork_size.min(height).min(width);
-    let left_pad = px(10.0);
-    let gap = px(6.0);
-    let right_pad = px(8.0);
+    let left_pad = px(BUBBLE_LEFT);
+    let gap = px(BUBBLE_GAP);
+    let right_pad = px(BUBBLE_RIGHT);
     // A pill squeezed by a narrow bar drops the bars before the cover.
     let viz_room = bubble_visualizer_room(width, side, geometry.scale, prepared.visualizer_room);
     let text_x = left_pad + side + gap;
@@ -964,7 +972,7 @@ pub(super) fn draw_bubble_player(
         (width - side) / 2.0
     };
     if let Some(cover) = cover {
-        add_visual(
+        let picture = add_visual(
             c,
             layers,
             &cover.cast()?,
@@ -972,8 +980,13 @@ pub(super) fn draw_bubble_player(
             (height - side) / 2.0,
             side,
             side,
-        )?
-        .SetOpacity(if track.playing { 1.0 } else { 0.7 })?;
+        )?;
+        // A small sleeve, not a dot.
+        let sleeve = c.CreateRoundedRectangleGeometry()?;
+        sleeve.SetSize(Vector2::new(side, side))?;
+        sleeve.SetCornerRadius(Vector2::new(px(8.0), px(8.0)))?;
+        picture.SetClip(&c.CreateGeometricClipWithGeometry(&sleeve)?)?;
+        picture.SetOpacity(if track.playing { 1.0 } else { 0.7 })?;
     }
     if show_title {
         let fitted;
@@ -983,7 +996,7 @@ pub(super) fn draw_bubble_player(
             fitted = gfx.text_brush_fitted(
                 track_title(track),
                 geometry.scale,
-                11.5,
+                13.5,
                 true,
                 ink,
                 max_label_width,

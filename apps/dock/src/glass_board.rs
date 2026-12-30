@@ -36,6 +36,7 @@ use windows::{
 #[repr(usize)]
 pub enum Slot {
     Island = 0,
+    /// The focus timer's drop beside a song's island.
     Beside = 1,
     App = 2,
     Status = 3,
@@ -75,8 +76,8 @@ pub struct Glass {
     pub unit: f32,
     /// Goes up when something opens or closes: drops reach for each other.
     pub bursts: u32,
-    /// The dock's windows to tell when the answer changes.
-    pub tell: [isize; 2],
+    /// The dock's window to tell when the answer changes.
+    pub tell: isize,
 }
 
 /// The answer's lowest bit: the wallpaper draws glass at all. The bit of slot
@@ -91,7 +92,7 @@ struct Memory {
     glass: UnsafeCell<Glass>,
 }
 
-/// Told to the windows in `Glass::tell`, as the bar's `WALL_READ`.
+/// Told to the window in `Glass::tell`.
 pub const CHANGED: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 58;
 
 pub struct Board {
@@ -110,6 +111,19 @@ unsafe impl Sync for Board {}
 
 fn name(kind: &str, dock: u32) -> HSTRING {
     format!("Local\\Veluna.Glass.{kind}.{dock}").into()
+}
+
+impl Glass {
+    /// Without the pieces a window lies over.
+    pub fn seen(&self, covered: [bool; SLOTS]) -> Self {
+        let mut seen = *self;
+        for (shape, covered) in seen.shapes.iter_mut().zip(covered) {
+            if covered {
+                *shape = Shape::default();
+            }
+        }
+        seen
+    }
 }
 
 impl Board {
@@ -209,13 +223,16 @@ impl Board {
         if self.memory().answer.swap(answer, Ordering::AcqRel) == answer {
             return;
         }
-        if let Some((_, glass)) = self.read() {
-            for window in glass.tell.into_iter().filter(|window| *window != 0) {
-                // SAFETY: Posting to a window that is gone fails harmlessly.
-                let _ = unsafe {
-                    PostMessageW(Some(HWND(window as *mut _)), CHANGED, WPARAM(1), LPARAM(0))
-                };
-            }
+        if let Some((_, glass)) = self.read().filter(|(_, glass)| glass.tell != 0) {
+            // SAFETY: Posting to a window that is gone, or none, fails harmlessly.
+            let _ = unsafe {
+                PostMessageW(
+                    Some(HWND(glass.tell as *mut _)),
+                    CHANGED,
+                    WPARAM(1),
+                    LPARAM(0),
+                )
+            };
         }
     }
 }
@@ -255,8 +272,8 @@ pub fn unit(pixels: f32) {
     change(|glass| glass.unit = pixels);
 }
 
-pub fn listen(place: usize, window: HWND) {
-    change(|glass| glass.tell[place] = window.0 as isize);
+pub fn listen(window: HWND) {
+    change(|glass| glass.tell = window.0 as isize);
 }
 
 pub fn set(slot: Slot, shape: Option<Shape>) {

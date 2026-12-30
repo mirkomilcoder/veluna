@@ -42,6 +42,7 @@ mod glass_board;
 mod group_view;
 mod guard;
 mod live;
+mod living_tiles;
 mod mascot;
 mod media;
 mod menu;

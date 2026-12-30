@@ -1623,6 +1623,10 @@ pub struct Scene {
     indicator_size: f32,
     indicator_y: f32,
     frames: [Visual; 3],
+    /// The wallpaper draws the plate: ours is out of sight.
+    living: Cell<bool>,
+    /// The plate in the window, as last placed.
+    plate: Cell<Rect>,
     outline: CompositionRoundedRectangleGeometry,
     rim_geometry: CompositionRoundedRectangleGeometry,
     bevel: Option<(CompositionRoundedRectangleGeometry, f32)>,
@@ -1673,6 +1677,22 @@ impl Scene {
     /// (fullscreen hide and reveal) and may not draw another frame on an idle dock.
     pub fn set_shimmer_visible(&self, visible: bool) -> Result<()> {
         apply_shimmer(self.shimmer.as_ref(), visible)
+    }
+
+    /// Whether the living wallpaper draws the plate instead of the compositor.
+    pub fn set_living(&self, living: bool) -> Result<()> {
+        if self.living.replace(living) != living {
+            for frame in &self.frames {
+                frame.SetIsVisible(!living)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The plate in the window's coordinates, as last placed, and how round
+    /// its corners are.
+    pub fn plate(&self) -> (Rect, f32) {
+        (self.plate.get(), self.height * 0.36)
     }
 
     /// Where the slot is drawn now, along the dock, in dock coordinates.
@@ -1844,6 +1864,13 @@ impl Scene {
             indicator_size,
             indicator_y: indicator_y(layout.height, scale),
             frames: [shadow_host.cast()?, glass.cast()?, rim.cast()?],
+            living: Cell::new(false),
+            plate: Cell::new(Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 0.0,
+            }),
             outline,
             rim_geometry,
             bevel,
@@ -2050,6 +2077,7 @@ impl Scene {
             width: fit(state.right - state.left),
             height: self.height,
         });
+        self.plate.set(plate);
         let size = v2(plate.width, plate.height);
         let offset = v3(plate.x, plate.y);
         for frame in &self.frames {
