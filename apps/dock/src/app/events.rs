@@ -1476,6 +1476,15 @@ pub(super) unsafe extern "system" fn wndproc(
                 }))
             });
         }
+        _ if msg == crate::desktop_frame::message() => {
+            let at = POINT {
+                x: i32::from((l.0 & 0xFFFF) as i16),
+                y: i32::from(((l.0 >> 16) & 0xFFFF) as i16),
+            };
+            if let Some(step) = crate::desktop_frame::step(w.0) {
+                with_app("desktop selection", |app| app.on_desktop_frame(step, at));
+            }
+        }
         // A program waits in `ShowWindow` until this returns (`minimize_hook`).
         _ if msg == crate::minimize_hook::message() => {
             with_app("genie", |app| app.on_pre_minimize(w.0 as isize));

@@ -1096,6 +1096,8 @@ pub(crate) struct App {
     switch_keys: Option<veluna_shell::switch_keys::SwitchKeys>,
     switcher: Option<crate::switcher::Switcher>,
     overview: Option<crate::overview::Overview>,
+    /// While icons are chosen by dragging over the desktop.
+    desktop_frame: Option<crate::desktop_frame::Frame>,
     live: Option<crate::live::LiveIsland>,
     wallpaper: crate::wallpaper::Runner,
     /// Windows from the last used on (see `note_use`).

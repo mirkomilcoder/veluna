@@ -16,6 +16,7 @@
 | Win+Tab: oynalarning yumaloq burchagi | `apps/dock/src/overview/veil.rs` |
 | Jonli fonning kichik surati (Win+Tab orqasi uchun) | `apps/dock/src/wallpaper/still.rs` |
 | Shisha ikonkalar: orqasidan fon ko'rinadi, logo o'zgarmaydi | `crates/veluna-shell/src/tiles.rs` dagi `Clear`, `apps/dock/src/scene.rs` dagi `Pane` |
+| Ish stolida chap tugma bilan belgilash: tanlash Explorer ichida, ramka dockda | `crates/veluna-hook` dagi `selecting`, `apps/dock/src/desktop_frame.rs` |
 | Tugmalar | `crates/veluna-shell/src/switch_keys.rs` |
 | Jonli fon: jarayon va chizish | `apps/dock/src/wallpaper.rs` |
 | Jonli fon: ranglar, kun vaqti, V ning harakati | `apps/dock/src/wallpaper/scene.rs`, shader `ipak.hlsl` |

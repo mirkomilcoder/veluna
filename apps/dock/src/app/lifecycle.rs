@@ -400,6 +400,7 @@ pub fn run() -> Result<()> {
             switch_keys: None,
             switcher: None,
             overview: None,
+            desktop_frame: None,
             live: None,
             wallpaper: crate::wallpaper::Runner::default(),
             recent: Vec::new(),
