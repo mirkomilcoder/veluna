@@ -28,7 +28,7 @@ use super::{
     Action, CIRCLE_GAP, CIRCLE_LINE, HEIGHT, HIT_SLOP, ICON_DIP, ICON_MARGIN, ICON_PRESSED_INSET,
     ISLAND_EXPANDED_WIDTH, ITEM_GAP, Island, IslandAction, IslandHit, Look, MONITOR_COLUMN_GAP,
     MONITOR_FONT, MONITOR_TUCK, MenuBar, PANEL_GAP, PANEL_RADIUS, PANEL_SHADOW_MARGIN, PILL_INSET,
-    PILL_PAD, PLAYER_CARD_WIDTH, SIDE_MARGIN, Span, animate_scale,
+    PILL_APART, PILL_PAD, PLAYER_CARD_WIDTH, SIDE_MARGIN, Span, animate_scale,
     controls::{volume_popover_layout, volume_span_under},
     glyph, icon_side,
     island::{
@@ -221,6 +221,9 @@ impl MenuBar {
             Ok(visual)
         };
 
+        // Every item stands in one of three capsules: Veluna and the app in
+        // front, the state of the PC, the time.
+        let mut capsules: Vec<Span> = Vec::with_capacity(3);
         self.zones.clear();
         let mut left_end = px(if look.widgets.circle {
             ICON_MARGIN
@@ -228,6 +231,7 @@ impl MenuBar {
             SIDE_MARGIN
         });
         let slop = px(HIT_SLOP);
+        let left_start = left_end;
         // The right edge of the icon, while it shows.
         let mut icon_end = None;
         self.icon_center = None;
@@ -329,11 +333,18 @@ impl MenuBar {
             }
             self.zones
                 .push((zone_left - slop, left + slop, Action::SystemMonitor));
-            left_end = left + px(ITEM_GAP);
+            left_end = left;
+        }
+        if left_end > left_start {
+            capsules.push(Span {
+                left: left_start - px(PILL_PAD),
+                right: left_end + px(PILL_PAD),
+            });
+            left_end += px(PILL_PAD);
         }
 
         // Right side, from the edge inward.
-        let mut right = width - px(SIDE_MARGIN);
+        let mut right = width - px(SIDE_MARGIN) - px(PILL_PAD);
         let status = look.status;
         // One chosen size for everything here, text included.
         let size = scale * f32::from(look.widgets.icon_size) / 15.0;
@@ -367,8 +378,8 @@ impl MenuBar {
             )?,
             Action::Clock,
         ));
-        // The state of the PC at a glance, together in one capsule.
-        let grouped = items.len();
+        // The time stands apart; all the rest is one capsule.
+        let timed = items.len();
         items.push((
             gfx.control_center_brush(size * 0.82, ink)?,
             Action::QuickSettings,
@@ -437,7 +448,6 @@ impl MenuBar {
             };
             items.push((item, Action::AccessoryIndicator));
         }
-        let grouped = grouped..items.len();
         items.push((symbol(&[(glyph::SEARCH, 1.0)])?, Action::Search));
         if let Some(language) = &look.input {
             items.push((gfx.input_brush(language, size, ink)?, Action::InputLanguage));
@@ -472,13 +482,16 @@ impl MenuBar {
             }
         }
         let mut speaker = None;
-        let mut pill = Span::default();
+        let mut pill = Span {
+            left: right,
+            right: right + px(PILL_PAD),
+        };
         for (index, (item, action)) in items.iter().enumerate() {
-            // Room for the capsule's round ends.
-            if index == grouped.start || index == grouped.end {
-                right -= px(PILL_PAD) - px(3.0);
-            }
-            if index == grouped.start {
+            if index == timed {
+                capsules.push(pill);
+                // From the middle of one item to the next is a gap; between
+                // two capsules it is their round ends and a little air.
+                right = pill.left - px(PILL_APART) - px(PILL_PAD);
                 pill.right = right + px(PILL_PAD);
             }
             // The first item answers up to the corner of the screen.
@@ -500,10 +513,10 @@ impl MenuBar {
                     c,
                     &layers,
                     left - inset,
-                    px(2.0),
+                    px(PILL_INSET),
                     right - left + inset * 2.0,
-                    height - px(4.0),
-                    (height - px(4.0)) / 2.0,
+                    height - px(PILL_INSET) * 2.0,
+                    height / 2.0 - px(PILL_INSET),
                     pressed_fill(look.light),
                     None,
                 )?;
@@ -537,41 +550,41 @@ impl MenuBar {
             if *action != Action::AccessoryIndicator {
                 self.zones.push((left - reach, zone_right + reach, *action));
             }
-            if index + 1 == grouped.end {
-                pill.left = left - px(PILL_PAD);
-            }
+            pill.left = left - px(PILL_PAD);
             right = left - gap;
         }
-        let pill = Tile {
-            left: pill.left,
-            top: px(PILL_INSET),
-            width: pill.width(),
-            height: height - px(PILL_INSET) * 2.0,
-            radius: height / 2.0 - px(PILL_INSET),
-        };
+        capsules.push(pill);
+        right = pill.left - gap;
+        let tiles: Vec<Tile> = capsules
+            .iter()
+            .map(|span| Tile {
+                left: span.left,
+                top: px(PILL_INSET),
+                width: span.width(),
+                height: height - px(PILL_INSET) * 2.0,
+                radius: height / 2.0 - px(PILL_INSET),
+            })
+            .collect();
         if own
-            && let Some(brush) = self.wall.draw(gfx, height, scale, look.tint, &[pill])?
+            && let Some(brush) = self.wall.draw(gfx, height, scale, look.tint, &tiles)?
         {
             let glass = add_visual(c, &layers, &brush.cast()?, 0.0, 0.0, width, height)?;
             layers.Remove(&glass)?;
             layers.InsertAtBottom(&glass)?;
-        } else {
-            let (visual, _) = retained_rounded_box(
-                c,
-                &layers,
-                pill.left,
-                pill.top,
-                pill.width,
-                pill.height,
-                pill.radius,
-                pressed_fill(look.light),
-                None,
-            )?;
-            visual.SetOpacity(0.7)?;
-            layers.Remove(&visual)?;
-            match fills.is_empty() {
-                true => layers.InsertAtBottom(&visual)?,
-                false => layers.InsertAbove(&visual, &bed)?,
+        } else if clear {
+            // Over a window's colour the bar is one calm strip instead.
+            for tile in &tiles {
+                let capsule = theme.capsule(
+                    gfx,
+                    Vector2::new(tile.width, tile.height),
+                    tile.radius,
+                    scale,
+                )?;
+                capsule.SetOffset(Vector3::new(tile.left.round(), tile.top.round(), 0.0))?;
+                match fills.is_empty() {
+                    true => layers.InsertAtBottom(&capsule)?,
+                    false => layers.InsertAbove(&capsule, &bed)?,
+                }
             }
         }
 
