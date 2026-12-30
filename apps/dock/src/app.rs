@@ -1127,6 +1127,9 @@ pub(crate) struct App {
     welcome_tries: u8,
     /// Horizontal cursor position relative to the resting dock.
     cursor: f32,
+    /// Where the pointer has gone; the wave glides there from `cursor`, a
+    /// little every frame. `None` when it is there.
+    aim: Option<f32>,
     /// 0 = resting, 1 = full magnification.
     amount: Spring,
     last_frame: Instant,

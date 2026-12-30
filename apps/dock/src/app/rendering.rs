@@ -819,6 +819,7 @@ impl App {
     pub(super) fn render(&mut self) -> Result<()> {
         self.sync_companion();
         let on_screen = self.dock_on_screen();
+        let pointer = self.pointer_along();
         let Some(stage) = &mut self.stage else {
             self.sync_weather();
             return Ok(());
@@ -845,7 +846,7 @@ impl App {
             }
         }
         self.hovered = (self.hovering || self.pointed)
-            .then(|| pointed_at(&self.entries, &state, stage, self.cursor))
+            .then(|| pointed_at(&self.entries, &state, stage, pointer))
             .flatten();
 
         let lift_of = |id: &str| {

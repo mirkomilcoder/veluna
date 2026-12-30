@@ -180,7 +180,8 @@ impl App {
         let Some(stage) = &self.stage else {
             return Ok(());
         };
-        self.cursor = stage.to_dock(point).0;
+        let along = stage.to_dock(point).0;
+        self.point_at(along);
         if !self.hovering {
             self.hovering = true;
             self.amount.target = 1.0;

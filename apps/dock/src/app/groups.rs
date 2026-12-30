@@ -158,7 +158,8 @@ impl App {
         });
         self.refresh()?;
         if let Some(stage) = &self.stage {
-            self.cursor = stage.to_dock(point).0;
+            let along = stage.to_dock(point).0;
+            self.point_at(along);
         }
         // SAFETY: Capture keeps mouse input while dragging outside the dock.
         unsafe {
