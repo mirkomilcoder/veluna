@@ -10,7 +10,7 @@ use crate::{
     MAX_ICON_TILE_COLORS, MAX_MAGNIFIED_SIZE, MAX_QUOTE_CHARS, MAX_QUOTES, MascotCharacter,
     MenuBarIcon, Performance, PinnedFolder, PlayerStyle, QuoteChange, SearchConfig, StartIcon,
     UsageGauge, UsageGrouping, WeatherCity, WeatherLocation, WeatherLocationMode, WeatherStyle,
-    WeatherTemperatureUnit, WindowPreviews,
+    WallpaperWorld, WeatherTemperatureUnit, WindowPreviews,
 };
 
 pub const CURRENT_VERSION: u32 = 1;
@@ -360,9 +360,10 @@ pub struct Config {
     /// Once a day, look on GitHub for a newer version and offer it. Nothing
     /// is installed until the user says so.
     pub check_updates: bool,
-    /// Veluna's ribbon moves behind the desktop's icons, over the still
-    /// wallpaper of Windows.
+    /// Veluna's silk and its glass V move behind the desktop's icons, over
+    /// the still wallpaper of Windows.
     pub live_wallpaper: bool,
+    pub live_wallpaper_world: WallpaperWorld,
     pub language: Language,
     /// The look of the dock, the menu bar and their menus and panels.
     /// `Auto` (the default) follows Windows' light or dark mode.
@@ -774,6 +775,7 @@ impl Default for Config {
             mascot_break_reminder: false,
             check_updates: true,
             live_wallpaper: false,
+            live_wallpaper_world: WallpaperWorld::default(),
             language: Language::Auto,
             appearance: Appearance::Auto,
             menu_bar_appearance: None,

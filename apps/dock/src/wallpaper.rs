@@ -1,5 +1,5 @@
-//! Veluna's living wallpaper: the V ribbon of the still picture, moving as
-//! slow silk behind the desktop's icons.
+//! Veluna's living wallpaper: folded silk in the colours of the hour, and the
+//! V of Veluna in glass before it, behind the desktop's icons.
 //!
 //! It runs in a process of its own (`veluna.exe --wallpaper <dock>`), so
 //! nothing it does can slow or stop the dock. Frames are drawn only while the
@@ -20,14 +20,18 @@ use windows::{
         Foundation::{HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_OBJECT_0, WPARAM},
         Graphics::{
             Direct3D::{
-                D3D_DRIVER_TYPE_HARDWARE, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+                D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP,
+                D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
                 Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile},
                 ID3DBlob,
             },
             Direct3D11::*,
             Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Dxgi::{
-                Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC},
+                Common::{
+                    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM,
+                    DXGI_FORMAT_R16G16_SNORM, DXGI_SAMPLE_DESC,
+                },
                 DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
                 DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice1,
                 IDXGIFactory2, IDXGISwapChain1,
@@ -40,24 +44,24 @@ use windows::{
         },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON},
             WindowsAndMessaging::*,
         },
     },
     core::{BOOL, Interface, Owned, PCSTR, s, w},
 };
 
+mod scene;
+
+use scene::{Palette, Scene};
+
 pub const FLAG: &str = "--wallpaper";
-const SHADER: &[u8] = include_bytes!("wallpaper/lenta.hlsl");
-/// One: the shader softens the edges itself. Four samples took two and a half
-/// times as long on a laptop's graphics.
-const SAMPLES: u32 = 1;
+const SHADER: &[u8] = include_bytes!("wallpaper/ipak.hlsl");
 /// `Present` says so when nothing of it reaches a screen.
 const DXGI_STATUS_OCCLUDED: windows::core::HRESULT = windows::core::HRESULT(0x087A_0001);
 /// Frames a second it moves at, or a little more: as many as a usual screen
 /// shows, so the wave never steps.
 const RATE: u32 = 60;
-/// Vertices of a sheet: `ALONG` × `ACROSS` cells in the shader.
-const VERTICES: u32 = 288 * 8 * 6;
 /// How often it is asked whether the desktop can be seen.
 const LOOK: Duration = Duration::from_millis(400);
 /// An end sooner than this counts as a failure, and so many are enough.
@@ -68,222 +72,38 @@ const AGAIN: Duration = Duration::from_secs(3);
 /// Share of the screen's work area a window must cover to hide the desktop.
 const COVERED: f64 = 0.94;
 
-type Point = (f32, f32);
-type Rgb = [f32; 3];
+/// The silk's width at most: it is soft, so past this more pixels only cost.
+const WIDEST: u32 = 1920;
+/// How finely the silk is drawn, from the best on. It steps down by itself
+/// when the graphics card cannot keep up.
+const FINENESS: [f32; 4] = [1.0, 0.75, 0.55, 0.4];
+/// The height and width the V reaches from its middle, in its half widths.
+const REACH: (f32, f32) = (1.75, 1.45);
 
-/// One sheet of silk, between two curves.
-struct Ribbon {
-    edges: [&'static [Point]; 2],
-    ramp: [(f32, Rgb); 4],
-    turn: f32,
-    phase: f32,
-    rim: [f32; 2],
-    shadow: f32,
-    /// How far its points wander, how much its light does, and how much it
-    /// follows the pointer: the nearer, the more.
-    sway: f32,
-    shimmer: f32,
-    depth: f32,
-}
-
-const DEEP: [(f32, Rgb); 4] = [
-    (0.0, [10.0, 9.0, 28.0]),
-    (0.6, [27.0, 22.0, 72.0]),
-    (1.0, [52.0, 44.0, 128.0]),
-    (1.01, [52.0, 44.0, 128.0]),
-];
-const SEA: [(f32, Rgb); 4] = [
-    (0.0, [10.0, 16.0, 48.0]),
-    (0.45, [22.0, 52.0, 118.0]),
-    (0.8, [44.0, 112.0, 190.0]),
-    (1.0, [98.0, 196.0, 232.0]),
-];
-const NIGHT: [(f32, Rgb); 4] = [
-    (0.0, [14.0, 11.0, 40.0]),
-    (0.45, [38.0, 30.0, 100.0]),
-    (0.8, [74.0, 63.0, 180.0]),
-    (1.0, [112.0, 102.0, 222.0]),
-];
-
-/// From the farthest to the nearest, as in the still picture.
-const RIBBONS: [Ribbon; 4] = [
-    Ribbon {
-        edges: [
-            &[
-                (-0.1, 0.62),
-                (0.2, 0.70),
-                (0.5, 0.98),
-                (0.8, 0.86),
-                (1.1, 0.40),
-            ],
-            &[
-                (-0.1, 0.98),
-                (0.2, 1.05),
-                (0.5, 1.28),
-                (0.85, 1.16),
-                (1.1, 0.78),
-            ],
-        ],
-        ramp: DEEP,
-        turn: 1.6,
-        phase: 0.6,
-        rim: [0.45, 0.05],
-        shadow: 0.5,
-        sway: 0.034,
-        shimmer: 0.8,
-        depth: 0.002,
-    },
-    Ribbon {
-        edges: [
-            &[(0.55, -0.12), (0.72, 0.10), (0.9, 0.22), (1.12, 0.18)],
-            &[(0.72, -0.22), (0.86, -0.02), (1.0, 0.06), (1.12, 0.04)],
-        ],
-        ramp: DEEP,
-        turn: 1.2,
-        phase: 2.4,
-        rim: [0.30, 0.25],
-        shadow: 0.4,
-        sway: 0.032,
-        shimmer: 0.8,
-        depth: 0.002,
-    },
-    Ribbon {
-        edges: [
-            &[
-                (0.50, 0.80),
-                (0.57, 0.68),
-                (0.68, 0.40),
-                (0.80, 0.12),
-                (1.10, -0.14),
-            ],
-            &[
-                (0.62, 0.88),
-                (0.72, 0.72),
-                (0.83, 0.48),
-                (0.93, 0.26),
-                (1.12, 0.02),
-            ],
-        ],
-        ramp: SEA,
-        turn: 1.5,
-        phase: 1.9,
-        rim: [0.62, 0.40],
-        shadow: 0.6,
-        sway: 0.024,
-        shimmer: 1.0,
-        depth: 0.006,
-    },
-    Ribbon {
-        edges: [
-            &[
-                (-0.12, -0.06),
-                (0.14, -0.05),
-                (0.29, 0.18),
-                (0.42, 0.50),
-                (0.55, 0.68),
-                (0.73, 0.55),
-                (0.90, 0.24),
-                (1.12, -0.20),
-            ],
-            &[
-                (-0.12, 0.24),
-                (0.05, 0.25),
-                (0.17, 0.46),
-                (0.29, 0.80),
-                (0.52, 1.06),
-                (0.77, 0.78),
-                (0.945, 0.36),
-                (1.13, -0.12),
-            ],
-        ],
-        ramp: NIGHT,
-        turn: 2.0,
-        phase: -1.75,
-        rim: [0.62, 0.50],
-        shadow: 0.7,
-        sway: 0.050,
-        shimmer: 1.0,
-        depth: 0.011,
-    },
-];
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Constants {
-    edge: [[f32; 4]; 16],
-    ramp: [[f32; 4]; 4],
-    light: [f32; 4],
-    place: [f32; 4],
-    frame: [f32; 4],
-}
-
-/// The curve's points at `time`, with one more past each end, so it starts
-/// and ends where the first and last are. At zero they are the picture's.
-fn points(ribbon: &Ribbon, side: usize, time: f32, pointer: Point) -> Vec<Point> {
-    let base = ribbon.edges[side];
-    let count = base.len();
-    let moved = |index: usize| {
-        let (x, y) = base[index];
-        // The ends are off screen and stay; the middle moves most.
-        let part = index as f32 / (count - 1) as f32;
-        let free = (part * std::f32::consts::PI).sin().max(0.0);
-        let step = index as f32 * 0.9 + side as f32 * 0.35;
-        let wave = |speed: f32, shift: f32| (time * speed + shift).sin() - shift.sin();
-        // The shift falls along the ribbon, so the wave runs down it like a
-        // breeze through cloth instead of the whole sheet rocking in place.
-        let sway = ribbon.sway * free;
-        (
-            x + sway * 0.5 * wave(0.41, -step * 0.8) + pointer.0 * ribbon.depth,
-            y + sway * (wave(0.62, -step * 1.15) + 0.45 * wave(0.29, 1.0 - step * 1.9))
-                + pointer.1 * ribbon.depth,
-        )
-    };
-    let mut points = Vec::with_capacity(count + 2);
-    let mirrored = |a: Point, b: Point| (2.0 * a.0 - b.0, 2.0 * a.1 - b.1);
-    points.push(mirrored(moved(0), moved(1)));
-    points.extend((0..count).map(moved));
-    points.push(mirrored(moved(count - 1), moved(count - 2)));
-    points
-}
-
-impl Constants {
-    fn new(ribbon: &Ribbon, size: (f32, f32), time: f32, pointer: Point, shadow: bool) -> Self {
-        let (a, b) = (
-            points(ribbon, 0, time, pointer),
-            points(ribbon, 1, time, pointer),
-        );
-        let mut edge = [[0.0; 4]; 16];
-        for (slot, (a, b)) in edge.iter_mut().zip(a.iter().zip(&b)) {
-            *slot = [a.0, a.1, b.0, b.1];
-        }
-        Self {
-            edge,
-            ramp: ribbon.ramp.map(|(at, [r, g, b])| [r, g, b, at]),
-            light: [ribbon.turn, ribbon.phase, ribbon.rim[0], ribbon.rim[1]],
-            place: [
-                a.len() as f32,
-                f32::from(u8::from(shadow)),
-                ribbon.shadow,
-                if shadow { 0.16 } else { 0.0 },
-            ],
-            frame: [size.0, size.1, time, ribbon.shimmer],
-        }
-    }
+/// A picture the silk is drawn to, with its smaller copies for the blur.
+struct Cloth {
+    size: (u32, u32),
+    target: ID3D11RenderTargetView,
+    seen: ID3D11ShaderResourceView,
 }
 
 struct Painter {
     context: ID3D11DeviceContext,
     swap: IDXGISwapChain1,
     device: ID3D11Device,
-    canvas: Option<ID3D11Texture2D>,
     view: ID3D11RenderTargetView,
     constants: ID3D11Buffer,
-    sheet: ID3D11VertexShader,
-    screen: ID3D11VertexShader,
-    night: ID3D11PixelShader,
+    cover: ID3D11VertexShader,
     silk: ID3D11PixelShader,
-    shade: ID3D11PixelShader,
-    blend: ID3D11BlendState,
+    plain: ID3D11PixelShader,
+    glass: ID3D11PixelShader,
+    outline: ID3D11ShaderResourceView,
+    even: ID3D11SamplerState,
+    cloth: Cloth,
+    /// Asks the card how long a frame took: whether the clock held, and its
+    /// readings before and after. Asked again once it has answered.
+    clock: [ID3D11Query; 3],
+    asking: std::cell::Cell<bool>,
     size: (u32, u32),
 }
 
@@ -294,7 +114,7 @@ fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob> {
         let done = D3DCompile(
             SHADER.as_ptr().cast(),
             SHADER.len(),
-            s!("lenta.hlsl"),
+            s!("ipak.hlsl"),
             None,
             None,
             entry,
@@ -324,22 +144,33 @@ fn code(blob: &ID3DBlob) -> &[u8] {
 }
 
 impl Painter {
-    fn new(window: HWND, size: (u32, u32), samples: u32) -> Result<Self> {
+    fn new(window: HWND, size: (u32, u32), fineness: f32) -> Result<Self> {
         // SAFETY: Plain Direct3D set up on one thread; every description and
         // buffer outlives its call.
         unsafe {
             let (mut device, mut context) = (None, None);
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                Some(&mut context),
-            )?;
+            let mut create = |kind| {
+                D3D11CreateDevice(
+                    None,
+                    kind,
+                    HMODULE::default(),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&mut device),
+                    None,
+                    Some(&mut context),
+                )
+            };
+            // Without a graphics card a moving wallpaper would cost the
+            // processor too much; only the tests may draw it that way.
+            create(D3D_DRIVER_TYPE_HARDWARE).or_else(|error| {
+                if cfg!(test) {
+                    create(D3D_DRIVER_TYPE_WARP)
+                } else {
+                    Err(error)
+                }
+            })?;
             let device: ID3D11Device = device.context("no device")?;
             let context = context.context("no context")?;
             let dxgi: IDXGIDevice1 = device.cast()?;
@@ -368,40 +199,13 @@ impl Painter {
                 None,
                 None,
             )?;
-            // Drawn with more samples than the screen has, then resolved.
-            let mut canvas = None;
-            device.CreateTexture2D(
-                &D3D11_TEXTURE2D_DESC {
-                    Width: size.0,
-                    Height: size.1,
-                    MipLevels: 1,
-                    ArraySize: 1,
-                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC {
-                        Count: samples,
-                        Quality: 0,
-                    },
-                    Usage: D3D11_USAGE_DEFAULT,
-                    BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
-                    ..Default::default()
-                },
-                None,
-                Some(&mut canvas),
-            )?;
-            // One sample needs no resolving: straight onto the screen's buffer.
-            let canvas = if samples > 1 { canvas } else { None };
             let mut view = None;
-            match &canvas {
-                Some(canvas) => device.CreateRenderTargetView(canvas, None, Some(&mut view))?,
-                None => {
-                    let buffer: ID3D11Texture2D = swap.GetBuffer(0)?;
-                    device.CreateRenderTargetView(&buffer, None, Some(&mut view))?;
-                }
-            }
+            let buffer: ID3D11Texture2D = swap.GetBuffer(0)?;
+            device.CreateRenderTargetView(&buffer, None, Some(&mut view))?;
             let mut constants = None;
             device.CreateBuffer(
                 &D3D11_BUFFER_DESC {
-                    ByteWidth: size_of::<Constants>() as u32,
+                    ByteWidth: size_of::<scene::Constants>() as u32,
                     Usage: D3D11_USAGE_DEFAULT,
                     BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
                     ..Default::default()
@@ -427,41 +231,57 @@ impl Painter {
                 )?;
                 shader.context("no shader")
             };
-            let mut over = D3D11_BLEND_DESC::default();
-            over.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC {
-                BlendEnable: true.into(),
-                SrcBlend: D3D11_BLEND_SRC_ALPHA,
-                DestBlend: D3D11_BLEND_INV_SRC_ALPHA,
-                BlendOp: D3D11_BLEND_OP_ADD,
-                SrcBlendAlpha: D3D11_BLEND_ONE,
-                DestBlendAlpha: D3D11_BLEND_ONE,
-                BlendOpAlpha: D3D11_BLEND_OP_ADD,
-                RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8,
-            };
-            let mut blend = None;
-            device.CreateBlendState(&over, Some(&mut blend))?;
-            // A sheet folds over itself: both of its faces show.
             let mut faces = None;
             device.CreateRasterizerState(
                 &D3D11_RASTERIZER_DESC {
                     FillMode: D3D11_FILL_SOLID,
                     CullMode: D3D11_CULL_NONE,
-                    MultisampleEnable: true.into(),
+                    ScissorEnable: true.into(),
                     ..Default::default()
                 },
                 Some(&mut faces),
             )?;
             context.RSSetState(faces.as_ref());
+            let mut even = None;
+            device.CreateSamplerState(
+                &D3D11_SAMPLER_DESC {
+                    Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                    AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
+                    AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
+                    AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
+                    ComparisonFunc: D3D11_COMPARISON_NEVER,
+                    MaxLOD: D3D11_FLOAT32_MAX,
+                    ..Default::default()
+                },
+                Some(&mut even),
+            )?;
+            let query = |kind| -> Result<ID3D11Query> {
+                let mut query = None;
+                device.CreateQuery(
+                    &D3D11_QUERY_DESC {
+                        Query: kind,
+                        MiscFlags: 0,
+                    },
+                    Some(&mut query),
+                )?;
+                query.context("no query")
+            };
             Ok(Self {
-                sheet: vertex(s!("sheet"))?,
-                screen: vertex(s!("screen"))?,
-                night: pixel(s!("night"))?,
+                clock: [
+                    query(D3D11_QUERY_TIMESTAMP_DISJOINT)?,
+                    query(D3D11_QUERY_TIMESTAMP)?,
+                    query(D3D11_QUERY_TIMESTAMP)?,
+                ],
+                asking: std::cell::Cell::new(false),
+                cover: vertex(s!("cover"))?,
                 silk: pixel(s!("silk"))?,
-                shade: pixel(s!("shade"))?,
-                blend: blend.context("no blend")?,
+                plain: pixel(s!("plain"))?,
+                glass: pixel(s!("glass"))?,
+                outline: Self::outline(&device)?,
+                cloth: Self::cloth(&device, size, fineness)?,
+                even: even.context("no sampler")?,
                 view: view.context("no view")?,
                 constants: constants.context("no constants")?,
-                canvas,
                 context,
                 swap,
                 device,
@@ -470,52 +290,196 @@ impl Painter {
         }
     }
 
-    fn draw(&self, time: f32, pointer: Point) -> Result<ID3D11Texture2D> {
-        let size = (self.size.0 as f32, self.size.1 as f32);
-        let context = &self.context;
-        // SAFETY: Resources of this device, used on its only thread.
+    /// The mark's outline as distances, worked out once.
+    fn outline(device: &ID3D11Device) -> Result<ID3D11ShaderResourceView> {
+        let (width, height) = scene::OUTLINE;
+        let map = scene::outline();
+        // SAFETY: The picture is as large as described and outlives the call.
         unsafe {
-            let send = |constants: &Constants| {
-                context.UpdateSubresource(
-                    &self.constants,
-                    0,
-                    None,
-                    std::ptr::from_ref(constants).cast(),
-                    0,
-                    0,
-                );
+            let (mut picture, mut seen) = (None, None);
+            device.CreateTexture2D(
+                &D3D11_TEXTURE2D_DESC {
+                    Width: width as u32,
+                    Height: height as u32,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: DXGI_FORMAT_R16G16_SNORM,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Usage: D3D11_USAGE_IMMUTABLE,
+                    BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                    ..Default::default()
+                },
+                Some(&D3D11_SUBRESOURCE_DATA {
+                    pSysMem: map.as_ptr().cast(),
+                    SysMemPitch: (width * size_of::<[i16; 2]>()) as u32,
+                    SysMemSlicePitch: 0,
+                }),
+                Some(&mut picture),
+            )?;
+            device.CreateShaderResourceView(
+                &picture.context("no outline")?,
+                None,
+                Some(&mut seen),
+            )?;
+            seen.context("no outline")
+        }
+    }
+
+    fn cloth(device: &ID3D11Device, screen: (u32, u32), fineness: f32) -> Result<Cloth> {
+        let width = (screen.0.min(WIDEST) as f32 * fineness).round().max(64.0);
+        let height = (width * screen.1 as f32 / screen.0 as f32).round().max(1.0);
+        let size = (width as u32, height as u32);
+        // SAFETY: Resources of this device, described by values that live here.
+        unsafe {
+            let (mut picture, mut target, mut seen) = (None, None, None);
+            device.CreateTexture2D(
+                &D3D11_TEXTURE2D_DESC {
+                    Width: size.0,
+                    Height: size.1,
+                    MipLevels: 0,
+                    ArraySize: 1,
+                    // Ten bits a colour: dark silk shows no bands.
+                    Format: DXGI_FORMAT_R10G10B10A2_UNORM,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+                    MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+                    ..Default::default()
+                },
+                None,
+                Some(&mut picture),
+            )?;
+            let picture = picture.context("no cloth")?;
+            device.CreateRenderTargetView(&picture, None, Some(&mut target))?;
+            device.CreateShaderResourceView(&picture, None, Some(&mut seen))?;
+            Ok(Cloth {
+                size,
+                target: target.context("no cloth")?,
+                seen: seen.context("no cloth")?,
+            })
+        }
+    }
+
+    /// Draws the silk finer or coarser from now on.
+    fn weave(&mut self, fineness: f32) -> Result<()> {
+        self.cloth = Self::cloth(&self.device, self.size, fineness)?;
+        Ok(())
+    }
+
+    fn draw(&self, scene: &Scene) -> Result<()> {
+        let real = |(width, height): (u32, u32)| [width as f32, height as f32];
+        let (screen, cloth) = (real(self.size), real(self.cloth.size));
+        let constants = scene.constants(screen, cloth);
+        let whole = |(width, height): (u32, u32)| RECT {
+            left: 0,
+            top: 0,
+            right: width as i32,
+            bottom: height as i32,
+        };
+        // Only the square the V can reach pays for its glass.
+        let [x, y, half, _] = constants.mark;
+        let reach = RECT {
+            left: ((x - half * REACH.0).floor() as i32).max(0),
+            top: ((y - half * REACH.1).floor() as i32).max(0),
+            right: ((x + half * REACH.0).ceil() as i32).min(self.size.0 as i32),
+            bottom: ((y + half * REACH.1).ceil() as i32).min(self.size.1 as i32),
+        };
+        let context = &self.context;
+        // SAFETY: Resources of this device, used on its only thread; the
+        // constants are as large as their buffer.
+        unsafe {
+            let place = |[width, height]: [f32; 2]| {
+                context.RSSetViewports(Some(&[D3D11_VIEWPORT {
+                    Width: width,
+                    Height: height,
+                    MaxDepth: 1.0,
+                    ..Default::default()
+                }]));
             };
-            context.RSSetViewports(Some(&[D3D11_VIEWPORT {
-                Width: size.0,
-                Height: size.1,
-                MaxDepth: 1.0,
-                ..Default::default()
-            }]));
-            context.OMSetRenderTargets(Some(&[Some(self.view.clone())]), None);
+            context.UpdateSubresource(
+                &self.constants,
+                0,
+                None,
+                (&raw const constants).cast(),
+                0,
+                0,
+            );
             context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            let buffers = [Some(self.constants.clone())];
-            context.VSSetConstantBuffers(0, Some(&buffers));
-            context.PSSetConstantBuffers(0, Some(&buffers));
-            context.OMSetBlendState(None, None, u32::MAX);
-            send(&Constants::new(&RIBBONS[0], size, time, pointer, false));
-            context.VSSetShader(&self.screen, None);
-            context.PSSetShader(&self.night, None);
+            context.PSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
+            context.PSSetSamplers(0, Some(&[Some(self.even.clone())]));
+            context.VSSetShader(&self.cover, None);
+            // The silk, which must not be read while it is drawn to.
+            context.PSSetShaderResources(0, Some(&[None, None]));
+            context.OMSetRenderTargets(Some(&[Some(self.cloth.target.clone())]), None);
+            place(cloth);
+            context.RSSetScissorRects(Some(&[whole(self.cloth.size)]));
+            context.PSSetShader(&self.silk, None);
             context.Draw(3, 0);
-            context.VSSetShader(&self.sheet, None);
-            for ribbon in &RIBBONS {
-                context.OMSetBlendState(&self.blend, None, u32::MAX);
-                context.PSSetShader(&self.shade, None);
-                send(&Constants::new(ribbon, size, time, pointer, true));
-                context.Draw(VERTICES, 0);
-                context.PSSetShader(&self.silk, None);
-                send(&Constants::new(ribbon, size, time, pointer, false));
-                context.Draw(VERTICES, 0);
+            // The screen: the silk, then the V before it.
+            context.OMSetRenderTargets(Some(&[Some(self.view.clone())]), None);
+            context.GenerateMips(&self.cloth.seen);
+            context.PSSetShaderResources(
+                0,
+                Some(&[Some(self.cloth.seen.clone()), Some(self.outline.clone())]),
+            );
+            place(screen);
+            context.RSSetScissorRects(Some(&[whole(self.size)]));
+            context.PSSetShader(&self.plain, None);
+            context.Draw(3, 0);
+            context.RSSetScissorRects(Some(&[reach]));
+            context.PSSetShader(&self.glass, None);
+            context.Draw(3, 0);
+        }
+        Ok(())
+    }
+
+    /// Draws a frame and says how long an earlier one kept the card busy, in
+    /// seconds, when it has just learned that.
+    fn draw_timed(&self, scene: &Scene) -> Result<Option<f32>> {
+        let [held, before, after] = &self.clock;
+        if !self.asking.get() {
+            // SAFETY: Queries of this device, begun and ended in order.
+            unsafe {
+                self.context.Begin(held);
+                self.context.End(before);
+                self.draw(scene)?;
+                self.context.End(after);
+                self.context.End(held);
             }
-            let buffer: ID3D11Texture2D = self.swap.GetBuffer(0)?;
-            if let Some(canvas) = &self.canvas {
-                context.ResolveSubresource(&buffer, 0, canvas, 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+            self.asking.set(true);
+            return Ok(None);
+        }
+        self.draw(scene)?;
+        let mut held_for = D3D11_QUERY_DATA_TIMESTAMP_DISJOINT::default();
+        let (mut from, mut to) = (0u64, 0u64);
+        // SAFETY: Each answer is as large as its query says; asking does not
+        // wait. A null pointer says whether the last one is there.
+        unsafe {
+            let ask = |query: &ID3D11Query, answer: *mut std::ffi::c_void, size: usize| {
+                self.context.GetData(
+                    query,
+                    Some(answer),
+                    size as u32,
+                    D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
+                )
+            };
+            held_for.Frequency = 0;
+            let known = ask(held, (&raw mut held_for).cast(), size_of_val(&held_for)).is_ok()
+                && held_for.Frequency != 0;
+            if !known {
+                return Ok(None);
             }
-            Ok(buffer)
+            self.asking.set(false);
+            let read = ask(before, (&raw mut from).cast(), 8).is_ok()
+                && ask(after, (&raw mut to).cast(), 8).is_ok();
+            let sound = read && from != 0 && to > from && !held_for.Disjoint.as_bool();
+            Ok(sound.then(|| ((to - from) as f64 / held_for.Frequency as f64) as f32))
         }
     }
 
@@ -807,8 +771,8 @@ pub fn run(dock: u32) -> Result<()> {
         right: monitor.work_right,
         bottom: monitor.work_bottom,
     };
-    // Pixel for pixel: stretching a smaller picture shows on the thin rims.
-    let painter = Painter::new(window, size, SAMPLES)?;
+    let mut weaver = Weaver::new(veluna_shell::performance::light());
+    let mut painter = Painter::new(window, size, weaver.fineness())?;
     // SAFETY: Reads one number of the screen.
     let refresh = unsafe {
         let screen = windows::Win32::Graphics::Gdi::GetDC(None);
@@ -819,14 +783,18 @@ pub fn run(dock: u32) -> Result<()> {
         windows::Win32::Graphics::Gdi::ReleaseDC(None, screen);
         rate.clamp(30, 480) as u32
     };
-    painter.draw(0.0, (0.0, 0.0))?;
+    let mut wish = Wish::read(None);
+    let mut colors = Palette::of(wish.world, hour());
+    let mut scene = Scene::new(colors);
+    painter.draw(&scene)?;
     painter.present(0)?;
     // SAFETY: Shown only now that its first frame is there.
     unsafe {
         let _ = ShowWindow(window, SW_SHOWNA);
     }
     log::line("living wallpaper: on");
-    let (mut time, mut pointer) = (0.0f32, (0.0f32, 0.0f32));
+    let mut pointer = [0.5f32; 2];
+    let mut pressed = false;
     let mut looked = Instant::now();
     let mut pace_now = pace(refresh).filter(|_| !covered(work));
     let mut last = Instant::now();
@@ -851,6 +819,8 @@ pub fn run(dock: u32) -> Result<()> {
             {
                 return Ok(());
             }
+            wish = Wish::read(Some(wish));
+            colors = Palette::of(wish.world, hour());
         }
         let Some(every) = pace_now else {
             std::thread::sleep(LOOK);
@@ -860,23 +830,141 @@ pub fn run(dock: u32) -> Result<()> {
         // Time stands still with the picture, so it goes on without a jump.
         let step = last.elapsed().as_secs_f32().min(0.1);
         last = Instant::now();
-        time += step;
         let mut at = POINT::default();
         // SAFETY: Fills in a point of ours.
         if unsafe { GetCursorPos(&mut at) }.is_ok() {
-            let aim = |value: i32, from: i32, length: u32| {
-                (((value - from) as f32 / length as f32) * 2.0 - 1.0).clamp(-1.0, 1.0)
-            };
-            let ease = 1.0 - (-step * 1.8).exp();
-            pointer.0 += (aim(at.x, screen.left, size.0) - pointer.0) * ease;
-            pointer.1 += (aim(at.y, screen.top, size.1) - pointer.1) * ease;
+            let along = |value: i32, from: i32, length: u32| (value - from) as f32 / length as f32;
+            let now = [
+                along(at.x, screen.left, size.0),
+                along(at.y, screen.top, size.1),
+            ];
+            pointer = now.map(|part| part.clamp(0.0, 1.0));
+            // SAFETY: Reads the state of a button.
+            let down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0;
+            if down && !pressed && now == pointer && on_desktop(at) {
+                scene.touch(now);
+            }
+            pressed = down;
         }
-        painter.draw(time, pointer)?;
+        scene.go(step, &colors, pointer);
+        if let Some(busy) = painter.draw_timed(&scene)?
+            && let Some(fineness) = weaver.heard(busy, every as f32 / refresh as f32)
+        {
+            painter.weave(fineness)?;
+        }
         if painter.present(every)? {
             // Locked, or the screen is off: nobody sees it.
             std::thread::sleep(LOOK);
             last = Instant::now();
         }
+    }
+}
+
+/// What the settings ask of the wallpaper, read again when they are written.
+#[derive(Clone, Copy)]
+struct Wish {
+    world: veluna_config::WallpaperWorld,
+    written: Option<std::time::SystemTime>,
+}
+
+impl Wish {
+    fn read(last: Option<Self>) -> Self {
+        let path = veluna_config::default_path();
+        let written = std::fs::metadata(&path)
+            .and_then(|file| file.modified())
+            .ok();
+        if let Some(last) = last
+            && last.written == written
+        {
+            return last;
+        }
+        match veluna_config::load(&path) {
+            Ok(Some(config)) => Self {
+                world: config.live_wallpaper_world,
+                written,
+            },
+            // Half written or gone: what was wanted before still is.
+            _ => last.unwrap_or(Self {
+                world: veluna_config::WallpaperWorld::default(),
+                written: None,
+            }),
+        }
+    }
+}
+
+/// Hours since midnight.
+fn hour() -> f32 {
+    // SAFETY: Only reads the clock.
+    let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    f32::from(now.wHour) + f32::from(now.wMinute) / 60.0 + f32::from(now.wSecond) / 3600.0
+}
+
+/// Whether the desktop itself is what lies there, and not a window over it.
+fn on_desktop(at: POINT) -> bool {
+    let mut class = [0u16; 32];
+    // SAFETY: Read-only questions about whichever window is there.
+    let length = unsafe { GetClassNameW(WindowFromPoint(at), &mut class) } as usize;
+    matches!(
+        String::from_utf16_lossy(&class[..length]).as_str(),
+        "SysListView32" | "SHELLDLL_DefView" | "WorkerW" | "Progman"
+    )
+}
+
+/// How finely the silk is drawn, by how long the card works on a frame.
+struct Weaver {
+    level: usize,
+    /// Share of a frame's time the card is busy, smoothed.
+    share: Option<f32>,
+    /// Answers heard at this level, and how many to wait for before trying a
+    /// finer one: more after each time that was too much.
+    heard: u32,
+    patience: u32,
+}
+
+impl Weaver {
+    /// Answers before a level is judged: the card's clock settles meanwhile.
+    const SETTLE: u32 = 40;
+    const TOO_BUSY: f32 = 0.60;
+    const AT_EASE: f32 = 0.34;
+
+    fn new(light: bool) -> Self {
+        Self {
+            level: if light { 2 } else { 0 },
+            share: None,
+            heard: 0,
+            patience: 600,
+        }
+    }
+
+    fn fineness(&self) -> f32 {
+        FINENESS[self.level]
+    }
+
+    /// `busy` seconds of work in a frame of `whole`; the new fineness, if it
+    /// changes.
+    fn heard(&mut self, busy: f32, whole: f32) -> Option<f32> {
+        let now = busy / whole;
+        let share = self.share.map_or(now, |share| share + (now - share) * 0.1);
+        self.share = Some(share);
+        self.heard += 1;
+        if self.heard < Self::SETTLE {
+            return None;
+        }
+        let finer = self.level.checked_sub(1).is_some_and(|finer| {
+            let more = (FINENESS[finer] / self.fineness()).powi(2);
+            self.heard >= self.patience && share * more < Self::AT_EASE
+        });
+        if share > Self::TOO_BUSY && self.level + 1 < FINENESS.len() {
+            self.level += 1;
+            self.patience = self.patience.saturating_mul(2);
+        } else if finer {
+            self.level -= 1;
+        } else {
+            return None;
+        }
+        self.share = None;
+        self.heard = 0;
+        Some(self.fineness())
     }
 }
 
