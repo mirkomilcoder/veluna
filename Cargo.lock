@@ -4598,7 +4598,7 @@ dependencies = [
 
 [[package]]
 name = "veluna"
-version = "0.4.3"
+version = "0.4.5"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4622,7 +4622,7 @@ dependencies = [
 
 [[package]]
 name = "veluna-buddy"
-version = "0.4.3"
+version = "0.4.5"
 dependencies = [
  "png",
  "serde",
@@ -4634,7 +4634,7 @@ dependencies = [
 
 [[package]]
 name = "veluna-config"
-version = "0.4.3"
+version = "0.4.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -4643,11 +4643,11 @@ dependencies = [
 
 [[package]]
 name = "veluna-core"
-version = "0.4.3"
+version = "0.4.5"
 
 [[package]]
 name = "veluna-hook"
-version = "0.4.3"
+version = "0.4.5"
 dependencies = [
  "windows",
  "winresource",
@@ -4655,7 +4655,7 @@ dependencies = [
 
 [[package]]
 name = "veluna-search"
-version = "0.4.3"
+version = "0.4.5"
 dependencies = [
  "veluna-config",
  "veluna-shell",
@@ -4665,7 +4665,7 @@ dependencies = [
 
 [[package]]
 name = "veluna-settings"
-version = "0.4.3"
+version = "0.4.5"
 dependencies = [
  "base64 0.23.1",
  "png",
@@ -4687,7 +4687,7 @@ dependencies = [
 
 [[package]]
 name = "veluna-setup"
-version = "0.4.3"
+version = "0.4.5"
 dependencies = [
  "anyhow",
  "flate2",
@@ -4698,7 +4698,7 @@ dependencies = [
 
 [[package]]
 name = "veluna-shell"
-version = "0.4.3"
+version = "0.4.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -4710,7 +4710,7 @@ dependencies = [
 
 [[package]]
 name = "veluna-weather"
-version = "0.4.3"
+version = "0.4.5"
 dependencies = [
  "chrono",
  "chrono-tz",

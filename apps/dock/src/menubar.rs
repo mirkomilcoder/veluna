@@ -99,10 +99,11 @@ pub use status_menu::StatusMenu;
 const HEIGHT: f32 = 28.0;
 const SIDE_MARGIN: f32 = 14.0;
 const ITEM_GAP: f32 = 16.0;
-/// The capsule around the status icons: how far it reaches past them, and
-/// how far it stays from the bar's edges.
-const PILL_PAD: f32 = 10.0;
-const PILL_INSET: f32 = 3.0;
+/// The capsules the items stand in: how far they reach past them, how far
+/// they stay from the bar's edges, and from each other.
+const PILL_PAD: f32 = 11.0;
+const PILL_INSET: f32 = 2.0;
+const PILL_APART: f32 = 6.0;
 /// Left margin and spacing for the system-menu icon before the app's name,
 /// tuned to match macOS's Apple menu spacing (issue #177).
 const ICON_MARGIN: f32 = 24.0;

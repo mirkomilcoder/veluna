@@ -13,6 +13,10 @@
 | Dock to'lqini: sichqoncha ortidan silliq ergashish | `crates/veluna-core/src/magnify.rs` dagi `glide`, `app/input.rs` dagi `lead_to` |
 | Alt+Tab | `apps/dock/src/switcher.rs` |
 | Win+Tab va ish stollari | `apps/dock/src/overview.rs`, `crates/veluna-shell/src/desktops.rs` |
+| Win+Tab: oynalarning yumaloq burchagi | `apps/dock/src/overview/veil.rs` |
+| Jonli fonning kichik surati (Win+Tab orqasi uchun) | `apps/dock/src/wallpaper/still.rs` |
+| Shisha ikonkalar: orqasidan fon ko'rinadi, logo o'zgarmaydi | `crates/veluna-shell/src/tiles.rs` dagi `Clear`, `apps/dock/src/scene.rs` dagi `Pane` |
+| Ish stolida chap tugma bilan belgilash: tanlash Explorer ichida, ramka dockda | `crates/veluna-hook` dagi `selecting`, `apps/dock/src/desktop_frame.rs` |
 | Tugmalar | `crates/veluna-shell/src/switch_keys.rs` |
 | Jonli fon: jarayon va chizish | `apps/dock/src/wallpaper.rs` |
 | Jonli fon: ranglar, kun vaqti, V ning harakati | `apps/dock/src/wallpaper/scene.rs`, shader `ipak.hlsl` |
@@ -29,5 +33,11 @@
   - Natijalar (GitHub, 4 yadro, sun'iy yuk): protsessor band paytda dastur ochilishi to'rt o'lchovda 2,8-4,5 barobar tez. Disk: bir o'lchovda o'qish 3 barobar tez, keyingisida farq deyarli yo'q, fondagi yozish esa ikki barobar sekin. Xotira kam paytda yangi xotira olish 2,4 barobar tez, dastur ochilishida foyda yo'q.
 - Inter o'rnatilgan bo'lsa Inter, bo'lmasa Segoe UI.
 - Ko'z bilan tekshirish: `VELUNA_SHOTS=<papka>` bilan `tour::tour` testlari (`--ignored`).
+
+## Reliz chiqarish
+
+Bir martalik: Settings → Environments → `reliz`. Unda *Required reviewers* ga o'zingni, *Environment secrets* ga imzo kalitini (`VELUNA_KALIT`) qo'yasan. Kalit PEM yoki base64 ko'rinishida bo'ladi.
+
+Har safar: `Cargo.toml` da versiyani oshirib main'ga qo'shasan, keyin Actions → Reliz → Run workflow. Yig'ish tugagach GitHub tasdiq so'raydi. Kalit noto'g'ri bo'lsa yoki versiya oldin chiqqan bo'lsa, nashr chiqmaydi. Yig'ish `tools/nashr.py` da.
 
 Asos: Muelle v0.1.50, MIT. `LICENSE` undagi mualliflik yozuvini saqlaydi.

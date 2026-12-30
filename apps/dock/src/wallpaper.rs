@@ -52,6 +52,7 @@ use windows::{
 };
 
 mod scene;
+pub mod still;
 
 use scene::{Palette, Scene};
 
@@ -64,6 +65,8 @@ const DXGI_STATUS_OCCLUDED: windows::core::HRESULT = windows::core::HRESULT(0x08
 const RATE: u32 = 60;
 /// How often it is asked whether the desktop can be seen.
 const LOOK: Duration = Duration::from_millis(400);
+/// The V has come, or the colours have turned into others.
+const ARRIVED: Duration = Duration::from_secs(5);
 /// An end sooner than this counts as a failure, and so many are enough.
 const SETTLED: Duration = Duration::from_secs(20);
 const TRIES: u32 = 4;
@@ -798,6 +801,11 @@ pub fn run(dock: u32) -> Result<()> {
     let mut looked = Instant::now();
     let mut pace_now = pace(refresh).filter(|_| !covered(work));
     let mut last = Instant::now();
+    // Whether the picture has moved since its still was left. The first one is
+    // left soon after the start, once the V has come: Win+Tab may be opened
+    // before any window covers the desktop. New colours get theirs as well.
+    let mut moved = false;
+    let mut still_at = Some(Instant::now() + ARRIVED);
     loop {
         let mut message = MSG::default();
         // SAFETY: This thread's own messages.
@@ -819,10 +827,20 @@ pub fn run(dock: u32) -> Result<()> {
             {
                 return Ok(());
             }
+            let before = wish.world;
             wish = Wish::read(Some(wish));
+            if wish.world != before {
+                still_at = Some(Instant::now() + ARRIVED);
+            }
             colors = Palette::of(wish.world, hour());
         }
         let Some(every) = pace_now else {
+            if std::mem::take(&mut moved) {
+                painter.draw(&scene)?;
+                if let Err(error) = painter.leave_still() {
+                    log::line(&format!("jonli fon surati saqlanmadi: {error:#}"));
+                }
+            }
             std::thread::sleep(LOOK);
             last = Instant::now();
             continue;
@@ -847,10 +865,17 @@ pub fn run(dock: u32) -> Result<()> {
             pressed = down;
         }
         scene.go(step, &colors, pointer);
+        moved = true;
         if let Some(busy) = painter.draw_timed(&scene)?
             && let Some(fineness) = weaver.heard(busy, every as f32 / refresh as f32)
         {
             painter.weave(fineness)?;
+        }
+        if still_at.is_some_and(|at| Instant::now() >= at) {
+            still_at = None;
+            if let Err(error) = painter.leave_still() {
+                log::line(&format!("jonli fon surati saqlanmadi: {error:#}"));
+            }
         }
         if painter.present(every)? {
             // Locked, or the screen is off: nobody sees it.

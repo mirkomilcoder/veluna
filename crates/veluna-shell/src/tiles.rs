@@ -8,6 +8,11 @@
 //! As on macOS, art in one color becomes a white glyph on a vivid tile of
 //! that color (Mail, Messages), and any other art keeps its colors on a white
 //! tile (Safari, Photos). Each tile is lit from above and casts a soft shadow.
+//!
+//! Glass tiles (`Style::Glass`) have no color of their own: the image is only
+//! what the light does on clear glass, and what is behind it shows through.
+//! The art is never repainted on them; the glass turns milky under black art
+//! and smoky under white art instead, so that both stay legible.
 
 use crate::icons::IconImage;
 
@@ -88,6 +93,8 @@ pub enum Style {
     Dark,
     /// Glass of this sRGB color, with the art in light shades of it.
     Tinted([u8; 3]),
+    /// Clear glass over what is behind it, with the art as it is.
+    Glass,
 }
 
 impl Style {
@@ -96,6 +103,7 @@ impl Style {
         match config.icon_tile_style {
             veluna_config::IconTileStyle::Light => Self::Light,
             veluna_config::IconTileStyle::Dark => Self::Dark,
+            veluna_config::IconTileStyle::Glass => Self::Glass,
             veluna_config::IconTileStyle::Tinted => Self::Tinted(
                 hex(&config.icon_tint)
                     .or_else(crate::system::accent_color)
@@ -355,6 +363,8 @@ pub fn compose_scaled(
         (None, Style::Light) => Plate::automatic(glyph),
         (None, Style::Dark) => Plate::DARK,
         (None, Style::Tinted(tint)) => Plate::chosen(tint),
+        // Unused: clear glass has no color.
+        (None, Style::Glass) => Plate::WHITE,
     };
     // A color picked by hand is shown as picked, whatever the style.
     let style = if chosen.is_some() {
@@ -373,7 +383,11 @@ pub fn compose_scaled(
     let scale = if glyph.tiled {
         tile / art_width.min(art_height)
     } else {
-        let fraction = art_fraction_for(scale_percent, white.is_some());
+        let mut fraction = art_fraction_for(scale_percent, white.is_some());
+        if style == Style::Glass {
+            // More glass around the art, so that the picture behind is seen.
+            fraction *= 0.93;
+        }
         tile * fraction / art_width.max(art_height)
     };
     let width = ((art_width * scale).round() as usize).max(1);
@@ -386,7 +400,9 @@ pub fn compose_scaled(
         Style::Light => {}
         Style::Dark => darken(&mut pixels, width, glyph.tiled),
         Style::Tinted(tint) => tinten(&mut pixels, width, glyph.tiled, tint),
+        Style::Glass => {}
     }
+    let clear = (style == Style::Glass).then(|| Clear::under(&mut pixels, width, glyph.tiled));
     let art = Art {
         pixels,
         width,
@@ -395,8 +411,189 @@ pub fn compose_scaled(
         left: (side as i64 - width as i64) / 2,
         top: (side as i64 - height as i64) / 2,
     };
+    if let Some(clear) = clear {
+        return clear.paint(side, &Tile::new(size, tile), &art);
+    }
     let glass = matches!(style, Style::Tinted(_));
     paint(side, Tile::new(size, tile), plate, Some(&art), true, glass)
+}
+
+/// What a clear glass tile is like under its art.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Clear {
+    /// Lets nearly everything through.
+    Water,
+    /// White enough for black art.
+    Milk,
+    /// Dark enough for white art.
+    Smoke,
+    /// The art is a tile of its own and covers the glass; only light falls
+    /// on it.
+    Covered,
+}
+
+impl Clear {
+    /// The glass for `pixels`. Art on a flat gray, black or white tile leaves
+    /// that tile and stands on the glass; a colored one is the app's own look
+    /// and stays.
+    fn under(pixels: &mut [[f32; 4]], width: usize, tiled: bool) -> Self {
+        if tiled {
+            let Some(back) = background(pixels, width).filter(|&back| saturation(back) < 0.22)
+            else {
+                return Self::Covered;
+            };
+            repaint(pixels, |colour, alpha| {
+                let part = drawn(colour, back);
+                let own = std::array::from_fn(|i| {
+                    ((colour[i] - back[i] * (1.0 - part)) / part.max(0.25)).clamp(0.0, 1.0)
+                });
+                (own, alpha * part)
+            });
+        }
+        let (mut all, mut black, mut white) = (0.0, 0.0, 0.0);
+        for (colour, alpha) in pixels.iter().map(|&p| straight(p)) {
+            if alpha > 0.5 {
+                all += 1.0;
+                black += f32::from(luma(colour) < 0.24);
+                white += f32::from(luma(colour) > 0.86);
+            }
+        }
+        if black > all * 0.55 {
+            Self::Milk
+        } else if white > all * 0.7 {
+            Self::Smoke
+        } else {
+            Self::Water
+        }
+    }
+
+    /// The glass itself: its gray and how much it hides, at the top and at
+    /// the bottom.
+    fn body(self) -> (f32, f32, f32) {
+        match self {
+            Self::Water => (1.0, 0.17, 0.06),
+            Self::Milk => (1.0, 0.70, 0.58),
+            Self::Smoke => (0.05, 0.26, 0.36),
+            Self::Covered => (1.0, 0.0, 0.0),
+        }
+    }
+
+    /// `art` on the glass: light gathers along the edge, brightest where it
+    /// faces the lamp at the upper left and where it leaves at the lower right.
+    fn paint(self, side: u32, shape: &Tile, art: &Art) -> IconImage {
+        let size = side as f32;
+        let (gray, upper, lower) = self.body();
+        let rim = (size / 64.0).max(1.0);
+        let bevel = size * 0.075;
+        let margin = ((shape.center - shape.half) / size).max(0.0);
+        let shadow_fit = (margin / INSET).clamp(0.0, 1.0);
+        let (drop, blur) = (
+            size * 0.014 * shadow_fit,
+            (size * 0.026 * shadow_fit).max(1.0),
+        );
+        let lift = (size * 0.018).round().max(1.0) as i64;
+        let spread = (size * 0.012).round().max(1.0) as i64;
+        let top = shape.center - shape.half;
+        let mut bgra = vec![0u8; (side * side * 4) as usize];
+        for y in 0..side {
+            let py = y as f32 + 0.5;
+            let along = ((py - top) / (2.0 * shape.half)).clamp(0.0, 1.0);
+            for x in 0..side {
+                let px = x as f32 + 0.5;
+                let distance = shape.distance(px, py);
+                let cover = (0.5 - distance).clamp(0.0, 1.0);
+                let shade = if cover < 1.0 {
+                    let below = shape.distance(px, py - drop);
+                    0.24 * (1.0 - smoothstep(-blur, blur, below))
+                } else {
+                    0.0
+                };
+                if cover <= 0.0 && shade < 0.004 {
+                    continue;
+                }
+                let ink = art.at(i64::from(x), i64::from(y));
+                let mut out = [0.0f32; 4];
+                lay(&mut out, gray, upper + (lower - upper) * along);
+                if self != Self::Covered {
+                    // Thick at the edge: the glass bends more light there.
+                    let thick = (1.0 + distance / bevel).clamp(0.0, 1.0);
+                    let gloss = (1.0 - along / 0.46).max(0.0).powf(1.4);
+                    lay(&mut out, 1.0, 0.16 * thick * thick + 0.10 * gloss);
+                    if ink[3] < 1.0 {
+                        let depth = art.shade(i64::from(x), i64::from(y), lift, spread);
+                        lay(&mut out, 0.0, 0.20 * depth);
+                    }
+                }
+                for channel in 0..4 {
+                    out[channel] = ink[channel] + out[channel] * (1.0 - ink[3]);
+                }
+                let edge = (1.0 - (-distance - 0.5) / rim).clamp(0.0, 1.0);
+                if edge > 0.0 {
+                    let slope = |dx: f32, dy: f32| {
+                        shape.distance(px + dx, py + dy) - shape.distance(px - dx, py - dy)
+                    };
+                    let (nx, ny) = (slope(1.0, 0.0), slope(0.0, 1.0));
+                    let facing = -(nx * 0.55 + ny * 0.835) / nx.hypot(ny).max(1e-4);
+                    let light = if facing > 0.0 {
+                        0.72 * facing.powf(1.3)
+                    } else {
+                        0.46 * (-facing).powf(1.6)
+                    };
+                    lay(&mut out, 1.0, (0.17 + light) * edge);
+                }
+                let to = &mut bgra[((y * side + x) * 4) as usize..][..4];
+                for (at, channel) in [(2, 0), (1, 1), (0, 2)] {
+                    to[at] = to_byte(out[channel] * cover);
+                }
+                to[3] = to_byte(out[3] * cover + shade * (1.0 - cover));
+            }
+        }
+        IconImage {
+            width: side,
+            height: side,
+            bgra,
+        }
+    }
+}
+
+/// `gray` over a premultiplied pixel.
+fn lay(under: &mut [f32; 4], gray: f32, alpha: f32) {
+    let alpha = alpha.clamp(0.0, 1.0);
+    for (at, channel) in under.iter_mut().enumerate() {
+        let own = if at == 3 { 1.0 } else { gray };
+        *channel = own * alpha + *channel * (1.0 - alpha);
+    }
+}
+
+/// A clear glass tile with nothing on it, `side` pixels square, premultiplied.
+#[must_use]
+pub fn glass(side: u32, scale_percent: u32) -> IconImage {
+    let size = side as f32;
+    let none = Art {
+        pixels: Vec::new(),
+        width: 0,
+        height: 0,
+        left: 0,
+        top: 0,
+    };
+    let tile = size * (1.0 - 2.0 * inset_for(scale_percent));
+    Clear::Water.paint(side, &Tile::new(size, tile), &none)
+}
+
+/// Whether an item's icon is drawn on clear glass that shows what is behind
+/// it, so the Dock has to put the picture behind the Dock under it: not under
+/// a color picked by hand, nor under art that covers its tile.
+#[must_use]
+pub fn shows_through(image: &IconImage, glyph: &Glyph, style: Style) -> bool {
+    if style != Style::Glass {
+        return false;
+    }
+    let [left, top, right, bottom] = glyph.bounds;
+    let longer = (right - left).max(bottom - top).max(1) as f32;
+    let fit = |length: u32| ((length as f32 * 64.0 / longer).round() as usize).max(1);
+    let (width, height) = (fit(right - left), fit(bottom - top));
+    let mut pixels = resize(image, glyph, width, height);
+    Clear::under(&mut pixels, width, glyph.tiled) != Clear::Covered
 }
 
 /// A small tile of `color` for a menu row, premultiplied.
@@ -1037,6 +1234,68 @@ mod tests {
         assert!(pixel(&out, 48, 10)[..3].iter().all(|&c| c > 235));
         let [b, g, r, _] = pixel(&out, 36, 48);
         assert!(r > 220 && g < 90 && b < 90, "red stays red: {r} {g} {b}");
+        Ok(())
+    }
+
+    #[test]
+    fn clear_glass_shows_what_is_behind_and_never_repaints_the_art() -> Result<(), &'static str> {
+        let art = bar([0x0a, 0x84, 0xff]);
+        let glyph = Glyph::measure(&art).ok_or("art")?;
+        let out = compose(&art, &glyph, 96, None, Style::Glass);
+        assert!(shows_through(&art, &glyph, Style::Glass));
+        assert!(!shows_through(&art, &glyph, Style::Light));
+        // Beside the art: mostly what is behind.
+        let beside = pixel(&out, 16, 60)[3];
+        assert!(beside > 8 && beside < 90, "{beside}");
+        // The art, opaque and in its own blue.
+        let [b, _, r, a] = pixel(&out, 48, 26);
+        assert!(a == 255 && b > 240 && r < 30, "{r} {b} {a}");
+        // Light on the edge: brighter at the upper left than the lower right.
+        let at = |x: u32| u32::from(pixel(&out, x, x)[3]);
+        let peak = |from: u32, to: u32| (from..to).map(at).max().unwrap_or(0);
+        assert!(peak(4, 18) > peak(78, 92) && peak(78, 92) > u32::from(beside));
+        assert_eq!(pixel(&out, 0, 0)[3], 0);
+        Ok(())
+    }
+
+    #[test]
+    fn glass_turns_milky_under_black_art_and_smoky_under_white() -> Result<(), &'static str> {
+        let beside = |color: [u8; 3]| -> Result<[u8; 4], &'static str> {
+            let art = bar(color);
+            let glyph = Glyph::measure(&art).ok_or("art")?;
+            Ok(pixel(&compose(&art, &glyph, 96, None, Style::Glass), 16, 60))
+        };
+        let (milk, water, smoke) = (
+            beside([0x10; 3])?,
+            beside([0x0a, 0x84, 0xff])?,
+            beside([0xff; 3])?,
+        );
+        assert!(milk[3] > 130 && milk[0] > 130, "{milk:?}");
+        assert!(milk[3] > water[3] * 2);
+        assert!(smoke[3] > water[3] && smoke[0] < smoke[3] / 2, "{smoke:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_colored_tile_stays_and_a_plain_one_gives_way_to_the_glass() -> Result<(), &'static str> {
+        let tile = |back: [u8; 3], ink: [u8; 3]| {
+            image(256, |x, y| {
+                let inner = (100..156).contains(&x) && (60..196).contains(&y);
+                Some((if inner { ink } else { back }, 255))
+            })
+        };
+        let green = tile([0x25, 0xb0, 0x4f], [0xff; 3]);
+        let glyph = Glyph::measure(&green).ok_or("green")?;
+        assert!(glyph.tiled && !shows_through(&green, &glyph, Style::Glass));
+        let out = compose(&green, &glyph, 96, None, Style::Glass);
+        assert_eq!(pixel(&out, 16, 48)[3], 255, "its own color covers the glass");
+        let white = tile([0xff; 3], [0x11; 3]);
+        let glyph = Glyph::measure(&white).ok_or("white")?;
+        assert!(glyph.tiled && shows_through(&white, &glyph, Style::Glass));
+        let out = compose(&white, &glyph, 96, None, Style::Glass);
+        assert!(pixel(&out, 16, 48)[3] < 220, "the white tile is gone");
+        let ink = pixel(&out, 48, 48);
+        assert!(ink[3] > 245 && ink[0] < 40, "the mark stays black: {ink:?}");
         Ok(())
     }
 

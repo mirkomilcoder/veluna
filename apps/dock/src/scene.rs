@@ -366,6 +366,27 @@ impl Theme {
         }
     }
 
+    /// A capsule of the bar: as dense as the bar's own material, and never so
+    /// clear that its text is lost over a bright wallpaper.
+    pub(crate) fn capsule(
+        &self,
+        gfx: &Gfx,
+        size: Vector2,
+        radius: f32,
+        scale: f32,
+    ) -> Result<ContainerVisual> {
+        let least = if self.glass.has_backdrop() { 112 } else { 150 };
+        let panel_tint = Color {
+            A: self.tint.A.max(least),
+            ..self.tint
+        };
+        Self {
+            panel_tint,
+            ..*self
+        }
+        .panel(gfx, size, radius, scale)
+    }
+
     /// A fixed-size blurred panel using the owner's tint, coating and rim.
     pub fn panel(
         &self,
@@ -667,6 +688,9 @@ pub struct SlotContent<'a> {
     /// The same picture drawn at the size it has at rest, pixel for pixel,
     /// and that size: scaling the magnified one down leaves it soft.
     pub rest: Option<&'a (CompositionSurfaceBrush, u32)>,
+    /// The icon stands on clear glass: its tile's margin, as a fraction of
+    /// the icon. What is behind the Dock is put under it.
+    pub glass: Option<f32>,
     pub label: Option<&'a LabelBrush>,
     pub running: bool,
     /// App icon shown in the corner of a minimized-window thumbnail.
@@ -1546,6 +1570,50 @@ impl Label {
     }
 }
 
+/// The picture behind the Dock, still or living, seen through one icon's glass
+/// tile. Windows blurs it already and keeps it moving by itself, so a pane
+/// costs no drawing of ours and no timer. It leaves out the Dock's own tint,
+/// which is why the tiles are clearer than the Dock around them.
+struct Pane {
+    visual: SpriteVisual,
+    outline: CompositionRoundedRectangleGeometry,
+    margin: f32,
+}
+
+impl Pane {
+    fn new(gfx: &Gfx, margin: f32) -> Result<Self> {
+        let c = &gfx.compositor;
+        let visual = c.CreateSpriteVisual()?;
+        visual.SetBrush(&c.CreateHostBackdropBrush()?)?;
+        let outline = c.CreateRoundedRectangleGeometry()?;
+        visual.SetClip(&c.CreateGeometricClipWithGeometry(&outline)?)?;
+        Ok(Self {
+            visual,
+            outline,
+            margin,
+        })
+    }
+
+    /// Under the icon at `x`, `y`, a hair inside its rim, which covers the
+    /// pane's edge.
+    fn place(&self, x: f32, y: f32, side: f32, opacity: f32) -> Result<()> {
+        let inset = side * self.margin + 0.5;
+        let size = (side - 2.0 * inset).max(0.0);
+        self.visual.SetOffset(v3(x + inset, y + inset))?;
+        self.visual.SetSize(v2(size, size))?;
+        self.visual.SetOpacity(opacity)?;
+        self.outline.SetSize(v2(size, size))?;
+        // As round as the tile's own outline at its corners.
+        self.outline
+            .SetCornerRadius(v2(size * PANE_ROUND, size * PANE_ROUND))
+            .map_err(Into::into)
+    }
+}
+
+/// The corner radius of a pane for its side, where a rounded rectangle meets
+/// the tiles' superellipse on the diagonal.
+const PANE_ROUND: f32 = 0.221;
+
 pub struct Scene {
     pub root: ContainerVisual,
     frame: DockFrame,
@@ -1567,6 +1635,8 @@ pub struct Scene {
     /// over the icons it is dropped on.
     raised: Cell<Option<usize>>,
     slots: Vec<SpriteVisual>,
+    /// What shows through the icons on clear glass (see `Pane`).
+    panes: Vec<Option<Pane>>,
     /// An icon's brushes at rest and magnified, the size of the first, and
     /// whether it is the one that shows.
     sharp: Vec<Option<Sharp>>,
@@ -1701,6 +1771,7 @@ impl Scene {
                 })
             })
             .collect();
+        let mut panes = Vec::with_capacity(layout.slots.len());
         let mut badges = Vec::with_capacity(layout.slots.len());
         let mut indicators = Vec::with_capacity(layout.slots.len());
         let mut labels = Vec::with_capacity(layout.slots.len());
@@ -1713,6 +1784,21 @@ impl Scene {
                 (ItemKind::Icon, Some(icon)) => visual.SetBrush(icon)?,
                 (ItemKind::Icon, None) => {}
             }
+            let pane = item
+                .glass
+                .filter(|_| {
+                    // On a modest PC the tiles show the Dock's own glass: one
+                    // blurred picture for all of them instead of one each.
+                    slot.kind == ItemKind::Icon
+                        && theme.has_backdrop()
+                        && !veluna_shell::performance::light()
+                })
+                .map(|margin| Pane::new(gfx, margin))
+                .transpose()?;
+            if let Some(pane) = &pane {
+                children.InsertAtTop(&pane.visual)?;
+            }
+            panes.push(pane);
             children.InsertAtTop(&visual)?;
             slots.push(visual);
             badges.push(match item.badge {
@@ -1768,6 +1854,7 @@ impl Scene {
             raised: Cell::new(None),
             sharp,
             slots,
+            panes,
             badges,
             attention: (0..layout.slots.len()).map(|_| None).collect(),
             overlays: (0..layout.slots.len()).map(|_| None).collect(),
@@ -2025,6 +2112,9 @@ impl Scene {
                     _ => 1.0,
                 };
                 visual.SetOpacity(opacity)?;
+                if let Some(Some(pane)) = self.panes.get(index) {
+                    pane.place(fit(x), fit(y), fit(width), opacity)?;
+                }
             }
             if let Some(Some(badge)) = self.badges.get(index) {
                 let side = width * BADGE_SIZE;
@@ -2159,6 +2249,10 @@ impl Scene {
         }
         if let Some(visual) = index.and_then(|index| self.slots.get(index)) {
             let children = self.content.Children()?;
+            if let Some(Some(pane)) = index.and_then(|index| self.panes.get(index)) {
+                children.Remove(&pane.visual)?;
+                children.InsertAtTop(&pane.visual)?;
+            }
             children.Remove(visual)?;
             children.InsertAtTop(visual)?;
             if let Some(Some(badge)) = index.and_then(|index| self.badges.get(index)) {

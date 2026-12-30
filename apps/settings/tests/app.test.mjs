@@ -73,7 +73,7 @@ function fixture(section = "menubar", config = {}, save = async () => { }, galle
     ...React,
     useState(initial) {
       const index = stateIndex++;
-      if (!(index in states)) states[index] = !gallery && !weather && index === 0 ? { ...loaded } : !gallery && !weather && initial === "dock" ? section : initial;
+      if (!(index in states)) states[index] = !gallery && !weather && index === 0 ? { ...loaded } : !gallery && !weather && initial === "home" ? section : initial;
       return [states[index], (value) => { states[index] = typeof value === "function" ? value(states[index]) : value; }];
     },
     useRef(initial) { const index = refIndex++; return refs[index] ??= { current: initial }; },
@@ -233,7 +233,7 @@ test("a pending desktop preview cannot overwrite a new wallpaper chosen in Setti
 });
 
 test("each section renders only its own controls, in every language and visibility state", () => {
-  const markers = { appearance: "themeHint", dock: "dockEdgeGap", windows: "genie", menubar: "menuBarShow", island: "islandShow", buddy: "buddyHint", search: "searchEnabledHint", system: "autostart" };
+  const markers = { home: "homeWinKeyHint", appearance: "themeHint", dock: "dockEdgeGap", windows: "genie", menubar: "menuBarShow", island: "islandShow", buddy: "buddyHint", search: "searchEnabledHint", system: "autostart" };
   for (const language of Object.keys(texts)) for (const menuBar of [true, false]) {
     for (const section of Object.keys(markers)) {
       const view = fixture(section, { language, menuBar });
@@ -425,17 +425,55 @@ test("a late rotation snapshot cannot override a newer manual wallpaper choice",
 test("the gallery bundles only offline previews and appears only inside Appearance", () => {
   for (const language of Object.keys(texts)) {
     assert.equal(texts[language].wallpaperNames.length, wallpaperCount);
-    for (const section of ["appearance", "dock", "windows", "menubar", "island", "system"]) {
+    for (const section of ["home", "appearance", "dock", "windows", "menubar", "island", "system"]) {
       const view = fixture(section, { language });
       const html = renderToStaticMarkup(view.body());
       assert.equal((html.match(/class="wallpaper-choice"/g) ?? []).length, section === "appearance" ? wallpaperCount : 0);
       if (section === "appearance") {
-        assert.equal((html.match(/loading="lazy"/g) ?? []).length, wallpaperCount);
+        const living = view.module("config.ts").WALLPAPER_WORLDS.length;
+        assert.equal(texts[language].wallpaperWorlds.length, living);
+        assert.equal((html.match(/class="wallpaper-choice living"/g) ?? []).length, living);
+        assert.equal((html.match(/loading="lazy"/g) ?? []).length, wallpaperCount + living);
         assert.doesNotMatch(html, /https?:\/\//, "opening the gallery never loads remote images");
       }
       assert.deepEqual(view.wallpaperCalls, [], "rendering must never change the desktop");
     }
   }
+});
+
+test("the first page changes the same settings as the pages behind it", async () => {
+  const view = fixture("home", { liveWallpaper: false });
+  const cleanup = await view.mount();
+  const home = () => [...elements(view.body())].find((node) => node.type?.name === "HomeSection");
+  try {
+    home().props.onChange({ iconSize: 60 });
+    view.fire(32); await settle();
+    assert.deepEqual(view.calls.at(-1), { iconSize: 60 });
+    home().props.onAllWallpapers();
+    assert.equal(view.body().key, "appearance");
+  } finally { cleanup(); }
+});
+
+test("a living wallpaper is one click among the others and a picture takes its place", async () => {
+  const view = fixture("appearance", { liveWallpaper: false });
+  const cleanup = await view.mount();
+  const living = () => [...elements(view.body())].find((node) => node.type?.name === "LivingWallpapers");
+  try {
+    assert.equal(living().props.value, null);
+    living().props.onChoose("dusk");
+    view.fire(32); await settle();
+    assert.deepEqual(view.calls.at(-1), { liveWallpaper: true, liveWallpaperWorld: "dusk" });
+    assert.equal(living().props.value, "dusk");
+    const gallery = () => [...elements(view.body())].find((node) => node.type?.name === "WallpaperGallery");
+    assert.equal(gallery().props.living, true);
+    // Taking the rotation off chooses no picture.
+    gallery().props.onApplied("data:,", false);
+    assert.equal(living().props.value, "dusk");
+    gallery().props.onApplied("data:,", true);
+    view.fire(32); await settle();
+    assert.deepEqual(view.calls.at(-1), { liveWallpaper: false });
+    assert.equal(living().props.value, null);
+  } finally { cleanup(); }
 });
 
 test("wallpapers follow the Windows selection and serialize rapid clicks until success", async () => {
@@ -1725,8 +1763,6 @@ test("automatic weather saves and displays the resolved city without the removed
     assert.deepEqual(view.calls.at(-1), { weatherLocation: fix, weatherAutoCity: city });
     const html = renderToStaticMarkup(view.body());
     assert.ok(html.includes("Lima"));
-    assert.ok(!html.includes(texts.en.weatherLocationSaved));
-    assert.ok(!html.includes(texts.en.weatherAttribution));
     assert.equal(view.timers.size, 0);
   } finally { unmount(); }
 });

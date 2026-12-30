@@ -30,7 +30,7 @@ use windows::{
                 INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
                 KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_A, VK_B, VK_D,
                 VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LWIN, VK_N, VK_R, VK_RWIN, VK_S, VK_SPACE,
-                VK_TAB, VK_V, VK_W,
+                VK_TAB, VK_V,
             },
             Shell::{
                 Common::ITEMIDLIST, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
@@ -584,11 +584,6 @@ pub fn open_task_view() {
     tap(&[VK_LWIN, VK_TAB]);
 }
 
-/// The Widgets board: Win+W.
-pub fn open_widgets() {
-    tap(&[VK_LWIN, VK_W]);
-}
-
 /// The sound output page of quick settings (Windows 11 22H2+): Win+Ctrl+V.
 /// Windows 10 has no shortcut for its volume flyout, so it opens the sound
 /// page of Settings instead.
@@ -597,26 +592,6 @@ pub fn open_sound() {
         tap(&[VK_LWIN, VK_LCONTROL, VK_V]);
     } else {
         let _ = open("ms-settings:sound");
-    }
-}
-
-/// Opens the Windows Bluetooth settings page.
-pub fn open_bluetooth() {
-    let _ = open("ms-settings:bluetooth");
-}
-
-/// Power & battery in Settings (Power & sleep on Windows 10), as clicking the
-/// battery on macOS shows its power options (issue #55).
-pub fn open_power_settings() {
-    let _ = open("ms-settings:powersleep");
-}
-
-/// The list of available networks, as the Wi-Fi icon shows it on macOS,
-/// instead of all of quick settings (which the control center icon already
-/// opens, issue #55). Falls back to quick settings if the URI is unavailable.
-pub fn open_network_list() {
-    if open("ms-availablenetworks:").is_err() {
-        open_quick_settings();
     }
 }
 

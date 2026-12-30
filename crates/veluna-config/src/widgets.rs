@@ -80,10 +80,19 @@ pub enum IslandPosition {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WallpaperWorld {
+    /// One hour of the day, held: the light of dawn, noon, dusk, evening or
+    /// night, whatever the clock says.
+    Dawn,
+    Noon,
+    Dusk,
+    Evening,
+    Night,
     Ocean,
     Emerald,
     Violet,
     Silver,
+    /// Dim and green, for tired eyes.
+    Rest,
     /// Follows the hour: dawn, day, dusk and night.
     #[default]
     #[serde(other)]

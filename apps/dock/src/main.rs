@@ -21,6 +21,7 @@ mod claude;
 mod clock;
 mod control_panel;
 mod desktop_corner;
+mod desktop_frame;
 mod desktop_menu;
 mod dock_media;
 mod dock_monitor;

@@ -586,6 +586,7 @@ impl App {
                 SlotContent {
                     icon: asset.and_then(|asset| asset.icon.as_ref()),
                     rest: asset.and_then(|asset| asset.rest.as_ref()),
+                    glass: asset.and_then(|asset| asset.glass),
                     label: asset.and_then(|asset| asset.label.as_ref()),
                     running: entry.running && self.config.show_indicators,
                     badge,

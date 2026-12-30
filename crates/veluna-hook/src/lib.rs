@@ -32,18 +32,18 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM},
+        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::ScreenToClient,
-        System::{LibraryLoader::GetModuleFileNameW, Threading::GetCurrentThreadId},
-        UI::Controls::{LIST_VIEW_ITEM_STATE_FLAGS, LVHITTESTINFO, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_GETITEMSTATE, LVM_HITTEST, LVM_SETITEMSTATE},
-        UI::Input::KeyboardAndMouse::{GetKeyState, VK_RBUTTON, VK_SHIFT},
+        System::{LibraryLoader::GetModuleFileNameW, SystemInformation::GetTickCount, Threading::GetCurrentThreadId},
+        UI::Controls::{LIST_VIEW_ITEM_STATE_FLAGS, LVHITTESTINFO, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_HITTEST, LVM_SETITEMSTATE},
+        UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_LBUTTON, VK_RBUTTON, VK_SHIFT},
         UI::WindowsAndMessaging::{
             AllowSetForegroundWindow, CallNextHookEx, FindWindowW, GA_ROOT, GetAncestor,
             GetClassNameW, GetParent, GetSystemMetrics, GetWindowThreadProcessId, HC_ACTION, HCBT_MINMAX,
             IsHungAppWindow, IsIconic, IsWindowVisible, MOUSEHOOKSTRUCT, PostMessageW,
-            RegisterWindowMessageW, SM_CXDRAG, SM_CYDRAG, SMTO_ABORTIFHUNG, SMTO_NORMAL, SW_FORCEMINIMIZE, SW_MINIMIZE,
+            RegisterWindowMessageW, SM_CXDRAG, SM_CYDRAG, SMTO_ABORTIFHUNG, SMTO_NORMAL, SetForegroundWindow, SW_FORCEMINIMIZE, SW_MINIMIZE,
             SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE, SendMessageTimeoutW, SendMessageW,
-            WM_MOUSEMOVE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
+            WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
         },
     },
     core::{BOOL, PCWSTR, w},
@@ -207,13 +207,24 @@ pub unsafe extern "system" fn veluna_desktop_proc(code: i32, w: WPARAM, l: LPARA
     if u32::try_from(code) == Ok(HC_ACTION)
         && matches!(
             message,
-            WM_MOUSEMOVE | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK | WM_RBUTTONUP
+            WM_MOUSEMOVE
+                | WM_LBUTTONDOWN
+                | WM_LBUTTONUP
+                | WM_RBUTTONDOWN
+                | WM_RBUTTONDBLCLK
+                | WM_RBUTTONUP
         )
         && l.0 != 0
     {
         // SAFETY: For these messages `lParam` is a valid `MOUSEHOOKSTRUCT`.
         let mouse = unsafe { &*(l.0 as *const MOUSEHOOKSTRUCT) };
-        if message == WM_MOUSEMOVE {
+        // SAFETY: On the desktop's own thread, with a message of its own.
+        if unsafe { selecting(message, mouse) } {
+            return LRESULT(1);
+        }
+        if matches!(message, WM_LBUTTONDOWN | WM_LBUTTONUP) {
+            // Icons, and everything else, are Explorer's.
+        } else if message == WM_MOUSEMOVE {
             if PRESSED.load(Ordering::Relaxed) == ON_ICON {
                 // SAFETY: Window queries on this thread, and a posted message.
                 unsafe { give_back_a_drag(mouse.hwnd, mouse.pt) };
@@ -266,6 +277,176 @@ pub unsafe extern "system" fn veluna_desktop_proc(code: i32, w: WPARAM, l: LPARA
     }
     // SAFETY: Passes the call on unchanged.
     unsafe { CallNextHookEx(None, code, w, l) }
+}
+
+/// The message that shows the dock where the frame of a selection is:
+/// `veluna::desktop_frame::message`. `wParam` is what happens and, above its
+/// low byte, how many icons are chosen; `lParam` the place on screen.
+const DESKTOP_FRAME: PCWSTR = w!("Veluna.DesktopFrame");
+const FRAME_BEGINS: usize = 1;
+const FRAME_MOVES: usize = 2;
+const FRAME_ENDS: usize = 3;
+/// The frame is drawn at most this often, in milliseconds: a mouse may move a
+/// thousand times a second.
+const FRAME_EVERY: u32 = 7;
+
+/// A selection by dragging over the empty desktop: none, the button is down,
+/// or the frame is out.
+static FRAME: AtomicU32 = AtomicU32::new(NO_FRAME);
+const NO_FRAME: u32 = 0;
+const FRAME_WAITS: u32 = 1;
+const FRAME_OUT: u32 = 2;
+/// Where it began, on screen, and when the dock was last told.
+static CORNER: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
+static TOLD: AtomicU32 = AtomicU32::new(0);
+
+/// The empty desktop pressed and dragged: chooses the icons in the frame, as
+/// Explorer does, while the dock draws it. `true` when the message was for
+/// this. Ctrl and Shift add to a selection, which stays Explorer's work.
+unsafe fn selecting(message: u32, mouse: &MOUSEHOOKSTRUCT) -> bool {
+    let (list, at) = (mouse.hwnd, mouse.pt);
+    // SAFETY: Queries and messages for the list of this thread.
+    unsafe {
+        let held = |key: u16| GetKeyState(i32::from(key)) < 0;
+        let state = FRAME.load(Ordering::Relaxed);
+        match message {
+            WM_LBUTTONDOWN => {
+                let ours = !held(VK_SHIFT.0)
+                    && !held(VK_CONTROL.0)
+                    && is_class(list, w!("SysListView32"))
+                    && place_on_desktop(list, at) == Some(Place::Empty)
+                    && dock().is_some();
+                if !ours {
+                    FRAME.store(NO_FRAME, Ordering::Relaxed);
+                    return false;
+                }
+                // What the press does by itself: the desktop comes forward,
+                // a name being typed is taken, and nothing stays chosen.
+                let _ = SetForegroundWindow(GetAncestor(list, GA_ROOT));
+                let _ = SetFocus(Some(list));
+                select_nothing(list);
+                CORNER[0].store(at.x, Ordering::Relaxed);
+                CORNER[1].store(at.y, Ordering::Relaxed);
+                FRAME.store(FRAME_WAITS, Ordering::Relaxed);
+                SetCapture(list);
+                true
+            }
+            WM_MOUSEMOVE if state != NO_FRAME => {
+                let corner = POINT {
+                    x: CORNER[0].load(Ordering::Relaxed),
+                    y: CORNER[1].load(Ordering::Relaxed),
+                };
+                if !held(VK_LBUTTON.0) {
+                    // It came up where nobody told us.
+                    end_frame(state, at, 0);
+                    return false;
+                }
+                if state == FRAME_WAITS {
+                    if (at.x - corner.x).abs() <= GetSystemMetrics(SM_CXDRAG)
+                        && (at.y - corner.y).abs() <= GetSystemMetrics(SM_CYDRAG)
+                    {
+                        return true;
+                    }
+                    FRAME.store(FRAME_OUT, Ordering::Relaxed);
+                    tell_frame(FRAME_BEGINS, corner);
+                }
+                let now = GetTickCount();
+                if state == FRAME_WAITS
+                    || now.wrapping_sub(TOLD.load(Ordering::Relaxed)) >= FRAME_EVERY
+                {
+                    TOLD.store(now, Ordering::Relaxed);
+                    let chosen = select_inside(list, corner, at);
+                    tell_frame(FRAME_MOVES | chosen << 8, at);
+                }
+                true
+            }
+            WM_LBUTTONUP if state != NO_FRAME => {
+                let chosen = if state == FRAME_OUT {
+                    let corner = POINT {
+                        x: CORNER[0].load(Ordering::Relaxed),
+                        y: CORNER[1].load(Ordering::Relaxed),
+                    };
+                    select_inside(list, corner, at)
+                } else {
+                    0
+                };
+                end_frame(state, at, chosen);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+unsafe fn end_frame(state: u32, at: POINT, chosen: usize) {
+    FRAME.store(NO_FRAME, Ordering::Relaxed);
+    // SAFETY: This thread's own capture, and a posted message.
+    unsafe {
+        let _ = ReleaseCapture();
+        if state == FRAME_OUT {
+            tell_frame(FRAME_ENDS | chosen << 8, at);
+        }
+    }
+}
+
+unsafe fn tell_frame(what: usize, at: POINT) {
+    // SAFETY: A lookup and a posted message, which may fail harmlessly.
+    unsafe {
+        if let Ok(dock) = FindWindowW(DOCK_WINDOW_CLASS, PCWSTR::null()) {
+            let place = (at.x & 0xFFFF) | (at.y & 0xFFFF) << 16;
+            let _ = PostMessageW(
+                Some(dock),
+                RegisterWindowMessageW(DESKTOP_FRAME),
+                WPARAM(what),
+                LPARAM(place as isize),
+            );
+        }
+    }
+}
+
+/// Whether the frame between two corners touches `item`.
+fn touches(a: POINT, b: POINT, item: &RECT) -> bool {
+    a.x.min(b.x) < item.right
+        && a.x.max(b.x) > item.left
+        && a.y.min(b.y) < item.bottom
+        && a.y.max(b.y) > item.top
+}
+
+/// Chooses exactly the icons between two places on screen; how many.
+unsafe fn select_inside(list: HWND, mut a: POINT, mut b: POINT) -> usize {
+    /// The icon and its name, without the empty room around them.
+    const SELECT_BOUNDS: i32 = 3;
+    // SAFETY: The list belongs to this thread; it fills in and reads
+    // structures that outlive each call.
+    unsafe {
+        if !ScreenToClient(list, &mut a).as_bool() || !ScreenToClient(list, &mut b).as_bool() {
+            return 0;
+        }
+        let ask = |message, w: usize, l: isize| {
+            SendMessageW(list, message, Some(WPARAM(w)), Some(LPARAM(l))).0
+        };
+        let count = usize::try_from(ask(LVM_GETITEMCOUNT, 0, 0)).unwrap_or(0);
+        let mut chosen = 0;
+        for index in 0..count {
+            let mut item = RECT {
+                left: SELECT_BOUNDS,
+                ..Default::default()
+            };
+            let known = ask(LVM_GETITEMRECT, index, &raw mut item as isize) != 0;
+            let inside = known && touches(a, b, &item);
+            chosen += usize::from(inside);
+            let selected = LVIS_SELECTED.0 as isize;
+            if (ask(LVM_GETITEMSTATE, index, selected) & selected != 0) != inside {
+                let item = LVITEMW {
+                    state: if inside { LVIS_SELECTED } else { Default::default() },
+                    stateMask: LVIS_SELECTED,
+                    ..Default::default()
+                };
+                ask(LVM_SETITEMSTATE, index, &raw const item as isize);
+            }
+        }
+        chosen
+    }
 }
 
 unsafe fn dock() -> Option<HWND> {
@@ -511,6 +692,7 @@ mod tests {
                 let mut icon = RECT::default();
                 send(LVM_GETITEMRECT, 0, LPARAM(&raw mut icon as isize));
                 assert!(icon.right > icon.left && icon.right < 380, "{icon:?}");
+                let first = icon;
                 let place = |x, y| {
                     let mut at = POINT { x, y };
                     let _ = ClientToScreen(list, &mut at);
@@ -538,6 +720,16 @@ mod tests {
                 assert!(selected(0) && !selected(1));
                 select_icon(list, 1);
                 assert!(!selected(0) && selected(1));
+                // A frame over the first icon alone, over both, and over none.
+                let mut last = RECT::default();
+                send(LVM_GETITEMRECT, 1, LPARAM(&raw mut last as isize));
+                let far = place(first.right.max(last.right), first.bottom.max(last.bottom));
+                assert_eq!(select_inside(list, place(-5, -5), far), 2);
+                assert!(selected(0) && selected(1));
+                assert_eq!(select_inside(list, middle, place(-5, -5)), 1);
+                assert!(selected(0) && !selected(1));
+                assert_eq!(select_inside(list, place(390, 290), place(395, 295)), 0);
+                assert!(!selected(0) && !selected(1));
                 PRESSED.store(ON_ICON, Ordering::Relaxed);
                 // No button is down: nothing to give back.
                 give_back_a_drag(list, place(390, 290));
@@ -571,6 +763,18 @@ mod tests {
         ] {
             assert!(!is_game(&utf16(app)), "{app}");
         }
+    }
+
+    #[test]
+    fn a_frame_drawn_either_way_touches_the_same_icons() {
+        let item = RECT { left: 10, top: 10, right: 20, bottom: 30 };
+        let at = |x, y| POINT { x, y };
+        for (a, b) in [(at(0, 0), at(15, 15)), (at(15, 15), at(0, 0)), (at(15, 0), at(0, 15))] {
+            assert!(touches(a, b, &item));
+        }
+        assert!(touches(at(12, 12), at(13, 13), &item), "inside the icon");
+        assert!(!touches(at(0, 0), at(10, 40), &item), "only beside it");
+        assert!(!touches(at(0, 31), at(40, 60), &item));
     }
 
     #[test]
