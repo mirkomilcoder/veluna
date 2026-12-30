@@ -105,7 +105,7 @@ jobs:
           cargo test --release -p veluna-shell pace::tests::measure_disk -- --ignored --exact --test-threads=1 --nocapture
 
   # Sinab ko'rish uchun o'rnatuvchi. Imzosiz: yangilanish sifatida faqat
-  # `ornatish/chiqar.ps1` chiqargan nashr qabul qilinadi.
+  # `Reliz` jarayoni yoki `ornatish/chiqar.ps1` chiqargan nashr qabul qilinadi.
   ornatuvchi:
     if: inputs.nima == 'ornatuvchi'
     runs-on: windows-latest
@@ -127,25 +127,10 @@ jobs:
       - name: Dastur
         run: cargo build --release -p veluna -p veluna-hook -p veluna-setup
       - name: O'rnatuvchi
-        shell: python
+        shell: bash
         run: |
-          import glob, os, re, shutil, struct, zipfile
-          version = re.search(r'^version = "(.+?)"', open("Cargo.toml", encoding="utf-8").read(), re.M)[1]
-          out = "target/release/"
-          loader = [p for p in glob.glob(out + "build/**/WebView2Loader.dll", recursive=True) if "x64" in p][0]
-          files = {"LICENSE": "LICENSE", "ochir.ps1": "tools/ochir.ps1", "WebView2Loader.dll": loader}
-          files |= {name: out + name for name in ("veluna.exe", "veluna-settings.exe", "veluna_hook.dll")}
-          files |= {"wallpapers/" + os.path.basename(p): p for p in glob.glob("apps/settings/wallpapers/*")}
-          os.makedirs("tayyor")
-          package = f"tayyor/Veluna-{version}.zip"
-          with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as made:
-              for name, path in files.items():
-                  made.write(path, name)
-          packed = open(package, "rb").read()
-          with open(f"tayyor/Veluna-Setup-{version}.exe", "wb") as setup:
-              setup.write(open(out + "Veluna-Setup.exe", "rb").read())
-              setup.write(packed + b"VELUNAZ1" + struct.pack("<Q", len(packed)))
-          os.remove(package)
+          python tools/nashr.py yig
+          rm tayyor/*.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Veluna-ornatuvchi

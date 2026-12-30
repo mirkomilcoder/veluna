@@ -34,4 +34,10 @@
 - Inter o'rnatilgan bo'lsa Inter, bo'lmasa Segoe UI.
 - Ko'z bilan tekshirish: `VELUNA_SHOTS=<papka>` bilan `tour::tour` testlari (`--ignored`).
 
+## Reliz chiqarish
+
+Bir martalik: Settings → Environments → `reliz`. Unda *Required reviewers* ga o'zingni, *Environment secrets* ga imzo kalitini (`VELUNA_KALIT`) qo'yasan. Kalit PEM yoki base64 ko'rinishida bo'ladi.
+
+Har safar: `Cargo.toml` da versiyani oshirib main'ga qo'shasan, keyin Actions → Reliz → Run workflow. Yig'ish tugagach GitHub tasdiq so'raydi. Kalit noto'g'ri bo'lsa yoki versiya oldin chiqqan bo'lsa, nashr chiqmaydi. Yig'ish `tools/nashr.py` da.
+
 Asos: Muelle v0.1.50, MIT. `LICENSE` undagi mualliflik yozuvini saqlaydi.
