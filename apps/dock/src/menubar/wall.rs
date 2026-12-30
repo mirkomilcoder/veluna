@@ -245,7 +245,9 @@ impl Wall {
         Some(light)
     }
 
-    /// The bar with `pills` of clearer glass in it, `height` pixels tall.
+    /// The capsules of glass at `pills` over the bare wallpaper, `height`
+    /// pixels tall; over a maximized window's colour, a whole bar of glass
+    /// with the capsules standing out of it.
     pub(super) fn draw(
         &mut self,
         gfx: &Gfx,
@@ -266,6 +268,24 @@ impl Wall {
             return Ok(None);
         };
         let (width, _) = glass.size();
+        let mut image = if tint.is_none() {
+            glass.render(pills, scale)
+        } else {
+            self.strip(&glass, height, scale, pills)
+        };
+        image.bgra.truncate(width * height as usize * 4);
+        image.height = height as u32;
+        let surface = gfx.image_surface(&image)?;
+        let brush = gfx.compositor.CreateSurfaceBrushWithSurface(&surface)?;
+        if self.drawn.len() == KEPT {
+            self.drawn.remove(0);
+        }
+        self.drawn.push((wanted, brush.clone()));
+        Ok(Some(brush))
+    }
+
+    fn strip(&self, glass: &Backdrop, height: f32, scale: f32, pills: &[Tile]) -> IconImage {
+        let (width, _) = glass.size();
         // Only the lower edge is in sight: it bends and catches the light.
         let hidden = 60.0 * scale;
         let bar = Tile {
@@ -277,15 +297,7 @@ impl Wall {
         };
         let mut image = glass.render(&[bar], scale);
         glass.raise(pills, scale, &mut image);
-        image.bgra.truncate(width * height as usize * 4);
-        image.height = height as u32;
-        let surface = gfx.image_surface(&image)?;
-        let brush = gfx.compositor.CreateSurfaceBrushWithSurface(&surface)?;
-        if self.drawn.len() == KEPT {
-            self.drawn.remove(0);
-        }
-        self.drawn.push((wanted, brush.clone()));
-        Ok(Some(brush))
+        image
     }
 }
 

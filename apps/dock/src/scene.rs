@@ -366,6 +366,27 @@ impl Theme {
         }
     }
 
+    /// A capsule of the bar: as dense as the bar's own material, and never so
+    /// clear that its text is lost over a bright wallpaper.
+    pub(crate) fn capsule(
+        &self,
+        gfx: &Gfx,
+        size: Vector2,
+        radius: f32,
+        scale: f32,
+    ) -> Result<ContainerVisual> {
+        let least = if self.glass.has_backdrop() { 112 } else { 150 };
+        let panel_tint = Color {
+            A: self.tint.A.max(least),
+            ..self.tint
+        };
+        Self {
+            panel_tint,
+            ..*self
+        }
+        .panel(gfx, size, radius, scale)
+    }
+
     /// A fixed-size blurred panel using the owner's tint, coating and rim.
     pub fn panel(
         &self,
