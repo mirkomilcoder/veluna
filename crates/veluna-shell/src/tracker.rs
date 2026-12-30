@@ -838,7 +838,7 @@ fn covers(window: RECT, screen: RECT) -> bool {
         && window.bottom >= screen.bottom
 }
 
-fn is_app_window(hwnd: HWND, show_other_workspaces: bool) -> bool {
+pub(crate) fn is_app_window(hwnd: HWND, show_other_workspaces: bool) -> bool {
     // SAFETY: Read-only queries; calls on a destroyed `hwnd` have no effect.
     unsafe {
         if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) == 0 {

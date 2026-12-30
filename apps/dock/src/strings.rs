@@ -267,6 +267,143 @@ pub fn install_now() -> &'static str {
     }
 }
 
+/// The words of the live island's card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IslandWord {
+    Above,
+    Halves,
+    Awake,
+    Breath,
+    BreatheIn,
+    BreatheOut,
+}
+
+pub fn island(word: IslandWord) -> &'static str {
+    let words: [&str; 6] = match language() {
+        Language::Es => [
+            "Al frente",
+            "Lado a lado",
+            "Despierto",
+            "Respirar",
+            "Inspira",
+            "Espira",
+        ],
+        Language::Fr => [
+            "Au-dessus",
+            "Côte à côte",
+            "Éveillé",
+            "Respirer",
+            "Inspirez",
+            "Expirez",
+        ],
+        Language::De => [
+            "Oben halten",
+            "Zu zweit",
+            "Wach",
+            "Atmen",
+            "Einatmen",
+            "Ausatmen",
+        ],
+        Language::Zh => [
+            "置顶",
+            "并排",
+            "不休眠",
+            "呼吸",
+            "吸气",
+            "呼气",
+        ],
+        Language::ZhTw => [
+            "置頂",
+            "並排",
+            "不休眠",
+            "呼吸",
+            "吸氣",
+            "吐氣",
+        ],
+        Language::Hi => [
+            "सबसे ऊपर",
+            "साथ-साथ",
+            "जागता रहे",
+            "साँस",
+            "साँस लें",
+            "साँस छोड़ें",
+        ],
+        Language::Ar => [
+            "في الأعلى",
+            "جنبًا لجنب",
+            "بلا نوم",
+            "تنفّس",
+            "شهيق",
+            "زفير",
+        ],
+        Language::Bn => [
+            "সবার উপরে",
+            "পাশাপাশি",
+            "জেগে থাকুক",
+            "শ্বাস",
+            "শ্বাস নিন",
+            "শ্বাস ছাড়ুন",
+        ],
+        Language::Pt => [
+            "No topo",
+            "Lado a lado",
+            "Acordado",
+            "Respirar",
+            "Inspire",
+            "Expire",
+        ],
+        Language::Ru => [
+            "Поверх",
+            "Рядом",
+            "Не спать",
+            "Дыхание",
+            "Вдох",
+            "Выдох",
+        ],
+        Language::Ko => [
+            "항상 위",
+            "나란히",
+            "잠들지 않기",
+            "호흡",
+            "들이쉬기",
+            "내쉬기",
+        ],
+        Language::Fa => [
+            "همیشه رو",
+            "کنار هم",
+            "بیدار",
+            "نفس",
+            "دم",
+            "بازدم",
+        ],
+        Language::Tr => [
+            "Üstte",
+            "Yan yana",
+            "Uyumasın",
+            "Nefes",
+            "Nefes al",
+            "Nefes ver",
+        ],
+        Language::Uz => [
+            "Ustda tursin",
+            "Yonma-yon",
+            "Uxlamasin",
+            "Nafas",
+            "Nafas ol",
+            "Nafas chiqar",
+        ],
+        Language::En | Language::Auto => [
+            "On top",
+            "Side by side",
+            "Awake",
+            "Breathe",
+            "Breathe in",
+            "Breathe out",
+        ],
+    };
+    words[word as usize]
+}
+
 /// A virtual desktop without a name of its own.
 pub fn desktop_name(number: usize) -> String {
     let word = match language() {

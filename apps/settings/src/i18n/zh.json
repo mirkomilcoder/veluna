@@ -469,6 +469,14 @@
   "wallpaperStill": "静态",
   "wallpaperLiving": "动态",
   "wallpaperLivingHint": "Veluna 的丝带在图标后面缓缓流动。窗口遮住桌面或开启节能模式时会静止。",
+  "wallpaperWorld": "颜色",
+  "wallpaperWorlds": [
+    "随时间变化",
+    "海洋",
+    "翡翠",
+    "紫罗兰",
+    "银色"
+  ],
   "checkUpdates": "自动检查更新",
   "checkUpdatesHint": "每天在 GitHub 上查看一次并提示新版本。未经你同意不会安装；如果新版本出错，会恢复到上一个版本。",
   "settingsFind": "搜索设置",

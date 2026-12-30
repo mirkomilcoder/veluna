@@ -468,7 +468,15 @@
   "wallpaperKind": "Wallpaper",
   "wallpaperStill": "Still",
   "wallpaperLiving": "Living",
-  "wallpaperLivingHint": "Veluna's silk ribbon moves slowly behind your icons. It rests while a window covers the desktop and in energy saver.",
+  "wallpaperLivingHint": "Folded silk and Veluna's glass mark move slowly behind your icons and answer the pointer. They rest while a window covers the desktop and in energy saver.",
+  "wallpaperWorld": "Colors",
+  "wallpaperWorlds": [
+    "Time of day",
+    "Ocean",
+    "Emerald",
+    "Violet",
+    "Silver"
+  ],
   "checkUpdates": "Check for updates automatically",
   "checkUpdatesHint": "Looks on GitHub once a day and offers the new version. Nothing installs until you agree, and if a version fails, the previous one comes back.",
   "settingsFind": "Search settings",

@@ -469,6 +469,14 @@
   "wallpaperStill": "Sabit",
   "wallpaperLiving": "Canlı",
   "wallpaperLivingHint": "Veluna'nın ipek şeridi simgelerin arkasında yavaşça hareket eder. Bir pencere masaüstünü kapladığında ve enerji tasarrufunda durur.",
+  "wallpaperWorld": "Renkler",
+  "wallpaperWorlds": [
+    "Günün saati",
+    "Okyanus",
+    "Zümrüt",
+    "Mor",
+    "Gümüş"
+  ],
   "checkUpdates": "Güncellemeleri otomatik denetle",
   "checkUpdatesHint": "Günde bir kez GitHub'a bakar ve yeni sürümü önerir. Siz onaylamadan hiçbir şey yüklenmez; bir sürüm çalışmazsa önceki geri gelir.",
   "settingsFind": "Ayarlarda ara",

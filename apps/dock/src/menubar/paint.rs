@@ -25,7 +25,7 @@ use super::ISLAND_ROW_HEIGHT;
 /// What each limit after the current one takes in a panel row.
 const SECONDARY_HEIGHT: f32 = 40.0;
 
-pub(crate) fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
+pub(crate) const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
     Color {
         A: a,
         R: r,

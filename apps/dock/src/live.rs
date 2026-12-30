@@ -45,6 +45,7 @@ const SHRINK: usize = 2;
 const SECOND: usize = 3;
 const LEAVE: usize = 4;
 const OPEN: usize = 5;
+const BREATHED: usize = 6;
 /// How long the pointer rests on the island before it opens by itself.
 const OPEN_MS: u32 = 350;
 
@@ -57,7 +58,7 @@ const IDLE: (f32, f32) = (78.0, 20.0);
 const HOVERED: (f32, f32) = (92.0, 22.0);
 const COUNTING: (f32, f32) = (94.0, 21.0);
 const PILL_HEIGHT: f32 = 38.0;
-const CARD: (f32, f32) = (372.0, 150.0);
+const CARD: (f32, f32) = (372.0, 208.0);
 const MINUTES: [u32; 4] = [5, 15, 25, 60];
 
 const fn solid(r: u8, g: u8, b: u8) -> Color {
@@ -170,12 +171,15 @@ enum Scene {
     Idle { hovered: bool },
     Pill(Activity),
     Card,
+    /// A minute of slow breathing.
+    Breath,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hit {
     Start(u32),
     Stop,
+    Quick(Quick),
     /// Install the version offered.
     Install,
     /// Close the offer until the next start.
@@ -241,6 +245,8 @@ pub struct LiveIsland {
     update: Option<String>,
     /// When it last had something to tell.
     told: Option<Instant>,
+    /// The computer is kept from going to sleep.
+    awake: bool,
 }
 
 impl LiveIsland {
@@ -279,6 +285,7 @@ impl LiveIsland {
             ends: None,
             update: None,
             told: None,
+            awake: false,
         };
         island.attach()?;
         island.rest(gfx)?;
@@ -363,6 +370,10 @@ impl LiveIsland {
         }
         let before = std::mem::replace(&mut self.reading, reading);
         if let Some(activity) = news(&before, &self.reading) {
+            // Better asleep than empty.
+            if self.awake && matches!(activity, Activity::LowBattery(_)) {
+                self.keep_awake(false);
+            }
             self.tell(gfx, activity)?;
         }
         Ok(())
@@ -388,7 +399,7 @@ impl LiveIsland {
 
     fn tell(&mut self, gfx: &Gfx, activity: Activity) -> Result<()> {
         // An open card is in use; it already shows the time and the battery.
-        if !self.place.visible || self.scene == Scene::Card {
+        if !self.place.visible || matches!(self.scene, Scene::Card | Scene::Breath) {
             return Ok(());
         }
         self.told = Some(Instant::now());
@@ -430,6 +441,7 @@ impl LiveIsland {
             }
             Scene::Pill(activity) => (activity.width(), PILL_HEIGHT),
             Scene::Card => CARD,
+            Scene::Breath => quick::BREATH,
         }
     }
 
@@ -593,6 +605,7 @@ impl LiveIsland {
                 self.hits = draw_pill(&pen, &activity, size)?;
             }
             Scene::Card => self.draw_card(&pen, size)?,
+            Scene::Breath => quick::draw_breath(&pen, size)?,
         }
         self.stage.Children()?.InsertAtTop(&content)?;
         if fade && system::animations_enabled() {
@@ -619,6 +632,10 @@ impl LiveIsland {
     fn draw_idle(&self, pen: &Pen, size: (f32, f32)) -> Result<()> {
         let middle = pen.px(size.1 / 2.0);
         let Some(ends) = self.ends else {
+            if self.awake {
+                let cup = pen.gfx.glyph_brush(&[(quick::CUP, 1.0)], pen.scale * 0.72, Ink::Light)?;
+                pen.put(&cup, pen.px(11.0), middle)?.SetOpacity(0.8)?;
+            }
             return Ok(());
         };
         pen.boxed(
@@ -661,7 +678,7 @@ impl LiveIsland {
             let glyph = pen.gfx.glyph_brush(&[('\u{E71A}', 1.0)], pen.scale * 0.85, Ink::Light)?;
             pen.put(&glyph, stop.0 + (stop.2 - glyph.width) / 2.0, middle)?;
             self.hits.push((Hit::Stop, stop));
-            return Ok(());
+            return self.draw_quick(pen, width);
         }
         let gap = px(8.0);
         let start = px(62.0);
@@ -673,7 +690,7 @@ impl LiveIsland {
             pen.put(&label, area.0 + (side - label.width) / 2.0, middle)?;
             self.hits.push((Hit::Start(minutes), area));
         }
-        Ok(())
+        self.draw_quick(pen, width)
     }
 
     pub fn handle(&mut self, gfx: &Gfx, event: Event) -> Result<Outcome> {
@@ -700,6 +717,12 @@ impl LiveIsland {
                 }
             }
             Event::Timer(SECOND) => self.second(gfx)?,
+            Event::Timer(BREATHED) => {
+                self.stop(BREATHED);
+                if self.scene == Scene::Breath {
+                    self.rest(gfx)?;
+                }
+            }
             Event::Timer(_) | Event::Frame => {}
             Event::Move(..) => {
                 self.stop(LEAVE);
@@ -751,6 +774,11 @@ impl LiveIsland {
                 _ => {}
             }
         }
+        if self.scene == Scene::Breath {
+            self.stop(BREATHED);
+            self.rest(gfx)?;
+            return Ok(Outcome::Stay);
+        }
         if self.scene != Scene::Card {
             self.stop(BACK);
             self.show(gfx, Scene::Card)?;
@@ -758,6 +786,7 @@ impl LiveIsland {
         }
         match self.hit(x, y) {
             Some(Hit::Install | Hit::Later) => {}
+            Some(Hit::Quick(quick)) => self.quick(gfx, quick)?,
             Some(Hit::Start(minutes)) => {
                 self.ends = Some(Instant::now() + Duration::from_secs(u64::from(minutes) * 60));
                 self.timer(SECOND, 1000);
@@ -788,7 +817,7 @@ impl LiveIsland {
                     windows::Win32::UI::WindowsAndMessaging::MB_ICONASTERISK,
                 );
             }
-            if self.scene == Scene::Card {
+            if matches!(self.scene, Scene::Card | Scene::Breath) {
                 self.scene = Scene::Idle { hovered: false };
             }
             return self.tell(gfx, Activity::TimerDone);
@@ -960,6 +989,11 @@ mod tests {
         assert_eq!(remaining(Duration::ZERO), "0:00");
     }
 }
+
+#[path = "live/quick.rs"]
+mod quick;
+
+use quick::Quick;
 
 #[cfg(test)]
 #[path = "live/tour.rs"]

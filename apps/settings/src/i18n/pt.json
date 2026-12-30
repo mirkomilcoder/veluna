@@ -469,6 +469,14 @@
   "wallpaperStill": "Estático",
   "wallpaperLiving": "Em movimento",
   "wallpaperLivingHint": "A fita de seda do Veluna se move devagar atrás dos ícones. Ela descansa quando uma janela cobre a área de trabalho e na economia de energia.",
+  "wallpaperWorld": "Cores",
+  "wallpaperWorlds": [
+    "Hora do dia",
+    "Oceano",
+    "Esmeralda",
+    "Violeta",
+    "Prata"
+  ],
   "checkUpdates": "Verificar atualizações automaticamente",
   "checkUpdatesHint": "Consulta o GitHub uma vez por dia e oferece a nova versão. Nada é instalado sem sua permissão e, se uma versão falhar, a anterior volta.",
   "settingsFind": "Procurar definições",

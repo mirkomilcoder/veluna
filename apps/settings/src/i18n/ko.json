@@ -469,6 +469,14 @@
   "wallpaperStill": "정지",
   "wallpaperLiving": "움직임",
   "wallpaperLivingHint": "Veluna의 비단 리본이 아이콘 뒤에서 천천히 움직입니다. 창이 바탕 화면을 가리거나 절전 모드일 때는 멈춥니다.",
+  "wallpaperWorld": "색상",
+  "wallpaperWorlds": [
+    "시간대",
+    "바다",
+    "에메랄드",
+    "보라",
+    "실버"
+  ],
   "checkUpdates": "자동으로 업데이트 확인",
   "checkUpdatesHint": "하루에 한 번 GitHub를 확인해 새 버전을 제안합니다. 동의 없이는 설치되지 않으며, 새 버전에 문제가 있으면 이전 버전으로 돌아갑니다.",
   "settingsFind": "설정 검색",

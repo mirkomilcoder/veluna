@@ -468,7 +468,15 @@
   "wallpaperKind": "Fon turi",
   "wallpaperStill": "Oddiy",
   "wallpaperLiving": "Jonli",
-  "wallpaperLivingHint": "Veluna ipak lentasi ikonkalar ortida sekin harakatlanadi. Oyna ish stolini yopganda va quvvat tejashda dam oladi.",
+  "wallpaperLivingHint": "Ikonkalar ortida ipak va shishadan Veluna belgisi sekin harakatlanadi, sichqonchaga javob beradi. Oyna ish stolini yopganda va quvvat tejashda dam oladi.",
+  "wallpaperWorld": "Ranglari",
+  "wallpaperWorlds": [
+    "Kun vaqti",
+    "Okean",
+    "Zumrad",
+    "Binafsha",
+    "Kumush"
+  ],
   "checkUpdates": "Yangilanishlarni avtomatik tekshirish",
   "checkUpdatesHint": "GitHub’ni kuniga bir marta tekshirib, yangi versiyani taklif qiladi. Rozi bo‘lmaguningizcha hech narsa o‘rnatilmaydi, yangi versiya ishlamasa eskisi qaytadi.",
   "settingsFind": "Sozlama qidirish",
