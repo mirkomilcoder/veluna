@@ -1,0 +1,92 @@
+# Yangi versiyani chiqarish: Actions -> Reliz -> Run workflow (main).
+#
+# `yigish` kalitsiz yuradi: tashqi kutubxonalar shu yerda ishlaydi. Kalit faqat
+# `imzolash` ishida, u hech narsa yig'maydi va `reliz` muhitida tasdiq kutadi.
+name: Reliz
+
+on:
+  workflow_dispatch:
+    inputs:
+      izoh:
+        description: Nima yangi (bo'sh qolsa, GitHub o'zi yozadi)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reliz
+
+jobs:
+  yigish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    outputs:
+      versiya: ${{ steps.versiya.outputs.versiya }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versiya yangimi
+        id: versiya
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -1)"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$v" >/dev/null 2>&1; then
+            echo "::error::v$v allaqachon chiqqan. Cargo.toml dagi versiyani oshiring."
+            exit 1
+          fi
+          echo "versiya=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Testlar
+        run: cargo test --workspace --exclude veluna-settings --exclude veluna-setup
+      - name: Sozlamalar
+        working-directory: apps/settings
+        run: |
+          npm install -g pnpm@10
+          pnpm install --frozen-lockfile
+          pnpm tauri build --no-bundle
+      - name: Dastur
+        run: cargo build --release -p veluna -p veluna-hook -p veluna-setup
+      - name: Paket
+        run: python tools/nashr.py yig
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imzosiz
+          path: tayyor
+          if-no-files-found: error
+
+  imzolash:
+    needs: yigish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: reliz
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: imzosiz
+          path: tayyor
+      - run: pip install --only-binary=:all: cryptography==46.0.3
+      - name: Imzo
+        env:
+          VELUNA_KALIT: ${{ secrets.VELUNA_KALIT }}
+        run: python tools/nashr.py imzola
+      # Avval qoralama: fayllar to'liq yuklanmaguncha hech kimga ko'rinmaydi.
+      - name: Nashr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSIYA: ${{ needs.yigish.outputs.versiya }}
+          IZOH: ${{ inputs.izoh }}
+        run: |
+          izoh=(--generate-notes)
+          if [ -n "$IZOH" ]; then izoh=(--notes "$IZOH"); fi
+          gh release create "v$VERSIYA" tayyor/* --draft --target "$GITHUB_SHA" \
+            --title "Veluna $VERSIYA" "${izoh[@]}"
+          gh release edit "v$VERSIYA" --draft=false --latest
