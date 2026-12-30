@@ -73,7 +73,7 @@ jobs:
         with:
           name: imzosiz
           path: tayyor
-      - run: pip install --only-binary=:all: cryptography==46.0.3
+      - run: "pip install --only-binary=:all: cryptography==46.0.3"
       - name: Imzo
         env:
           VELUNA_KALIT: ${{ secrets.VELUNA_KALIT }}
