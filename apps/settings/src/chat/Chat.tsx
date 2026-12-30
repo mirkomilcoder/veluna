@@ -4,7 +4,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { type BuddyChat, type Config, loadConfig, logError, pickFolder, saveConfig } from "../config";
 import { type Texts, resolveLanguage, textsFor } from "../i18n";
-import { Markdown } from "./markdown";
+import { Markdown, plain } from "./markdown";
 import { type Mood, Robot } from "./Robot";
 import { type Ask, type Message, type Told, change, start } from "./state";
 
@@ -19,6 +19,11 @@ interface Opened {
 }
 
 const NAMES: Record<BuddyChat, string> = { claude: "Claude", codex: "Codex", api: "API" };
+/** Mirrors `Barrier` of src-tauri/src/chat/hands.rs. */
+type Barrier = "nowhere" | "admin" | "terminal" | "password" | "text" | "failed";
+const barrier = (why: unknown, t: Texts): string => ({
+  nowhere: t.chatNowhere, admin: t.chatAdmin, terminal: t.chatTerminal, password: t.chatPassword,
+}[why as string as Exclude<Barrier, "text" | "failed">] ?? t.chatFailed);
 const fileName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 export function Chat() {
@@ -29,6 +34,8 @@ export function Chat() {
   const [files, setFiles] = useState<string[]>([]);
   const [dropping, setDropping] = useState(false);
   const [glad, setGlad] = useState(false);
+  const [taking, setTaking] = useState(false);
+  const [notice, setNotice] = useState("");
   const page = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   /** Follows the answer down, until the user scrolls up to read. */
@@ -98,6 +105,14 @@ export function Chat() {
       act({ type: "failed", problem: "other", detail: String(error) }));
   }, [draft, files, state.busy]);
 
+  /** A picture of the window behind the chat, or of the whole screen. */
+  const take = useCallback((whole: boolean) => {
+    setTaking(true);
+    setNotice("");
+    invoke<string>("chat_picture", { whole }).then((file) => addFiles([file]))
+      .catch((why) => setNotice(barrier(why, t))).finally(() => setTaking(false));
+  }, [addFiles, t]);
+
   const answer = useCallback((ask: Ask, reply: "Allow" | "Always" | "Deny") => {
     act({ type: "settled", id: ask.id });
     invoke("chat_answer", { id: ask.id, answer: reply }).catch(logError("chat answer"));
@@ -153,7 +168,7 @@ export function Chat() {
           </div>
         ) : state.messages.map((message, at) => (
           <Bubble key={at} message={message} t={t} who={who}
-            typing={state.busy && at === state.messages.length - 1} onSettings={settings} />
+            typing={state.busy && at === state.messages.length - 1} last={at === state.messages.length - 1} onSettings={settings} />
         ))}
       </div>
 
@@ -170,9 +185,14 @@ export function Chat() {
             ))}
           </div>
         ) : null}
+        {notice ? <p className="notice" role="alert">{notice}</p> : null}
         <div className="composer">
+          <button type="button" className="shot" aria-label={t.chatPicture} title={t.chatPictureHint} disabled={taking}
+            onClick={(event) => take(event.shiftKey)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5V7a2.5 2.5 0 0 1 2.5-2.5H8M16 4.5h1.5A2.5 2.5 0 0 1 20 7v1.5M20 15.5V17a2.5 2.5 0 0 1-2.5 2.5H16M8 19.5H6.5A2.5 2.5 0 0 1 4 17v-1.5" /><circle cx="12" cy="12" r="3.2" /></svg>
+          </button>
           <textarea ref={field} value={draft} autoFocus rows={1} placeholder={t.chatPlaceholder}
-            aria-label={t.chatPlaceholder} onChange={(event) => setDraft(event.target.value)}
+            aria-label={t.chatPlaceholder} onChange={(event) => { setDraft(event.target.value); setNotice(""); }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
@@ -210,17 +230,20 @@ function Button({ label, path, onClick }: { label: string; path: string; onClick
   );
 }
 
-const Bubble = memo(function Bubble({ message, t, who, typing, onSettings }: {
-  message: Message; t: Texts; who: BuddyChat; typing: boolean; onSettings: () => void;
+const Bubble = memo(function Bubble({ message, t, who, typing, last, onSettings }: {
+  message: Message; t: Texts; who: BuddyChat; typing: boolean; last: boolean; onSettings: () => void;
 }) {
   if (message.role === "user") return <div className="mine">{message.parts.map((part) => part.text)}</div>;
   const { failed } = message;
+  /** What it says after its last tool: before that it only tells what it does. */
+  const words = message.parts.slice(message.parts.map((part) => part.kind).lastIndexOf("tool") + 1).map((part) => part.text).join("\n\n");
   return (
     <div className="theirs">
       {message.parts.map((part, at) => part.kind === "text"
         ? <Markdown key={at} text={part.text} copy={t.diagnosticsCopy} copied={t.chatCopied} />
-        : <div key={at} className="step" title={part.text}><b>{part.name}</b><span>{part.text}</span></div>)}
+        : <div key={at} className="step" title={part.text}><b>{toolName(part.name, t)}</b><span>{part.text}</span></div>)}
       {typing ? <div className="typing" aria-hidden="true"><i /><i /><i /></div> : null}
+      {!typing && last && words.trim() ? <Into text={words} t={t} /> : null}
       {failed ? (
         <div className="failed" role="alert">
           <p>{explain(failed.problem, t, who)}</p>
@@ -232,6 +255,28 @@ const Bubble = memo(function Bubble({ message, t, who, typing, onSettings }: {
     </div>
   );
 });
+
+/** Puts the answer into the app behind the chat, at its cursor. */
+function Into({ text, t }: { text: string; t: Texts }) {
+  const [state, setState] = useState<{ busy?: boolean; done?: string; problem?: string }>({});
+  return (
+    <div className="into">
+      <button type="button" disabled={state.busy} title={t.chatWriteHint} onClick={() => {
+        setState({ busy: true });
+        invoke<string>("chat_write", { text: plain(text) }).then((done) => setState({ done }))
+          .catch((why) => setState({ problem: barrier(why, t) }));
+      }}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5h6M9 19.5h6M12 4.5v15M4.5 9v6M19.5 9v6" /></svg>
+        {t.chatWrite}
+      </button>
+      {state.done !== undefined ? <span role="status">{t.chatWritten.replace("{name}", state.done)}</span> : null}
+      {state.problem ? <span role="alert">{state.problem}</span> : null}
+    </div>
+  );
+}
+
+const toolName = (tool: string, t: Texts): string =>
+  tool === "see_screen" ? t.chatSee : tool === "write_text" ? t.chatWrite : tool;
 
 function explain(problem: NonNullable<Message["failed"]>["problem"], t: Texts, who: BuddyChat): string {
   switch (problem) {
@@ -248,14 +293,19 @@ function explain(problem: NonNullable<Message["failed"]>["problem"], t: Texts, w
 function Request({ ask, name, t, onAnswer }: {
   ask: Ask; name: string; t: Texts; onAnswer: (ask: Ask, reply: "Allow" | "Always" | "Deny") => void;
 }) {
+  const see = ask.tool === "see_screen";
+  // Of Veluna's own tools, `reason` says where: the service, or the window.
+  const reason = see ? t.chatSeeReason.replace("{name}", ask.reason)
+    : ask.tool === "write_text" ? t.chatWriteReason.replace("{name}", ask.reason) : ask.reason;
+  const detail = see ? ask.detail || t.chatScreen : ask.detail;
   return (
     <section className="ask" role="alertdialog" aria-label={t.chatAsks.replace("{name}", name)} key={ask.id}>
-      <h2>{t.chatAsks.replace("{name}", name)}<span>{ask.tool}</span></h2>
-      {ask.reason ? <p>{ask.reason}</p> : null}
-      {ask.detail ? <pre>{ask.detail}</pre> : null}
+      <h2>{t.chatAsks.replace("{name}", name)}<span>{toolName(ask.tool, t)}</span></h2>
+      {reason ? <p>{reason}</p> : null}
+      {detail ? <pre data-words={see || ask.tool === "write_text" || undefined} dir={see || ask.tool === "write_text" ? "auto" : undefined}>{detail}</pre> : null}
       <div>
         <button type="button" className="allow" onClick={() => onAnswer(ask, "Allow")}>{t.chatAllow}</button>
-        {ask.always ? <button type="button" onClick={() => onAnswer(ask, "Always")}>{t.chatAlways}</button> : null}
+        {ask.always ? <button type="button" onClick={() => onAnswer(ask, "Always")}>{see ? t.chatSession : t.chatAlways}</button> : null}
         <button type="button" onClick={() => onAnswer(ask, "Deny")}>{t.chatDeny}</button>
       </div>
     </section>

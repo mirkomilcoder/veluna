@@ -59,9 +59,9 @@ impl Doing {
     #[must_use]
     pub fn with(tool: &str) -> Self {
         match tool {
-            "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" => Self::Editing,
+            "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" | "write_text" => Self::Editing,
             "Bash" | "PowerShell" | "BashOutput" | "Monitor" => Self::Running,
-            "Read" | "NotebookRead" => Self::Reading,
+            "Read" | "NotebookRead" | "see_screen" => Self::Reading,
             "Grep" | "Glob" | "LS" | "ToolSearch" => Self::Searching,
             "WebSearch" | "WebFetch" => Self::Browsing,
             "Task" | "Agent" => Self::Delegating,

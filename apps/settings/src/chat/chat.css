@@ -177,6 +177,14 @@ header { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 14
 .typing i:nth-child(3) { animation-delay: 0.28s; }
 @keyframes type { 0%, 60%, 100% { transform: none; opacity: 0.45; } 30% { transform: translateY(-5px); opacity: 1; } }
 
+.into { display: flex; align-items: center; gap: 9px; margin-top: 7px; font-size: 12px; color: var(--dim); }
+.into button { flex-shrink: 0; display: flex; align-items: center; gap: 5px; padding: 4px 11px 4px 8px; border-radius: 9px; background: var(--well); font-weight: 550; }
+[dir="rtl"] .into button { padding: 4px 8px 4px 11px; }
+.into button:hover { background: var(--line); color: var(--text); }
+.into button:disabled { opacity: 0.5; }
+.into svg { width: 15px; height: 15px; }
+.into span { min-width: 0; }
+
 .failed { padding: 10px 13px; border-radius: 13px; background: color-mix(in srgb, #e5484d 13%, transparent); }
 .failed p { margin: 0; }
 .failed small { display: block; margin-top: 4px; color: var(--dim); overflow-wrap: anywhere; }
@@ -198,6 +206,7 @@ header { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 14
 @media (prefers-color-scheme: dark) { .ask h2 span { color: #f0a083; } }
 .ask p { margin: 3px 0 0; font-size: 12.5px; color: var(--dim); }
 .ask pre { margin: 9px 0 0; padding: 8px 11px; max-height: 116px; overflow: auto; border-radius: 10px; background: var(--well); font: 12px/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; direction: ltr; }
+.ask pre[data-words] { direction: inherit; font: inherit; font-size: 13px; }
 .ask div { display: flex; gap: 7px; margin-top: 10px; }
 .ask div button { flex: 1; min-height: 32px; padding: 5px 8px; border-radius: 11px; background: var(--well); font-weight: 600; }
 .ask div button:hover { background: var(--line); }
@@ -212,15 +221,20 @@ footer { padding: 0 10px 9px; }
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding: 5px 5px 5px 14px;
+  padding: 5px;
   border-radius: 20px;
   background: var(--pane);
   box-shadow: inset 0 0.5px 0 var(--edge), 0 2px 10px var(--shade), 0 0 0 1px var(--line);
   transition: box-shadow 0.2s;
 }
 
-[dir="rtl"] .composer { padding: 5px 14px 5px 5px; }
 .composer:focus-within { box-shadow: inset 0 0.5px 0 var(--edge), 0 2px 10px var(--shade), 0 0 0 1.5px var(--clay); }
+
+.shot { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); }
+.shot:hover { background: var(--well); color: var(--text); }
+.shot:disabled { opacity: 0.4; }
+.shot svg { width: 19px; height: 19px; }
+.notice { margin: 0 8px 7px; font-size: 12px; color: var(--dim); }
 
 .composer textarea {
   flex: 1;

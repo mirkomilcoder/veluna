@@ -366,6 +366,9 @@ pub struct Config {
     pub buddy_api_format: ApiFormat,
     pub buddy_api_url: String,
     pub buddy_api_model: String,
+    /// That service may ask to see the screen and to write into the app
+    /// behind the chat; the user is still asked. Off until turned on.
+    pub buddy_api_hands: bool,
     /// The mascot also suggests a break after 90 minutes of work without a
     /// pause. Off by default: a reminder is only welcome when asked for.
     pub mascot_break_reminder: bool,
@@ -788,6 +791,7 @@ impl Default for Config {
             buddy_api_format: ApiFormat::Openai,
             buddy_api_url: String::new(),
             buddy_api_model: String::new(),
+            buddy_api_hands: false,
             mascot_break_reminder: false,
             check_updates: true,
             live_wallpaper: false,

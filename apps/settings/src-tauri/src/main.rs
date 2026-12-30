@@ -425,6 +425,8 @@ fn main() {
             chat::chat_open,
             chat::chat_send,
             chat::chat_answer,
+            chat::chat_picture,
+            chat::chat_write,
             chat::chat_stop,
             chat::chat_new,
             chat::chat_folder,

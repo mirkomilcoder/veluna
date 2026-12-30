@@ -15,7 +15,7 @@ const load = async (name) => {
   return module.exports;
 };
 const { change, start } = await load("state.ts");
-const { Markdown, parse } = await load("markdown.tsx");
+const { Markdown, parse, plain } = await load("markdown.tsx");
 const play = (...events) => events.reduce(change, start);
 const show = (text) => renderToStaticMarkup(createElement(Markdown, { text, copy: "Copy", copied: "Copied" }));
 
@@ -58,4 +58,10 @@ test("code still being written is already code, and every text comes to an end",
     assert.ok(Array.isArray(parse(text)), text);
     show(text);
   }
+});
+
+test("an answer goes into another app as words, not marks", () => {
+  assert.equal(plain("## Salom\n**Ertaga** `10:00` da, [xarita](https://x.y).\n\n- bir\n- *ikki*\n\n```\nlet a = \"**\";\n```"),
+    "Salom\n\nErtaga 10:00 da, xarita (https://x.y).\n\n• bir\n• ikki\n\nlet a = \"**\";");
+  for (const text of ["2 * 3 * 4", "", "a_b_c", "**"]) assert.equal(plain(text), text);
 });
