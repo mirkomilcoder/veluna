@@ -624,7 +624,9 @@ fn covered(work: RECT) -> bool {
             let mut class = [0u16; 32];
             let length = GetClassNameW(window, &mut class) as usize;
             let class = String::from_utf16_lossy(&class[..length]);
-            if matches!(class.as_str(), "Progman" | "WorkerW") {
+            // The desktop itself, and Veluna's own sheets of glass over it: the
+            // frame around chosen icons spans every screen and hides nothing.
+            if matches!(class.as_str(), "Progman" | "WorkerW" | "VelunaOverlay") {
                 return true.into();
             }
             let mut cloaked = 0u32;

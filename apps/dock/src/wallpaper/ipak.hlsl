@@ -182,3 +182,71 @@ float4 glass(float4 at : SV_Position) : SV_Target {
     }
     return float4(grain(under, p), 1);
 }
+
+// The glass of the menu bar, the island and the Dock. It is drawn here, by the
+// picture that lies behind it, so the silk truly bends in its edges, the
+// island's light falls on the silk, and drops that come close flow together.
+// Lengths are in the design's pixels: `state.x` screen pixels make one.
+cbuffer Panes : register(b1) {
+    float4 box[8];   // middle and half size
+    float4 look[8];  // roundness, frost, blackness, how much of it shows
+    float4 glow;     // the island's light, and how strong it is
+    float4 state;    // unit, seconds, how far drops reach for each other, how many
+    float4 lamp;     // the pointer, which draws the rims' light a little
+};
+// How far `p` is from a box, below zero inside, and which way is out.
+float3 away(float2 p, float4 b, float round) {
+    float2 k = p - b.xy, a = abs(k) - b.zw + round, g = float2(k.x < 0 ? -1 : 1, k.y < 0 ? -1 : 1);
+    float d = length(max(a, 0)) + min(max(a.x, a.y), 0) - round;
+    float2 n = a.x > 0 && a.y > 0 ? normalize(a) * g : a.x > a.y ? float2(g.x, 0) : float2(0, g.y);
+    return float3(d, n);
+}
+float4 panes(float4 at : SV_Position) : SV_Target {
+    float unit = state.x;
+    float2 p = at.xy / unit;
+    float d = 1e4, fall = 1e4, lit = 1e4, wide = 1;
+    float2 n = float2(0, 1);
+    float3 kind = 0;
+    [loop] for (int i = 0; i < (int)state.w; i++) {
+        [branch] if (look[i].w > .004) {
+            float4 b = box[i];
+            float3 one = away(p, b, look[i].x);
+            float reach = max(state.z, .01);
+            float h = d > 1e3 ? 1 : saturate(.5 + .5 * (d - one.x) / reach);
+            d = lerp(d, one.x, h) - reach * h * (1 - h);
+            n = lerp(n, one.yz, h);
+            kind = lerp(kind, look[i].yzw, h);
+            wide = lerp(wide, b.w, h);
+            if (i < 2) lit = min(lit, one.x);
+            fall = min(fall, away(p - float2(0, 7), b, look[i].x).x + (1 - look[i].w) * 40);
+        }
+    }
+    float3 c = behind(at.xy, 0);
+    c *= 1 - .40 * max(exp(-max(fall, 0) / 17) - .02, 0);
+    float far = max(lit, 0);
+    c += glow.rgb * glow.w * max(exp(-far / 46) * .26 + exp(-far / 9) * .20 - .016, 0);
+    [branch] if (d < 1.5) {
+        n = normalize(n + 1e-5);
+        float edge = min(16, wide * .92), m = pow(1 - saturate(-d / edge), 2.3);
+        float2 from = (p - n * m * 26) * unit, apart = n * m * 7 * unit;
+        float frost = max(kind.x, 1);
+        float3 r = blurred(from, frost * unit);
+        r.r = lerp(r.r, blurred(from - apart, frost * .6 * unit).r, m);
+        r.b = lerp(r.b, blurred(from + apart, frost * .6 * unit).b, m);
+        float bright = dot(r, float3(.3, .6, .1));
+        r = max(lerp(bright.xxx, r, 1.28), 0);
+        // Bright silk is held down, so that white text reads over any of it.
+        r = r * (1 - .48 * smoothstep(.22, .80, bright)) * .70 + .020;
+        r *= lerp(1, .80, smoothstep(8, 16, frost));
+        r = lerp(r, float3(.006, .007, .011) + glow.rgb * glow.w * .05 * m, kind.y * .985 * smoothstep(-.5, 5, -d));
+        float2 to = normalize(lerp(float2(-.45, -.89), normalize(lamp.xy - p + .01), .30));
+        float f = dot(n, to), high = pow(max(f, 0), 1.5), low = pow(max(-f, 0), 2);
+        float rim = saturate(.5 + (.62 - abs(d + .95)) * max(unit, 1.15));
+        float3 rimmed = lerp(1, 1 + glow.rgb * glow.w * .6, kind.y);
+        r += rimmed * rim * (.085 + .56 * high + .24 * low) * lerp(1, .62, kind.y);
+        r += m * (.15 * high + .05 * low) * lerp(1, .55, kind.y) + glow.rgb * glow.w * m * kind.y * .18;
+        r *= 1 - .22 * (1 - smoothstep(.1, 1.3, abs(d + 2.4))) * (1 - kind.y);
+        c = lerp(c, r, saturate(.5 - d * unit) * kind.z);
+    }
+    return float4(grain(c, at.xy), 1);
+}
