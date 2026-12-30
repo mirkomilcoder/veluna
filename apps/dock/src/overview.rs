@@ -396,19 +396,21 @@ fn lowest(ours: &[HWND]) -> Option<HWND> {
 
 /// Reads the bare wallpaper away from the window's thread, with a small one
 /// about `card` pixels wide.
-fn read_wallpaper(card: u32) -> Option<mpsc::Receiver<(IconImage, IconImage)>> {
+fn read_wallpaper(screen: RECT, card: u32) -> Option<mpsc::Receiver<(IconImage, IconImage)>> {
     let window = tracker::foreground_window();
     let (sender, receiver) = mpsc::channel();
     thread::Builder::new()
         .name("veluna-wallpaper".into())
         .spawn(move || {
             // While a living wallpaper plays, Windows' own picture is not
-            // what is on the desktop.
-            let image = if crate::wallpaper::playing() {
-                crate::wallpaper::still::read().map(|still| shrink(&still, SOFT))
-            } else {
-                imagery::wallpaper(window, SOFT)
-            };
+            // what is on the desktop. It plays on the main screen, whose
+            // corner is where the screens are counted from.
+            let living = crate::wallpaper::playing() && (screen.left, screen.top) == (0, 0);
+            let image = living
+                .then(crate::wallpaper::still::read)
+                .flatten()
+                .map(|still| shrink(&still, SOFT))
+                .or_else(|| imagery::wallpaper(window, SOFT));
             if let Some(mut image) = image {
                 let small = shrink(&image, card);
                 soften(&mut image);
@@ -539,7 +541,7 @@ impl Overview {
         let mut overview = Self {
             overlay,
             _mirror: None,
-            bare: read_wallpaper((CARD.0 * monitor.scale) as u32),
+            bare: read_wallpaper(screen, (CARD.0 * monitor.scale) as u32),
             wallpaper: None,
             veil: None,
             monitor,
