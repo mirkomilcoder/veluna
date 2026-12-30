@@ -37,7 +37,7 @@
         # Push qilinmagan ishing yo'qolmasin: hammasi zaxira branchda qoladi.
         $zaxira = 'zaxira-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
         Yur { git switch -c $zaxira } 'Zaxira ochilmadi.'
-        if (git status --porcelain --untracked-files=no) {
+        if (git status --porcelain '--untracked-files=no') {
             Yur { git commit -a -m 'Reliz oldidan zaxira' } "O'zgarishlar zaxiraga olinmadi."
         }
         $ortiqcha = @(git log --oneline "origin/main..$zaxira")

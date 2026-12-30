@@ -62,7 +62,7 @@
         foreach ($rasm in Get-ChildItem (Join-Path $joy 'apps\settings\wallpapers') -File) {
             $fayllar["wallpapers/$($rasm.Name)"] = $rasm.FullName
         }
-        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        Add-Type -AssemblyName 'System.IO.Compression', 'System.IO.Compression.FileSystem'
         $zip = Join-Path $env:TEMP 'veluna-sinov.zip'
         if (Test-Path $zip) { Remove-Item $zip }
         $arxiv = [IO.Compression.ZipFile]::Open($zip, 'Create')
