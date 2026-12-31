@@ -490,6 +490,13 @@ fn secret(line: &str) -> bool {
     let any = |test: fn(char) -> bool| line.chars().any(test);
     let address = line.contains("://") || line.starts_with("www.") || line.contains('@') && line.contains('.');
     let path = line.contains('\\') || line.contains('/');
+    // Keys of services that begin alike, digits in them or not.
+    let named = ["sk-", "ghp_", "gho_", "github_pat_", "xox", "AKIA", "AIza", "hf_"]
+        .iter()
+        .any(|start| line.starts_with(start));
+    if named && length >= 16 && !line.contains(' ') {
+        return true;
+    }
     !line.contains(' ')
         && (6..=512).contains(&length)
         && !address
@@ -510,7 +517,7 @@ mod tests {
         assert_eq!(words("aziz@mail.uz"), "aziz@mail.uz");
         assert!(words(&"so‘z ".repeat(60)).ends_with('…'));
         assert!(words(&"so‘z ".repeat(60)).chars().count() <= WORDS + 1);
-        for hidden in ["Parol123!", "sk-ant-REDACTED", "Qwerty12", "a8f5f167f44f4964e6c998dee827110c"] {
+        for hidden in ["Parol123!", "xoxb-1a2b3c4d5e6f7g8h9i", "sk-abcdefghijklmnopqrst", "Qwerty12", "a8f5f167f44f4964e6c998dee827110c"] {
             assert_eq!(words(hidden), "", "{hidden}");
         }
         for shown in ["hisobot", "2026", "veluna-0.4.5", r"C:\Users\me\a1B.txt"] {
