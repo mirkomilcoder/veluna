@@ -12,9 +12,15 @@ use serde::{Deserialize, Serialize};
 /// Sentences the voice is learned from, at least.
 pub const LEAST: usize = 4;
 /// How alike the owner's own sentences have to be, or the room is too loud.
-const STEADY: f32 = 0.45;
+const STEADY: f32 = 0.30;
 /// Never surer or less sure than this, whatever the sentences were like.
-const BAR: (f32, f32) = (0.42, 0.66);
+const BAR: (f32, f32) = (0.36, 0.55);
+/// Its name alone is a second of speech: its print is rougher, and more is
+/// heard before anything is done.
+const BRIEF: u32 = 170;
+const ROUGH: f32 = 0.06;
+/// So much surer than needed, a sentence teaches it more of the voice.
+const SURE: f32 = 0.14;
 /// Shorter speech says too little of a voice (frames of 10 ms).
 const SHORT: u32 = 60;
 
@@ -95,7 +101,24 @@ impl Owner {
         let Some(print) = even(print).filter(|_| frames >= SHORT) else {
             return Voice::Unsure;
         };
-        if alike(&print, &self.print) >= self.bar { Voice::Owner } else { Voice::Other }
+        let bar = if frames < BRIEF { self.bar - ROUGH } else { self.bar };
+        if alike(&print, &self.print) >= bar { Voice::Owner } else { Voice::Other }
+    }
+
+    /// Gets to know the voice better from what is surely its owner's: the
+    /// first few times were short, and said on one day. Whether it did.
+    pub fn hear(&mut self, print: &[f32], frames: u32) -> bool {
+        let Some(new) = even(print).filter(|_| frames >= BRIEF) else {
+            return false;
+        };
+        if alike(&new, &self.print) < self.bar + SURE {
+            return false;
+        }
+        let mixed: Vec<f32> = self.print.iter().zip(&new).map(|(old, new)| old * 0.9 + new * 0.1).collect();
+        even(&mixed).is_some_and(|print| {
+            self.print = print;
+            true
+        })
     }
 }
 
@@ -144,6 +167,20 @@ mod tests {
         assert_eq!(Owner::learn(&two), Err(Trouble::Uneven));
         assert_eq!(Owner::learn(&said(1, 0..1)), Err(Trouble::More(3)));
         assert_eq!(Owner::learn(&[vec![0.0; 128], vec![f32::NAN; 128]]), Err(Trouble::More(4)));
+    }
+
+    #[test]
+    fn it_learns_from_its_owner_only() {
+        let mut owner = Owner::learn(&said(1, 0..4)).expect("four even sentences");
+        let before = owner.clone();
+        for who in 2..30 {
+            assert!(!owner.hear(&voice(who, 1, 0.6), 300), "{who}");
+        }
+        assert!(!owner.hear(&voice(1, 9, 0.6), 80), "too short to learn from");
+        assert_eq!(owner, before);
+        assert!(owner.hear(&voice(1, 9, 0.6), 300));
+        assert_ne!(owner, before);
+        assert_eq!(owner.whose(&voice(1, 50, 0.6), 300), Voice::Owner);
     }
 
     #[test]

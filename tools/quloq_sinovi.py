@@ -138,14 +138,19 @@ print("o'rgatish:", [each for each in seen if each["e"] != "level"])
 assert one["e"] == "learned"
 tell(ear, "quit")
 ear.wait(timeout=10)
+print("egasi:", one)
 print("eslab qolgani:", (Path(os.environ["LOCALAPPDATA"]) / "Veluna/voice/call.json").read_text(encoding="utf-8"))
 
-for nom, tovush, chaqiradi in [
-    ("bir nafasda", numpy.concatenate([jim(1.5), ism, jim(0.15), gaplar[4][0]]), True),
-    ("chaqirib, kutib", numpy.concatenate([jim(1.5), ism, jim(1.6), gaplar[4][0]]), True),
-    ("begona gap", numpy.concatenate([jim(1.5), gaplar[3][0], jim(1.5), gaplar[5][0]]), False),
+egasi = gaplar[0][0][max(0, ovozli - 1600):]
+for nom, tovush, chaqiradi, faqat in [
+    ("egasi, faqat egasiga", numpy.concatenate([jim(1.5), egasi]), True, True),
+    ("begona gapirdi, faqat egasiga", numpy.concatenate([jim(1.5), ism, jim(0.15), gaplar[4][0]]), None, True),
+    ("bir nafasda", numpy.concatenate([jim(1.5), ism, jim(0.15), gaplar[4][0]]), True, False),
+    ("chaqirib, kutib", numpy.concatenate([jim(1.5), ism, jim(1.6), gaplar[4][0]]), True, False),
+    ("begona gap", numpy.concatenate([jim(1.5), gaplar[3][0], jim(1.5), gaplar[5][0]]), False, False),
 ]:
     ear, heard = start(yoz("chaqir.wav", tovush))
+    tell(ear, "owner on" if faqat else "owner off")
     tell(ear, "wake on")
     seen, by = [], time.time() + len(tovush) / 16000 + 9
     while time.time() < by:
@@ -158,8 +163,9 @@ for nom, tovush, chaqiradi in [
         if one["e"] != "level":
             seen.append(one)
     kinds = [each["e"] for each in seen]
-    print(f"{nom}: {[each for each in seen if each['e'] in ('called', 'said', 'silent')]}")
-    assert ("called" in kinds) == chaqiradi, nom
+    print(f"{nom}: {[each for each in seen if each['e'] in ('called', 'said', 'silent', 'stranger')]}")
+    if chaqiradi is not None:
+        assert ("called" in kinds) == chaqiradi, nom
     assert not chaqiradi or "said" in kinds, nom
     tell(ear, "quit")
     ear.wait(timeout=10)

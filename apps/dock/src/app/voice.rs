@@ -74,7 +74,7 @@ pub(super) struct State {
     follows: bool,
     /// Which question is the last one: an older answer comes too late.
     turn: u32,
-    /// Listening was asked for once the language is here.
+    /// The island shows what comes, and then goes on with learning its owner.
     after_fetch: bool,
     list: List,
     ringing: Option<Due>,
@@ -288,6 +288,7 @@ impl App {
                 crate::search_worker::open_under_island();
                 Ok(())
             }
+            Act::Enable => self.voice_setup(),
             Act::Fetch => {
                 self.voice.after_fetch = true;
                 if self.with_ear(|ear| ear.fetch(false)) {
@@ -310,7 +311,7 @@ impl App {
         self.voice.started = Some(Instant::now());
         match Ear::start(super::lifecycle::main_window(), HEARD) {
             Ok(mut ear) => {
-                ear.settle(self.voice_wakes(), self.config.voice_strong);
+                ear.settle(self.voice_wakes(), self.config.voice_owner, self.config.voice_strong);
                 let heard = told(&mut ear);
                 self.voice.ear = Some(ear);
                 heard
@@ -324,15 +325,15 @@ impl App {
 
     /// Whether it should listen for its name now.
     fn voice_wakes(&self) -> bool {
-        self.config.voice_wake && !self.voice.locked && ear::pack::is_here()
+        self.config.voice_on && self.config.voice_wake && !self.voice.locked && ear::pack::is_here()
     }
 
     /// As the settings and the lock are now.
     pub(super) fn sync_voice(&mut self) {
-        let (wakes, strong) = (self.voice_wakes(), self.config.voice_strong);
+        let (wakes, owner, strong) = (self.voice_wakes(), self.config.voice_owner, self.config.voice_strong);
         match &mut self.voice.ear {
             Some(ear) => {
-                ear.settle(wakes, strong);
+                ear.settle(wakes, owner, strong);
             }
             None if wakes => {
                 self.with_ear(|_| true);
@@ -354,9 +355,20 @@ impl App {
         if self.with_ear(|ear| ear.fetch(strong)) { Ok(()) } else { self.voice_failed(Why::Disk) }
     }
 
+    /// From off to ready, step by step: what is there already is passed over.
+    pub(super) fn voice_setup(&mut self) -> Result<()> {
+        self.voice_keep("voiceOn", true)?;
+        self.config.voice_on = true;
+        if ear::pack::is_here() && ear::pack::call().is_some() {
+            self.sync_voice();
+            return self.voice_say(ready(self.config.voice_wake), Some(6.0));
+        }
+        self.voice_teach()
+    }
+
     pub(super) fn voice_teach(&mut self) -> Result<()> {
-        if !ear::pack::is_here() {
-            return self.voice_start();
+        if !ear::pack::is_here() || !ear::pack::knows_voices() {
+            return self.voice_act(Act::Fetch);
         }
         self.voice.pending = None;
         if !self.with_ear(Ear::teach) {
@@ -381,11 +393,11 @@ impl App {
 
     pub(super) fn voice_start(&mut self) -> Result<()> {
         self.voice_takes_over();
-        if !ear::pack::is_here() {
-            let offer = Voice::new(Stage::Telling, "Meni ovoz bilan chaqirsangiz bo‘ladi")
-                .line("O‘zbekcha tinglash bir marta yuklanadi (65 MB), keyin internetsiz ishlaydi. Ovozingiz kompyuterdan chiqmaydi.")
-                .button(Act::Fetch, "Yuklash")
-                .button(Act::Type, "Yozib so‘rash");
+        if !self.config.voice_on || !ear::pack::is_here() {
+            let offer = Voice::new(Stage::Telling, "Veluna AI hali yoqilmagan")
+                .line("Yoqsangiz, o‘zbekcha tinglashni yuklaydi (80 MB) va “Hey Veluna” deganingizdan ovozingizni tanib oladi. Keyin faqat sizga javob beradi.")
+                .button(Act::Enable, "Yoqish")
+                .button(Act::Over, "Hozir emas");
             return self.voice_say(offer, Some(40.0));
         }
         self.voice_listen(Line::Listening.text(), "")
@@ -497,23 +509,30 @@ impl App {
                     )?;
                 }
                 Heard::Ready { strong: false } => {
-                    self.voice.after_fetch = false;
-                    let offer = Voice::new(Stage::Telling, "Tayyor! Meni ismim bilan ham chaqirasizmi?")
-                        .line("“Hey Veluna” deysiz, 4 marta eshitib, ovozingizni eslab qolaman. Hammasi shu kompyuterda qoladi.")
-                        .button(Act::Teach, "O‘rgatish")
-                        .button(Act::Start, "Keyinroq");
-                    self.voice_say(offer, Some(40.0))?;
+                    if std::mem::take(&mut self.voice.after_fetch) {
+                        self.voice_teach()?;
+                    }
                 }
                 Heard::Taught { n } if listens => {
                     ring(false);
                     self.voice_say(teaching(n), None)?;
                 }
-                Heard::Learned => {
+                Heard::Learned { owner } => {
                     self.voice_keep("voiceWake", true)?;
-                    self.voice_say(
-                        Voice::new(Stage::Telling, "Eslab qoldim!").line("Endi istalgan payt “Hey Veluna” deb chaqiring."),
-                        Some(6.0),
-                    )?;
+                    let told = if owner {
+                        ready(true)
+                    } else {
+                        // It is called by anybody then, and says so.
+                        Voice::new(Stage::Telling, "Ismimni eslab qoldim")
+                            .line("Ovozingizni esa ajrata olmadim, joy shovqinli bo‘ldi shekilli. Hozircha hammaga javob beraman.")
+                            .button(Act::Teach, "Qayta o‘rgatish")
+                            .button(Act::Over, "Mayli")
+                    };
+                    self.voice_say(told, Some(if owner { 7.0 } else { 20.0 }))?;
+                }
+                Heard::Stranger => {
+                    self.voice.pending = None;
+                    self.voice_say(Voice::new(Stage::Telling, "Kechirasiz, men faqat egamga javob beraman"), Some(3.0))?;
                 }
                 Heard::Called if !self.voice.locked => {
                     // Whatever it was asking is not what was called for.
@@ -1006,8 +1025,17 @@ enum Told {
 
 fn fetching(share: f32) -> Voice {
     Voice::new(Stage::Fetching, "O‘zbekcha tinglash yuklanyapti")
-        .line("65 MB, bir marta. Tayyor bo‘lsa, o‘zim aytaman.")
+        .line("Bir marta, 80 MB. Tayyor bo‘lsa, o‘zim davom etaman.")
         .share(share)
+}
+
+fn ready(wakes: bool) -> Voice {
+    let line = if wakes {
+        "Istalgan payt “Hey Veluna” deb chaqiring. Orolchani bossangiz ham eshitaman."
+    } else {
+        "Orolchani bosing va gapiring."
+    };
+    Voice::new(Stage::Telling, "Tayyor! Endi sizni taniyman").line(line)
 }
 
 fn teaching(done: u8) -> Voice {

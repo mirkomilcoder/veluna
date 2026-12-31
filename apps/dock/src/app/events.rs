@@ -1426,6 +1426,7 @@ pub(super) unsafe extern "system" fn wndproc(
             veluna_shell::dock_link::VOICE_FETCH => with_app("voice", |app| app.voice_fetch(false)),
             veluna_shell::dock_link::VOICE_FETCH_STRONG => with_app("voice", |app| app.voice_fetch(true)),
             veluna_shell::dock_link::VOICE_TEACH => with_app("voice", App::voice_teach),
+            veluna_shell::dock_link::VOICE_SETUP => with_app("voice", App::voice_setup),
             veluna_shell::dock_link::VOICE_LISTEN => with_app("voice", App::voice_start),
             _ => {}
         },

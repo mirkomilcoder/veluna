@@ -329,6 +329,10 @@ export interface Config {
   buddyApiModel?: string;
   buddyApiHands?: boolean;
   checkUpdates: boolean;
+  /** Veluna's AI is on: it listens and answers. */
+  voiceOn?: boolean;
+  /** Called by its name, it answers its owner's voice only. */
+  voiceOwner?: boolean;
   /** It listens for "Hey Veluna". */
   voiceWake?: boolean;
   voiceStrong?: boolean;
@@ -431,7 +435,7 @@ export interface VoiceState {
 }
 export const voiceState = () => invoke<VoiceState>("voice_state");
 /** Asks the island to do it. */
-export const voiceDo = (what: "fetch" | "fetchStrong" | "teach" | "listen") => invoke<void>("voice_do", { what });
+export const voiceDo = (what: "fetch" | "fetchStrong" | "teach" | "listen" | "setup") => invoke<void>("voice_do", { what });
 
 /** Mirrors `Day` of crates/veluna-shell/src/activity.rs. */
 export interface ActivityDay {

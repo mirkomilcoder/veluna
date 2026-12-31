@@ -64,8 +64,10 @@ pub enum Heard {
     Weighing,
     /// Its name was heard for the `n`th time while it learns.
     Taught { n: u8 },
-    /// It knows how it is called.
-    Learned,
+    /// It knows how it is called, and by whom.
+    Learned { owner: bool },
+    /// It was called, but not by its owner.
+    Stranger,
     /// How loud it is now, 0 to 1.
     Level { v: f32 },
     /// The words so far.
@@ -176,8 +178,10 @@ impl Ear {
     }
 
     /// Whether it listens for its name, and writes with the large recognizer.
-    pub fn settle(&mut self, wake: bool, strong: bool) -> bool {
-        self.tell(if wake { "wake on" } else { "wake off" })
+    /// `owner`: called by its name, it answers its owner only.
+    pub fn settle(&mut self, wake: bool, owner: bool, strong: bool) -> bool {
+        self.tell(if owner { "owner on" } else { "owner off" })
+            && self.tell(if wake { "wake on" } else { "wake off" })
             && self.tell(if strong { "strong on" } else { "strong off" })
     }
 }
@@ -208,6 +212,7 @@ enum Order {
     Teach,
     Fetch { strong: bool },
     Wake(bool),
+    Owner(bool),
     Strong(bool),
     Quit,
 }
@@ -219,6 +224,8 @@ fn order(line: &str) -> Option<Order> {
         "teach" => Order::Teach,
         "fetch" => Order::Fetch { strong: false },
         "fetch strong" => Order::Fetch { strong: true },
+        "owner on" => Order::Owner(true),
+        "owner off" => Order::Owner(false),
         "wake on" => Order::Wake(true),
         "wake off" => Order::Wake(false),
         "strong on" => Order::Strong(true),
@@ -261,7 +268,7 @@ pub fn run() -> Result<()> {
         let mode = match next {
             Ok(None) => Mode::Waits,
             Ok(Some(Order::Listen)) => Mode::Hears(Sentence::default()),
-            Ok(Some(Order::Teach)) => Mode::Learns(Vec::new()),
+            Ok(Some(Order::Teach)) => Mode::Learns(Vec::new(), Vec::new()),
             Ok(Some(Order::Quit)) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
             Ok(Some(other)) => {
                 mind.take(other);
@@ -306,14 +313,17 @@ struct Sentence {
     before: String,
     /// It begins with its name.
     called: bool,
+    /// It was called by its name, not by a click: then whose voice it is
+    /// matters.
+    by_name: bool,
 }
 
 enum Mode {
     /// For its name.
     Waits,
     Hears(Sentence),
-    /// Its name, as its owner says it.
-    Learns(Vec<String>),
+    /// Its name, as its owner says it: the words, and the voice.
+    Learns(Vec<String>, Vec<Vec<f32>>),
 }
 
 #[derive(Default)]
@@ -321,6 +331,8 @@ struct Mind {
     model: Option<vosk::Model>,
     strong: Option<strong::Strong>,
     call: veluna_voice::wake::Call,
+    owner: Option<veluna_voice::owner::Owner>,
+    only_owner: bool,
     wakes: bool,
     writes_strong: bool,
     fetching: Arc<AtomicBool>,
@@ -333,7 +345,9 @@ impl Mind {
             Order::Wake(on) => {
                 self.wakes = on;
                 self.call = pack::call().unwrap_or_default();
+                self.owner = pack::owner();
             }
+            Order::Owner(only) => self.only_owner = only,
             Order::Strong(on) => {
                 self.writes_strong = on;
                 if !on {
@@ -402,6 +416,10 @@ impl Mind {
         if !quiet {
             say(&Heard::Open);
         }
+        // What tells voices apart may have come after the model was opened.
+        if self.model.as_ref().is_some_and(|model| !model.knows_voices()) && pack::knows_voices() {
+            self.model = None;
+        }
         if self.model.is_none() {
             match vosk::Model::load() {
                 Ok(loaded) => self.model = Some(loaded),
@@ -417,7 +435,7 @@ impl Mind {
             return failed(Why::Broken);
         };
         let ends = match model.listener() {
-            Some(mut listener) => self.follow(&mut mode, &mut listener, first, orders, sound),
+            Some(mut listener) => self.follow(&mut mode, &model, &mut listener, first, orders, sound),
             None => failed(Why::Broken),
         };
         self.model = Some(model);
@@ -427,6 +445,7 @@ impl Mind {
     fn follow(
         &mut self,
         mode: &mut Mode,
+        model: &vosk::Model,
         listener: &mut vosk::Listener<'_>,
         first: Vec<i16>,
         orders: &Receiver<Order>,
@@ -479,7 +498,7 @@ impl Mind {
                     silence = 0;
                     said.clear();
                     say(&Heard::Open);
-                    *mode = Mode::Learns(Vec::new());
+                    *mode = Mode::Learns(Vec::new(), Vec::new());
                 }
                 Ok(Order::Stop) if !matches!(mode, Mode::Waits) => {
                     if !self.wakes {
@@ -504,14 +523,14 @@ impl Mind {
             }
             let level = loudness(&samples);
             match mode {
-                Mode::Waits | Mode::Learns(_) => {
-                    if matches!(mode, Mode::Learns(_)) {
+                Mode::Waits | Mode::Learns(..) => {
+                    if matches!(mode, Mode::Learns(..)) {
                         say(&Heard::Level { v: level });
                     }
                     let (fed, over) = match gate.pass(samples, level) {
                         Passed::Nothing => {
                             silence += RATE / 16;
-                            if matches!(mode, Mode::Learns(_)) && silence > SILENT * 2 {
+                            if matches!(mode, Mode::Learns(..)) && silence > SILENT * 2 {
                                 say(&Heard::Silent);
                                 *mode = Mode::Waits;
                                 if !self.wakes {
@@ -542,10 +561,22 @@ impl Mind {
                     };
                     match mode {
                         Mode::Waits if !others && self.call.hear(&now).is_some() => {
+                            let sound = gate.take();
+                            if self.is_stranger(model, &sound) {
+                                // It stays asleep, whatever else they say.
+                                others = true;
+                                if !over {
+                                    continue;
+                                }
+                                listener.reset();
+                                said.clear();
+                                spoken = 0;
+                                others = false;
+                                continue;
+                            }
                             say(&Heard::Called);
                             self.ready_strong();
-                            let mut sentence = Sentence { called: true, words: String::new(), ..Sentence::default() };
-                            sentence.sound = gate.take();
+                            let mut sentence = Sentence { called: true, by_name: true, sound, ..Sentence::default() };
                             // Said in one breath with what it is for: the
                             // recognizer goes on where it is.
                             if over || !said.is_empty() {
@@ -563,15 +594,20 @@ impl Mind {
                             others = true;
                             gate.forget();
                         }
-                        Mode::Learns(heard) if over && now.chars().filter(|c| c.is_alphabetic()).count() > 4 => {
+                        Mode::Learns(heard, prints) if over && now.chars().filter(|c| c.is_alphabetic()).count() > 4 => {
                             heard.push(now);
+                            prints.extend(model.print(&gate.take()).map(|(print, _)| print));
                             say(&Heard::Taught { n: heard.len() as u8 });
                             if heard.len() >= usize::from(TIMES) {
                                 let learned = veluna_voice::wake::Call::learn(heard);
                                 match learned {
                                     Some(call) if pack::keep_call(&call).is_ok() => {
                                         self.call = call;
-                                        say(&Heard::Learned);
+                                        self.owner = veluna_voice::owner::Owner::learn(prints)
+                                            .inspect_err(|why| veluna_shell::log::line(&format!("ear: its owner's voice: {why:?}")))
+                                            .ok();
+                                        let _ = pack::keep_owner(self.owner.as_ref());
+                                        say(&Heard::Learned { owner: self.owner.is_some() });
                                     }
                                     Some(_) => say(&Heard::Failed { why: Why::Disk }),
                                     None => {
@@ -629,7 +665,11 @@ impl Mind {
                     let mut last = std::mem::take(&mut sentence.before);
                     join(&mut last, &self.after_name(sentence.called, &listener.last()));
                     let sentence = std::mem::take(sentence);
-                    self.told(sentence, &last);
+                    if sentence.by_name && !last.is_empty() && self.is_stranger(model, &sentence.sound) {
+                        say(&Heard::Stranger);
+                    } else {
+                        self.told(sentence, &last);
+                    }
                     if !self.wakes {
                         return Ends::Over;
                     }
@@ -641,6 +681,25 @@ impl Mind {
                 }
             }
         }
+    }
+
+    /// Surely not its owner's voice. What is too short to tell passes: more
+    /// is said after the name.
+    fn is_stranger(&mut self, model: &vosk::Model, sound: &[i16]) -> bool {
+        use veluna_voice::owner::Voice;
+        let Some(owner) = self.owner.as_mut().filter(|_| self.only_owner) else {
+            return false;
+        };
+        let Some((print, frames)) = model.print(sound) else {
+            return false;
+        };
+        if owner.whose(&print, frames) == Voice::Other {
+            return true;
+        }
+        if owner.hear(&print, frames) {
+            let _ = pack::keep_owner(Some(owner));
+        }
+        false
     }
 
     /// The words without its name, if it was called in the same breath.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { type ApiFormat, chatConnect, chatFreeKey, chatModels, type Config, hasChatKey, logError, setChatKey } from "./config";
+import { type ApiFormat, chatConnect, chatFreeKey, chatModels, type Config, hasChatKey, logError, setChatKey, voiceDo } from "./config";
 import { Card, Fold, Row, Segmented, Select, Toggle } from "./controls";
 import type { Texts } from "./i18n";
 import { VoiceCard } from "./VoiceCard";
@@ -42,16 +42,24 @@ export function AiSection({ config, t, onChat, onChange, flush, reload }: {
       look();
     }).catch((why) => setState({ problem: why === "network" ? t.chatNetwork : t.chatKey }));
   };
+  const on = config.voiceOn ?? false;
+  /** Turned on, the island takes over: it fetches what is missing and learns its owner. */
+  const turn = (voiceOn: boolean) => {
+    onChange({ voiceOn });
+    if (voiceOn) void flush().then(() => voiceDo("setup")).catch(logError("voice"));
+  };
   return (
     <>
-      <section className="ai-hero" data-ready={ready || undefined}>
+      <section className="ai-hero" data-ready={(on && ready) || undefined}>
         <i className="care-ball" aria-hidden="true" />
         <span>
-          <strong>{ready ? t.aiReady : t.aiNone}</strong>
-          <span>{ready ? `${service} · ${config.buddyApiModel}` : t.aiNoneHint}</span>
+          <strong>{!on ? t.aiOff : ready ? t.aiReady : t.aiNone}</strong>
+          <span>{!on ? t.aiOffHint : ready ? `${service} · ${config.buddyApiModel}` : t.aiNoneHint}</span>
         </span>
-        {ready ? <button type="button" onClick={onChat}>{t.aiTry}</button> : null}
+        {on && ready ? <button type="button" className="hero-chat" onClick={onChat}>{t.aiTry}</button> : null}
+        <Toggle label="Veluna AI" checked={on} onChange={turn} />
       </section>
+      {!on ? null : <>
       {ready || keyed === null ? null : (
         <Card title={t.chatConnect}>
           <Row label={`1. ${t.chatConnectKey}`}>
@@ -76,6 +84,7 @@ export function AiSection({ config, t, onChat, onChange, flush, reload }: {
       <Fold title={t.aiOther} about={["OpenAI", "Anthropic", "DeepSeek", "Ollama"]}>
         <OwnApi config={config} t={t} onChange={onChange} flush={flush} onKey={look} />
       </Fold>
+      </>}
     </>
   );
 }

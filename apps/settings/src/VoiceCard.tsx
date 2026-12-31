@@ -73,6 +73,9 @@ export function VoiceCard({ config, t, gemini, onChange, reload }: {
       <SubRow label={t.voiceTeach} hint={t.voiceTeachHint} open={light}>
         <button type="button" className="push" onClick={() => ask("teach")}>{t.voiceTeachNow}</button>
       </SubRow>
+      <SubRow label={t.voiceOwner} hint={t.voiceOwnerHint} open={light && taught}>
+        <Toggle label={t.voiceOwner} checked={config.voiceOwner ?? true} onChange={(voiceOwner) => onChange({ voiceOwner })} />
+      </SubRow>
       <SubRow label={t.voiceFollow} hint={t.voiceFollowHint} open={light}>
         <Toggle label={t.voiceFollow} checked={config.voiceFollow ?? true} onChange={(voiceFollow) => onChange({ voiceFollow })} />
       </SubRow>

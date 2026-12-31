@@ -85,6 +85,28 @@ korsat("o'zi, uzun ", [float(ortacha[i] @ o[3]) for i, o in enumerate(odamlar)])
 juft = [(i, j) for i in range(len(odamlar)) for j in range(len(odamlar)) if i != j]
 korsat("boshqa, qisqa", [float(ortacha[i] @ odamlar[j][2][4]) for i, j in juft])
 korsat("boshqa, uzun ", [float(ortacha[i] @ odamlar[j][3]) for i, j in juft])
-xil = [(i, j) for i, j in juft if odamlar[i][1] != odamlar[j][1]]
-korsat("boshqa jins, qisqa", [float(ortacha[i] @ odamlar[j][2][4]) for i, j in xil])
-korsat("boshqa jins, uzun ", [float(ortacha[i] @ odamlar[j][3]) for i, j in xil])
+# O'zbekcha to'plamda o'quvchilar kam: begonalar boshqa tillardan, erkak ham, ayol ham.
+begona = []
+for til in ("kk_kz", "tr_tr"):
+    manzil = f"https://huggingface.co/datasets/google/fleurs/resolve/main/data/{til}/"
+    ol(manzil + "dev.tsv", "b.tsv")
+    ol(manzil + "audio/dev.tar.gz", "b.tar.gz")
+    jinslar = {q[1]: q[6] for q in csv.reader(open("b.tsv", encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE)}
+    with tarfile.open("b.tar.gz") as pack:
+        for item in pack:
+            nom = Path(item.name).name
+            if nom not in jinslar:
+                continue
+            tovush, _ = soundfile.read(pack.extractfile(item), dtype="float32")
+            tovush = (tovush * 32767).astype(numpy.int16)
+            boshi = int(numpy.flatnonzero(numpy.abs(tovush) > 1200)[0]) if (numpy.abs(tovush) > 1200).any() else 0
+            qisqa, uzun = iz(tovush[boshi:boshi + int(16000 * 1.3)]), iz(tovush[-16000 * 3:])
+            if qisqa[0] is not None and uzun[0] is not None:
+                begona.append((jinslar[nom], qisqa[0], uzun[0]))
+            if len(begona) % 50 == 0 and begona:
+                break
+for jins_ in ("FEMALE", "MALE"):
+    bor = [b for b in begona if b[0] == jins_]
+    if bor:
+        korsat(f"begona {jins_} ({len(bor)}), qisqa", [float(v @ b[1]) for v in ortacha for b in bor])
+        korsat(f"begona {jins_} ({len(bor)}), uzun ", [float(v @ b[2]) for v in ortacha for b in bor])

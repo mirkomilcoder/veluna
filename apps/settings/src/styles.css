@@ -225,7 +225,7 @@ summary:focus-visible {
 .ai-hero > span { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .ai-hero strong { font-size: 20px; font-weight: 680; letter-spacing: -0.015em; }
 .ai-hero > span > span { font-size: 13px; opacity: 0.74; overflow-wrap: anywhere; }
-.ai-hero button { flex: none; height: 36px; padding: 0 18px; border-radius: 18px; background: rgba(255, 255, 255, 0.92); color: #10132a; font-weight: 650; }
+.ai-hero .hero-chat { flex: none; height: 36px; padding: 0 18px; border-radius: 18px; background: rgba(255, 255, 255, 0.92); color: #10132a; font-weight: 650; }
 
 /* Finds any setting by its name. */
 .find {

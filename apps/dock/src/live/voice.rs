@@ -54,6 +54,8 @@ pub enum Act {
     Type,
     /// Learn how it is called.
     Teach,
+    /// Turn it on: fetch what it needs, and learn its owner.
+    Enable,
     Yes,
     No,
     /// What it said has been there long enough.

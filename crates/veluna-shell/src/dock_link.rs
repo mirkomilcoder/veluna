@@ -29,6 +29,8 @@ pub const VOICE_FETCH: usize = 5;
 pub const VOICE_FETCH_STRONG: usize = 6;
 pub const VOICE_TEACH: usize = 7;
 pub const VOICE_LISTEN: usize = 8;
+/// Turned on in Settings: the island leads through the rest.
+pub const VOICE_SETUP: usize = 9;
 /// A direct selection in Settings requests a finite preview after reloading.
 pub const PREVIEW_MASCOT: usize = 1;
 /// `true` if a dock is running in this session.

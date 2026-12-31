@@ -22,9 +22,12 @@ use super::Why;
 
 pub const LIBRARY: &str = "vosk-0.3.45";
 pub const MODEL: &str = "vosk-model-small-uz-0.22";
+/// Tells voices apart.
+pub const VOICES: &str = "vosk-model-spk-0.4";
 pub const ENGINE: &str = "whisper-b5907";
 pub const STRONG_MODEL: &str = "uzbek-medium-q5.bin";
 const CALL: &str = "call.json";
+const OWNER: &str = "owner.json";
 
 #[derive(Clone, Copy)]
 enum Inside {
@@ -59,7 +62,7 @@ const fn hex(text: &str) -> [u8; 32] {
     out
 }
 
-const LIGHT: [Part; 2] = [
+const LIGHT: [Part; 3] = [
     Part {
         name: LIBRARY,
         address: "https://files.pythonhosted.org/packages/c0/4c/deb0861f7da9696f8a255f1731bb73e9412cca29c4b3888a3fcb2a930a59/vosk-0.3.45-py3-none-win_amd64.whl",
@@ -73,6 +76,13 @@ const LIGHT: [Part; 2] = [
         size: 51_061_189,
         sha256: hex("ffb77328df64f222a3fac6e368e0baff9dc1258f11b6b5ca5deaa82e5f688e6a"),
         inside: Inside::Folder(MODEL),
+    },
+    Part {
+        name: VOICES,
+        address: "https://alphacephei.com/vosk/models/vosk-model-spk-0.4.zip",
+        size: 13_869_103,
+        sha256: hex("a74d8f51144484813e16af689bb0f916b7a111e2347f467c4933c1166097b5a7"),
+        inside: Inside::Folder(VOICES),
     },
 ];
 
@@ -104,6 +114,11 @@ pub fn is_here() -> bool {
     })
 }
 
+/// Whether it can tell its owner from others.
+pub fn knows_voices() -> bool {
+    folder().is_some_and(|folder| folder.join(VOICES).is_dir())
+}
+
 pub fn is_strong_here() -> bool {
     folder().is_some_and(|folder| {
         folder.join(ENGINE).join("whisper-server.exe").is_file()
@@ -119,6 +134,20 @@ pub fn call() -> Option<veluna_voice::wake::Call> {
 pub fn keep_call(call: &veluna_voice::wake::Call) -> std::io::Result<()> {
     let folder = folder().ok_or_else(|| std::io::Error::other("no folder"))?;
     fs::write(folder.join(CALL), serde_json::to_vec(call)?)
+}
+
+pub fn owner() -> Option<veluna_voice::owner::Owner> {
+    serde_json::from_slice(&fs::read(folder()?.join(OWNER)).ok()?).ok()
+}
+
+/// `None` forgets whoever it was.
+pub fn keep_owner(owner: Option<&veluna_voice::owner::Owner>) -> std::io::Result<()> {
+    let path = folder().ok_or_else(|| std::io::Error::other("no folder"))?.join(OWNER);
+    match owner {
+        Some(owner) => fs::write(path, serde_json::to_vec(owner)?),
+        None if path.exists() => fs::remove_file(path),
+        None => Ok(()),
+    }
 }
 
 /// Takes the small recognizer off the PC, to be fetched whole again.
@@ -137,7 +166,7 @@ pub fn fetch(strong: bool, told: &dyn Fn(f32)) -> Result<(), Why> {
         Why::Disk
     };
     fs::create_dir_all(&folder).map_err(disk)?;
-    let parts = if strong { &STRONG } else { &LIGHT };
+    let parts: &[Part] = if strong { &STRONG } else { &LIGHT };
     let all: u64 = parts.iter().map(|part| part.size).sum();
     let mut before = 0;
     for part in parts {

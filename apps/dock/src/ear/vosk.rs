@@ -26,11 +26,15 @@ struct Calls {
     last: unsafe extern "C" fn(Pointer) -> *const c_char,
     reset: unsafe extern "C" fn(Pointer),
     model_free: unsafe extern "C" fn(Pointer),
+    know: unsafe extern "C" fn(Pointer, Pointer),
+    voices_free: unsafe extern "C" fn(Pointer),
 }
 
 pub struct Model {
     calls: Calls,
     model: Pointer,
+    /// What tells one voice from another; null until it is here.
+    voices: Pointer,
 }
 
 impl Model {
@@ -68,6 +72,8 @@ impl Model {
                 last: call!("vosk_recognizer_final_result"),
                 reset: call!("vosk_recognizer_reset"),
                 model_free: call!("vosk_model_free"),
+                know: call!("vosk_recognizer_set_spk_model"),
+                voices_free: call!("vosk_spk_model_free"),
             };
             let model_new: unsafe extern "C" fn(*const c_char) -> Pointer = call!("vosk_model_new");
             // It opens files by names in the system's old encoding: from
@@ -76,8 +82,38 @@ impl Model {
             let name = CString::new(super::pack::MODEL)?;
             let model = model_new(name.as_ptr());
             ensure!(!model.is_null(), "the model did not open");
-            Ok(Self { calls, model })
+            let voices_new: unsafe extern "C" fn(*const c_char) -> Pointer = call!("vosk_spk_model_new");
+            let voices = if folder.join(super::pack::VOICES).is_dir() {
+                voices_new(CString::new(super::pack::VOICES)?.as_ptr())
+            } else {
+                std::ptr::null_mut()
+            };
+            Ok(Self { calls, model, voices })
         }
+    }
+
+    /// Whether it can tell voices apart.
+    pub fn knows_voices(&self) -> bool {
+        !self.voices.is_null()
+    }
+
+    /// Whose voice this is, in numbers, and from how many hundredths of a
+    /// second of it.
+    pub fn print(&self, sound: &[i16]) -> Option<(Vec<f32>, u32)> {
+        if self.voices.is_null() || sound.is_empty() {
+            return None;
+        }
+        let mut listener = self.listener()?;
+        // SAFETY: Both are the library's and outlive this.
+        unsafe { (self.calls.know)(listener.listener, self.voices) };
+        for piece in sound.chunks(super::RATE / 4) {
+            listener.accept(piece);
+        }
+        // SAFETY: As in `last`.
+        let text = unsafe { CStr::from_ptr((self.calls.last)(listener.listener)) }.to_string_lossy().into_owned();
+        let whole: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let print = whole.get("spk")?.as_array()?.iter().filter_map(|one| Some(one.as_f64()? as f32)).collect();
+        Some((print, whole.get("spk_frames")?.as_u64()? as u32))
     }
 
     pub fn listener(&self) -> Option<Listener<'_>> {
@@ -90,7 +126,12 @@ impl Model {
 impl Drop for Model {
     fn drop(&mut self) {
         // SAFETY: Made by the same library and freed once.
-        unsafe { (self.calls.model_free)(self.model) };
+        unsafe {
+            if !self.voices.is_null() {
+                (self.calls.voices_free)(self.voices);
+            }
+            (self.calls.model_free)(self.model);
+        }
     }
 }
 

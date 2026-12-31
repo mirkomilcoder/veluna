@@ -57,8 +57,8 @@ impl Gate {
         }
         self.quiet = if loud { 0 } else { self.quiet + samples.len() };
         if self.quiet > AFTER {
+            // What it was is kept until the next one.
             self.open = false;
-            self.whole.clear();
             return Passed::End;
         }
         // Nobody's name is a minute long.

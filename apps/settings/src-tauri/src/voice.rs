@@ -7,7 +7,8 @@ use serde::Serialize;
 use veluna_shell::dock_link;
 
 /// As in `apps/dock/src/ear/pack.rs`: names and sizes of what is fetched.
-const LIGHT: [(&str, u64); 2] = [("vosk-0.3.45", 13_997_596), ("vosk-model-small-uz-0.22", 51_061_189)];
+const LIGHT: [(&str, u64); 3] =
+    [("vosk-0.3.45", 13_997_596), ("vosk-model-small-uz-0.22", 51_061_189), ("vosk-model-spk-0.4", 13_869_103)];
 const STRONG: [(&str, u64); 2] = [("whisper-b5907", 9_168_428), ("uzbek-medium-q5.bin", 539_212_484)];
 
 #[derive(Serialize)]
@@ -43,7 +44,9 @@ fn there(folder: &std::path::Path, parts: &[(&str, u64)]) -> (bool, f32) {
 #[tauri::command]
 pub fn voice_state() -> VoiceState {
     let folder = folder().unwrap_or_default();
-    let (light, light_part) = there(&folder, &LIGHT);
+    let (_, light_part) = there(&folder, &LIGHT);
+    // It hears without the last one, which only tells voices apart.
+    let (light, _) = there(&folder, &LIGHT[..2]);
     let (strong, strong_part) = there(&folder, &STRONG);
     VoiceState { light, strong, taught: folder.join("call.json").is_file(), light_part, strong_part }
 }
@@ -56,6 +59,7 @@ pub fn voice_do(what: &str) -> Result<(), String> {
         "fetchStrong" => dock_link::VOICE_FETCH_STRONG,
         "teach" => dock_link::VOICE_TEACH,
         "listen" => dock_link::VOICE_LISTEN,
+        "setup" => dock_link::VOICE_SETUP,
         _ => return Err("unknown".into()),
     };
     dock_link::ask_update(order).then_some(()).ok_or_else(|| "no dock".to_owned())

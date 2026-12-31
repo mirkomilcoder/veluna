@@ -26,7 +26,7 @@ const texts = Object.fromEntries(["en", "es", "fr", "de", "zh", "zh-TW", "hi", "
   language, JSON.parse(readFileSync(path.join(source, "i18n", `${language}.json`), "utf8")),
 ]));
 const base = {
-  language: "en", menuBar: true, smartHide: false,
+  language: "en", voiceOn: true, menuBar: true, smartHide: false,
   iconSize: 48, magnifiedSize: 77,
   magnification: true, dockPosition: "bottom", genie: true, genieSpeed: "normal",
   dockDensity: "normal", dockAutoHideSpeed: "fast", showStart: true,

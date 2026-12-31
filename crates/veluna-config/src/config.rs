@@ -371,6 +371,11 @@ pub struct Config {
     /// Once a day, look on GitHub for a newer version and offer it. Nothing
     /// is installed until the user says so.
     pub check_updates: bool,
+    /// Veluna's AI, as its owner turned it on: until then it neither listens
+    /// nor answers.
+    pub voice_on: bool,
+    /// Called by its name, it answers its owner's voice only.
+    pub voice_owner: bool,
     /// It listens all the time for "Hey Veluna", on this PC. Off until its
     /// owner has taught it their voice.
     pub voice_wake: bool,
@@ -795,6 +800,8 @@ impl Default for Config {
             buddy_api_hands: false,
             mascot_break_reminder: false,
             check_updates: true,
+            voice_on: false,
+            voice_owner: true,
             voice_wake: false,
             voice_strong: false,
             voice_cloud: false,
