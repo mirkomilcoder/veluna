@@ -324,4 +324,35 @@ mod tests {
         // A small picture is not blown up; its name still has room.
         assert_eq!(around((64.0, 64.0), room), (320.0 + PAD * 2.0, 120.0 + HEAD + PAD));
     }
+
+    #[test]
+    #[ignore = "shows the sheet on this screen"]
+    fn tour() -> Result<()> {
+        use crate::control_panel::tour::{prepare, settle, shoot_area};
+        let _queue = prepare()?;
+        let gfx = Gfx::new()?;
+        let screen = system::monitor_rects().first().copied().unwrap_or_default();
+        let place = std::env::temp_dir().join("veluna-peek-tour");
+        std::fs::create_dir_all(&place)?;
+        let text = place.join("salom.txt");
+        std::fs::write(&text, "Salom, Mirkomil!\n\nBu fayl ochilmasdan ko‘rinyapti.\n".repeat(12))?;
+        let read = |path: &std::path::Path| {
+            veluna_shell::peek::load(path.to_path_buf(), side()).ok_or_else(|| anyhow::anyhow!("not read"))
+        };
+        let mut sheet = Sheet::open(&gfx, read(&text)?)?;
+        settle(std::time::Duration::from_millis(700));
+        shoot_area(screen, "r1-matn")?;
+        let picture = std::path::Path::new(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg");
+        if picture.exists() {
+            sheet.turn(&gfx, read(picture)?)?;
+            settle(std::time::Duration::from_millis(700));
+            shoot_area(screen, "r2-rasm")?;
+        }
+        sheet.turn(&gfx, read(&place)?)?;
+        settle(std::time::Duration::from_millis(700));
+        shoot_area(screen, "r3-papka")?;
+        assert!(!sheet.close(&gfx)? || !system::animations_enabled());
+        let _ = std::fs::remove_dir_all(place);
+        Ok(())
+    }
 }

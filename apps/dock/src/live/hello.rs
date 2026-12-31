@@ -103,7 +103,7 @@ fn first_name(account: &str) -> Option<String> {
 }
 
 impl Hello {
-    fn now() -> Self {
+    pub(super) fn now() -> Self {
         // SAFETY: Only reads the clock.
         let hour = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour;
         let day = today();

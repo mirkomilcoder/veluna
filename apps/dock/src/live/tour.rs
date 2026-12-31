@@ -112,7 +112,16 @@ fn tour() -> Result<()> {
     assert_eq!(island.offered(), None);
     island.rest(&gfx)?;
     settle(Duration::from_millis(500));
-    island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;
+    // The day's first word comes down and goes back by itself.
+    island.say(&gfx, super::hello::Hello::now())?;
+    settle(Duration::from_millis(1_400));
+    shoot_area(area, "o12-salom")?;
+    island.handle(&gfx, Event::Timer(BACK))?;
+    settle(Duration::from_millis(500));
+    // A click asks; the right button opens the card.
+    let outcome = island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;
+    assert_eq!(outcome, Outcome::Ask);
+    island.handle(&gfx, Event::Menu(CANVAS * scale / 2.0, 10.0))?;
     settle(Duration::from_millis(700));
     shoot_area(area, "p1-karta")?;
     let (_, (left, top, width, height)) = island.hits[2];

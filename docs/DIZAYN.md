@@ -30,6 +30,12 @@ va harakat shulardan raqamma-raqam olinadi, chamalab emas.
 - Shisha doim to'q: fonning yorug' joyini o'zi xiralashtiradi, yozuv oq.
 - Papka, savat, sozlama kabi standart belgilar shisha, rangi fondan. Telegram,
   Chrome, Excel kabi ilovalar o'z logosida, faqat orqasi shisha.
+- Ochiladigan panel bo'laklarga bo'lingan: har biri alohida tushadi, bosilganda
+  ozgina cho'kadi (`control_panel.rs: fall, sink`). Yoqilgan narsa bitta ko'k.
+- Belgilash: jonli fonda shisha varaq (`Slot::Choice`), ostida fon yuraveradi.
+- Sozlamalar: har sahifa jonli rasm bilan boshlanadi (`Stage.tsx`), keyin bir
+  necha asosiy sozlama, qolgani nomi ortida yig'ilgan (`Fold`). Uzun izoh "?"
+  ortida. Sahifa belgilari bitta shishadan, har biriga rang berilmaydi.
 - Hey Veluna: ekran chetida nur yo'q. Tepadagi orol silliq tushadi, ishini
   qiladi va yig'iladi.
 
