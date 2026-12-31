@@ -28,11 +28,14 @@ pub(super) enum Quick {
     /// The computer does not go to sleep.
     Awake,
     Breath,
+    /// The music stops and the screen locks.
+    Leave,
 }
 
 pub(super) const CUP: char = '\u{EC32}';
 const PIN: char = '\u{E718}';
 const PAGES: char = '\u{E89A}';
+const LOCK: char = '\u{E72E}';
 
 /// Soft green: of all colours the easiest on a tired head.
 const CALM: (u8, u8, u8) = (126, 214, 176);
@@ -44,7 +47,7 @@ const IN_AND_OUT: i64 = 10;
 const BREATHS: i32 = 6;
 
 impl Quick {
-    pub(super) const ROW: [Self; 4] = [Self::Above, Self::Halves, Self::Awake, Self::Breath];
+    pub(super) const ROW: [Self; 5] = [Self::Above, Self::Halves, Self::Awake, Self::Breath, Self::Leave];
 
     /// Its name and its sign; without one it is drawn.
     pub(super) fn sign(self) -> (IslandWord, Option<char>) {
@@ -53,6 +56,7 @@ impl Quick {
             Self::Halves => (IslandWord::Halves, Some(PAGES)),
             Self::Awake => (IslandWord::Awake, Some(CUP)),
             Self::Breath => (IslandWord::Breath, None),
+            Self::Leave => (IslandWord::Leave, Some(LOCK)),
         }
     }
 
@@ -83,6 +87,10 @@ impl LiveIsland {
                 self.keep_awake(!arrange::awake());
                 self.draw(gfx, false)?;
                 self.bounce(Hit::Quick(quick))
+            }
+            Quick::Leave => {
+                crate::care::leave();
+                self.rest(gfx)
             }
             Quick::Breath => {
                 self.timer(BREATHED, (IN_AND_OUT * i64::from(BREATHS) * 1000) as u32);

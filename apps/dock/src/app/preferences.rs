@@ -313,6 +313,7 @@ impl App {
         // Updates may have been turned on or off, and the break reminder.
         self.schedule_update(super::UPDATE_AFTER_WAKE);
         self.sync_break_timer();
+        self.sync_care();
         self.sync_taskband();
         if workspaces_changed {
             tried("windows", self.sync());

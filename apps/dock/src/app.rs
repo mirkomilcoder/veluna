@@ -18,6 +18,7 @@ mod activation;
 mod assets;
 mod backdrops;
 mod buddy;
+mod care;
 mod clock;
 mod companion;
 pub(crate) use companion::companion_poke;
@@ -1122,6 +1123,7 @@ pub(crate) struct App {
     dock_shelf: dock_shelf::State,
     dock_quote: dock_quote::State,
     dock_moments: dock_moments::State,
+    care: care::State,
     /// The display whose Dock the cards' open popup or menu belongs to; none
     /// is the main Dock.
     popup_screen: Option<RECT>,

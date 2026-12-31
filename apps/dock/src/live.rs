@@ -52,6 +52,7 @@ const SECOND: usize = 3;
 const LEAVE: usize = 4;
 const OPEN: usize = 5;
 const BREATHED: usize = 6;
+const ANSWER: usize = 7;
 /// How long the pointer rests on the island before it opens by itself.
 const OPEN_MS: u32 = 350;
 
@@ -221,6 +222,8 @@ enum Scene {
     Breath,
     /// The day's first word.
     Hello(hello::Hello),
+    /// It asks, and waits for an answer.
+    Care(Box<Care>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,6 +237,7 @@ enum Hit {
     Install,
     /// Close the offer until the next start.
     Later,
+    Answer(Answer),
 }
 
 /// Where the bar is, and whether the island may show there.
@@ -297,6 +301,8 @@ pub enum Outcome {
     Ask,
     /// Open what the news was about.
     Open(news::Target),
+    /// What was asked, what was answered, and which rows were on.
+    Care(Subject, Answer, Vec<usize>),
 }
 
 pub struct LiveIsland {
@@ -330,6 +336,10 @@ pub struct LiveIsland {
     downloading: bool,
     /// The shade it throws on windows.
     shade: SpriteVisual,
+    /// When what it asks has had its time.
+    answers_by: Option<Instant>,
+    /// Asked, not seen: a click on the resting island asks again.
+    waiting: Option<Care>,
 }
 
 impl LiveIsland {
@@ -338,7 +348,7 @@ impl LiveIsland {
         let c = &gfx.compositor;
         let size = Vector2::new(
             (CANVAS * place.scale).round(),
-            ((CARD.1 + TOP + BELOW) * place.scale).round(),
+            ((CARD.1.max(care::TALLEST) + TOP + BELOW) * place.scale).round(),
         );
         let root = c.CreateContainerVisual()?;
         root.SetSize(size)?;
@@ -388,6 +398,8 @@ impl LiveIsland {
             over: None,
             downloading: false,
             shade,
+            answers_by: None,
+            waiting: None,
         };
         island.attach()?;
         island.rest(gfx)?;
@@ -460,7 +472,10 @@ impl LiveIsland {
                     self.draw(gfx, false)?;
                 }
             }
-            if !place.visible {
+            if matches!(self.scene, Scene::Care(_)) {
+                // Asked over whatever fills the screen.
+                self.fit();
+            } else if !place.visible {
                 self.show(gfx, Scene::Hidden)?;
             } else if matches!(self.scene, Scene::Hidden | Scene::Idle { .. }) {
                 self.rest(gfx)?;
@@ -522,7 +537,7 @@ impl LiveIsland {
             other => other,
         };
         // An open card is in use; it already shows the time and the battery.
-        if !self.place.visible || matches!(self.scene, Scene::Card | Scene::Breath) {
+        if !self.place.visible || matches!(self.scene, Scene::Card | Scene::Breath | Scene::Care(_)) {
             return Ok(());
         }
         self.told = Some(Instant::now());
@@ -568,6 +583,7 @@ impl LiveIsland {
             Scene::Card => CARD,
             Scene::Breath => quick::BREATH,
             Scene::Hello(hello) => (hello.width, hello::HEIGHT),
+            Scene::Care(care) => (care::WIDTH, care.height()),
         }
     }
 
@@ -633,7 +649,7 @@ impl LiveIsland {
     fn open(&self) -> bool {
         matches!(
             self.scene,
-            Scene::Card | Scene::Breath | Scene::Hello(_) | Scene::Pill(Activity::News(_))
+            Scene::Card | Scene::Breath | Scene::Hello(_) | Scene::Care(_) | Scene::Pill(Activity::News(_))
         )
     }
 
@@ -667,6 +683,7 @@ impl LiveIsland {
             // Its own colours fall on the silk around it.
             Scene::Card => [0.52, 0.55, 1.0, 0.95],
             Scene::Hello(hello) => hello.glow(),
+            Scene::Care(care) => care.glow(),
             _ => [0.0; 4],
         };
         glass_board::glow([red, green, blue], strength);
@@ -695,6 +712,7 @@ impl LiveIsland {
             Scene::Card => 34.0,
             Scene::Pill(Activity::News(_)) => news::HEIGHT / 2.0,
             Scene::Hello(_) => 32.0,
+            Scene::Care(_) => 32.0,
             _ if self.place.hangs() => (height * 0.42).min(16.0),
             _ => height / 2.0,
         }
@@ -809,6 +827,7 @@ impl LiveIsland {
             Scene::Card => self.draw_card(&pen, fade && system::animations_enabled())?,
             Scene::Breath => quick::draw_breath(&pen, size)?,
             Scene::Hello(hello) => hello::draw(&pen, &hello)?,
+            Scene::Care(care) => self.draw_care(&pen, &care, fade)?,
         }
         self.stage.Children()?.InsertAtTop(&content)?;
         // Drawn again under the pointer, it is where it was.
@@ -858,6 +877,14 @@ impl LiveIsland {
             if self.downloading {
                 // Something is on its way: a ring that goes round until it is here.
                 card::waits(pen, (pen.px(size.0 - 15.0), middle))?;
+            } else if self.waiting.is_some() {
+                let dot = pen.px(7.0);
+                pen.boxed(
+                    (pen.px(size.0 - 17.0), (middle - dot / 2.0).round(), dot, dot),
+                    dot / 2.0,
+                    solid(111, 227, 154),
+                    None,
+                )?;
             } else if arrange::awake() {
                 let cup = pen.gfx.glyph_brush(&[(quick::CUP, 1.0)], pen.scale * 0.62, Ink::Light)?;
                 pen.put(&cup, pen.px(size.0 - 5.0) - cup.width, middle)?.SetOpacity(0.7)?;
@@ -900,6 +927,7 @@ impl LiveIsland {
                 }
             }
             Event::Timer(SECOND) => self.second(gfx)?,
+            Event::Timer(ANSWER) => return self.care_tick(gfx),
             Event::Timer(BREATHED) => {
                 self.stop(BREATHED);
                 if self.scene == Scene::Breath {
@@ -909,7 +937,8 @@ impl LiveIsland {
             Event::Timer(_) | Event::Frame => {}
             Event::Move(x, y) => {
                 self.stop(LEAVE);
-                if self.scene == Scene::Card {
+                self.care_held(true);
+                if matches!(self.scene, Scene::Card | Scene::Care(_)) {
                     let over = self.hit(x, y);
                     self.hover(over)?;
                 }
@@ -929,9 +958,14 @@ impl LiveIsland {
                     self.hover(None)?;
                     self.timer(LEAVE, 500);
                 }
+                Scene::Care(_) => {
+                    self.hover(None)?;
+                    self.care_held(false);
+                }
                 _ => {}
             },
             Event::Click(x, y) => return self.click(gfx, x, y),
+            Event::Menu(..) if matches!(self.scene, Scene::Care(_)) => {}
             // The card with the clock and the timers, whatever a click does.
             Event::Menu(..) => {
                 self.stop(BACK);
@@ -958,6 +992,9 @@ impl LiveIsland {
     }
 
     fn click(&mut self, gfx: &Gfx, x: f32, y: f32) -> Result<Outcome> {
+        if matches!(self.scene, Scene::Care(_)) {
+            return self.care_click(gfx, x, y);
+        }
         if matches!(self.scene, Scene::Pill(Activity::Update(_))) {
             // A click already on its way to what was there before is no yes.
             if self.told.is_some_and(|told| told.elapsed() < Duration::from_millis(500)) {
@@ -987,6 +1024,10 @@ impl LiveIsland {
         // At rest it says what a click does; a running timer opens its card.
         if matches!(self.scene, Scene::Idle { .. }) && self.ends.is_none() {
             self.stop(OPEN);
+            if let Some(care) = self.waiting.take() {
+                self.say_care(gfx, care)?;
+                return Ok(Outcome::Stay);
+            }
             return Ok(Outcome::Ask);
         }
         if self.scene != Scene::Card {
@@ -995,7 +1036,7 @@ impl LiveIsland {
             return Ok(Outcome::Stay);
         }
         match self.hit(x, y) {
-            Some(Hit::Install | Hit::Later) => {}
+            Some(Hit::Install | Hit::Later | Hit::Answer(_)) => {}
             Some(Hit::Ask) => {
                 self.rest(gfx)?;
                 return Ok(Outcome::Ask);
@@ -1231,16 +1272,19 @@ mod tests {
 
 #[path = "live/hello.rs"]
 mod hello;
+#[path = "live/care.rs"]
+pub(crate) mod care;
 #[path = "live/news.rs"]
 pub(crate) mod news;
 #[path = "live/orb.rs"]
-mod orb;
+pub(crate) mod orb;
 #[path = "live/card.rs"]
 mod card;
 #[path = "live/quick.rs"]
 mod quick;
 
 use card::CARD;
+use care::{Answer, Care, Subject};
 use news::News;
 use quick::Quick;
 

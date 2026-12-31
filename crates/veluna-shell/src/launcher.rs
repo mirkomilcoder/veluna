@@ -273,6 +273,11 @@ pub fn open_with(app: &str, files: &[String]) -> Result<(), LaunchError> {
     shell_execute(w!("open"), app, Some(&arguments.join(" ")))
 }
 
+/// Opens the program `app` with `words` after its name, already quoted.
+pub fn open_with_words(app: &str, words: &str) -> Result<(), LaunchError> {
+    shell_execute(w!("open"), app, Some(words))
+}
+
 /// `true` if the window in front belongs to a program running as
 /// administrator (Task Manager, an admin terminal, an installer), or to one
 /// the dock cannot even inspect, which is never less privileged.

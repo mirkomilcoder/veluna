@@ -7,7 +7,7 @@
 
 import type { ReactNode } from "react";
 
-export type SectionId = "home" | "appearance" | "dock" | "windows" | "menubar" | "island" | "buddy" | "search" | "system";
+export type SectionId = "home" | "appearance" | "dock" | "windows" | "menubar" | "island" | "care" | "buddy" | "search" | "system";
 
 export const VELUNA_MARK = <>
   <path opacity=".86" d="M756 377C850 285 930 190 1000 122C1060 65 1120 36 1195 36C1270 36 1330 60 1392 94C1310 130 1250 230 1180 312C1120 385 1040 438 945 438C870 438 810 405 756 377z" />
@@ -57,6 +57,13 @@ const GLYPHS: Record<SectionId, ReactNode> = {
     <>
       <rect x="4" y="5" width="16" height="14" rx="2" fill="#fff" opacity="0.55" />
       <path d="M7 5h10v1.6a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3z" fill="#fff" />
+    </>
+  ),
+  // A shield with a heart in it.
+  care: (
+    <>
+      <path d="M12 3.800 18.600 6v5.200c0 4.200-2.700 7.300-6.600 9-3.900-1.700-6.600-4.800-6.600-9V6z" fill="#fff" opacity="0.55" />
+      <path d="M12 15.900c-2.200-1.500-3.700-2.900-3.700-4.700a2 2 0 0 1 3.700-1.100 2 2 0 0 1 3.700 1.100c0 1.800-1.500 3.200-3.700 4.700z" fill="#fff" />
     </>
   ),
   // The square robot itself.

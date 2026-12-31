@@ -57,6 +57,7 @@ import {
 import { type Found, findSettings, openFolds, showSetting } from "./find";
 import { type SectionId, SectionIcon } from "./icons";
 import { BuddySection } from "./BuddySection";
+import { CareSection } from "./CareSection";
 import { SearchSection } from "./SearchSection";
 import { HomeSection } from "./HomeSection";
 import { Stage } from "./Stage";
@@ -1536,6 +1537,8 @@ export function App() {
                 </>
               ) : null}
             </>
+          ) : section === "care" ? (
+            <CareSection config={config} t={t} language={language} onChange={update} />
           ) : section === "buddy" ? (
             <BuddySection config={config} t={t} onChange={update} flush={flushSettings} />
           ) : section === "search" ? (
@@ -1669,7 +1672,7 @@ export function App() {
   );
 }
 
-const SECTIONS: readonly SectionId[] = ["home", "appearance", "dock", "windows", "menubar", "island", "buddy", "search", "system"];
+const SECTIONS: readonly SectionId[] = ["home", "appearance", "dock", "windows", "menubar", "island", "care", "buddy", "search", "system"];
 
 const ICON_PROBLEMS: readonly IconProblem[] = ["format", "size", "square", "dimensions", "save"];
 /** What each refusal says. */
@@ -1757,6 +1760,8 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.menuBar;
     case "island":
       return t.island;
+    case "care":
+      return t.care;
     case "buddy":
       return t.buddy;
     case "search":

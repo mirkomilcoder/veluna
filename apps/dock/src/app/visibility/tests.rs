@@ -176,6 +176,7 @@ impl Fixture {
             dock_shelf: super::super::dock_shelf::State::default(),
             dock_quote: super::super::dock_quote::State::default(),
             dock_moments: super::super::dock_moments::State::default(),
+            care: crate::app::care::State::default(),
             popup_screen: None,
             // Initial registration notifications establish the baseline after
             // the queue starts, without playing a startup charging/saver act.

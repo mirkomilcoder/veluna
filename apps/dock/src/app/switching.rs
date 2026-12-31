@@ -448,7 +448,9 @@ impl App {
         hwnd: HWND,
         event: Event,
     ) -> Result<Option<Outside>> {
-        if self.handle_live_event(hwnd, event)? || self.handle_peek_event(hwnd, event)? {
+        if self.handle_live_event(hwnd, event)?
+            || self.handle_rest_event(hwnd, event)?
+            || self.handle_peek_event(hwnd, event)? {
             return Ok(None);
         }
         if self

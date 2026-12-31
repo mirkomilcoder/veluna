@@ -417,6 +417,7 @@ pub fn run() -> Result<()> {
             dock_shelf: super::dock_shelf::State::default(),
             dock_quote: super::dock_quote::State::default(),
             dock_moments: super::dock_moments::State::default(),
+            care: super::care::State::default(),
             popup_screen: None,
             dock_monitor: super::dock_monitor::State::default(),
             dock_status: super::dock_status::State::default(),
@@ -582,6 +583,8 @@ pub fn run() -> Result<()> {
         app.schedule_update(UPDATE_AFTER_START);
         crate::search_worker::launch(app.config.search.enabled);
         app.sync_break_timer();
+        app.recall_open();
+        app.sync_care();
         app.sync_taskband();
         app.sync_desktop_corner();
         // The day's greeting, or a new version's celebration; and again

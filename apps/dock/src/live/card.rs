@@ -1,5 +1,5 @@
 //! The island opened: Veluna to ask, the time and the charge, a focus timer
-//! and four things Windows has no single button for.
+//! and five things Windows has no single button for.
 //!
 //! It is lit from inside, so that it is alive over any window and not only
 //! over the living wallpaper. Its rows come one after another, and what the
@@ -145,7 +145,7 @@ impl LiveIsland {
     }
 
     /// A button's own layer, which rises about its middle.
-    fn button(&mut self, pen: &Pen, hit: Hit, area: (f32, f32, f32, f32)) -> Result<ContainerVisual> {
+    pub(super) fn button(&mut self, pen: &Pen, hit: Hit, area: (f32, f32, f32, f32)) -> Result<ContainerVisual> {
         let own = pen.gfx.compositor.CreateContainerVisual()?;
         own.SetSize(Vector2::new(area.2, area.3))?;
         own.SetOffset(Vector3::new(area.0, area.1, 0.0))?;
@@ -239,7 +239,7 @@ impl LiveIsland {
         let on = match quick {
             Quick::Above => arrange::front().is_some_and(arrange::is_kept_above),
             Quick::Awake => arrange::awake(),
-            Quick::Halves | Quick::Breath => false,
+            Quick::Halves | Quick::Breath | Quick::Leave => false,
         };
         let area = ((middle - side / 2.0).round(), px(220.0), side, side);
         let own = self.button(pen, Hit::Quick(quick), area)?;
@@ -391,7 +391,7 @@ fn glow(pen: &Pen, side: f32, color: Color) -> Result<SpriteVisual> {
 
 /// A ring round `at`, filled clockwise from the top; `fills` makes it fill in
 /// so many seconds.
-fn ring(
+pub(super) fn ring(
     pen: &Pen,
     at: (f32, f32),
     radius: f32,

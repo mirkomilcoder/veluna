@@ -4706,6 +4706,7 @@ dependencies = [
  "veluna-config",
  "windows",
  "windows-core",
+ "windows-future",
 ]
 
 [[package]]

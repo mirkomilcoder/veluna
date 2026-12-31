@@ -181,6 +181,21 @@ pub enum GenieSpeed {
     Fast,
 }
 
+/// Who looks after the user's pauses and sleep, and how firmly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Guardian {
+    /// Speaks, and leaves it at that.
+    On,
+    /// When it is not heard, begins the pause itself.
+    Full,
+    /// Nothing is said or written down. Also what an unknown value from a
+    /// newer version reads as (serde needs the fallback variant last).
+    #[default]
+    #[serde(other)]
+    Off,
+}
+
 /// How much of the PC the looks may use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

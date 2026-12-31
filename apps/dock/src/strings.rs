@@ -279,6 +279,8 @@ pub enum IslandWord {
     BreatheOut,
     /// What the resting island offers: find, reckon, ask.
     Ask,
+    /// The user goes away from the PC.
+    Leave,
 }
 
 /// How many files and folders there are in one.
@@ -421,7 +423,7 @@ pub fn stop_word() -> &'static str {
 }
 
 pub fn island(word: IslandWord) -> &'static str {
-    let words: [&str; 7] = match language() {
+    let words: [&str; 8] = match language() {
         Language::Es => [
             "Al frente",
             "Lado a lado",
@@ -430,6 +432,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "Inspira",
             "Espira",
             "Preguntar",
+            "Me voy",
         ],
         Language::Fr => [
             "Au-dessus",
@@ -439,6 +442,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "Inspirez",
             "Expirez",
             "Demander",
+            "Je pars",
         ],
         Language::De => [
             "Oben halten",
@@ -448,6 +452,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "Einatmen",
             "Ausatmen",
             "Fragen",
+            "Ich gehe",
         ],
         Language::Zh => [
             "置顶",
@@ -457,6 +462,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "吸气",
             "呼气",
             "提问",
+            "我走了",
         ],
         Language::ZhTw => [
             "置頂",
@@ -466,6 +472,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "吸氣",
             "吐氣",
             "提問",
+            "我走了",
         ],
         Language::Hi => [
             "सबसे ऊपर",
@@ -475,6 +482,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "साँस लें",
             "साँस छोड़ें",
             "पूछें",
+            "मैं चला",
         ],
         Language::Ar => [
             "في الأعلى",
@@ -484,6 +492,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "شهيق",
             "زفير",
             "اسأل",
+            "أنا ذاهب",
         ],
         Language::Bn => [
             "সবার উপরে",
@@ -493,6 +502,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "শ্বাস নিন",
             "শ্বাস ছাড়ুন",
             "জিজ্ঞাসা",
+            "আমি গেলাম",
         ],
         Language::Pt => [
             "No topo",
@@ -502,6 +512,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "Inspire",
             "Expire",
             "Perguntar",
+            "Vou sair",
         ],
         Language::Ru => [
             "Поверх",
@@ -511,6 +522,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "Вдох",
             "Выдох",
             "Спросить",
+            "Я ушёл",
         ],
         Language::Ko => [
             "항상 위",
@@ -520,6 +532,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "들이쉬기",
             "내쉬기",
             "묻기",
+            "나갈게요",
         ],
         Language::Fa => [
             "همیشه رو",
@@ -529,6 +542,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "دم",
             "بازدم",
             "بپرس",
+            "من رفتم",
         ],
         Language::Tr => [
             "Üstte",
@@ -538,6 +552,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "Nefes al",
             "Nefes ver",
             "Sor",
+            "Ben gittim",
         ],
         Language::Uz => [
             "Ustda tursin",
@@ -547,6 +562,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "Nafas ol",
             "Nafas chiqar",
             "So‘rash",
+            "Ketdim",
         ],
         Language::En | Language::Auto => [
             "On top",
@@ -556,6 +572,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "Breathe in",
             "Breathe out",
             "Ask",
+            "I’m off",
         ],
     };
     words[word as usize]
