@@ -7,6 +7,12 @@ import { type Texts, resolveLanguage, textsFor } from "../i18n";
 import { Markdown, plain } from "./markdown";
 import { type Ask, type Message, type Told, change, start } from "./state";
 
+interface Brief {
+  id: number;
+  title: string;
+  current: boolean;
+}
+
 type Mood = "calm" | "happy" | "thinking" | "asking" | "sorry";
 
 interface Opened {
@@ -33,6 +39,8 @@ export function Chat({ onBack }: { onBack: () => void }) {
   const [files, setFiles] = useState<string[]>([]);
   const [dropping, setDropping] = useState(false);
   const [glad, setGlad] = useState(false);
+  /** The list of all chats, while it is open. */
+  const [past, setPast] = useState<Brief[] | null>(null);
   const [taking, setTaking] = useState(false);
   const [notice, setNotice] = useState("");
   /** A question that waits until an AI is connected. */
@@ -147,7 +155,29 @@ export function Chat({ onBack }: { onBack: () => void }) {
     field.current?.focus();
   }, []);
 
+  /** Shows the chat that goes on now: another was picked, or spoken in the island. */
+  const reread = useCallback(() => {
+    read().then((chat) => act({ type: "load", lines: chat.lines, busy: chat.busy })).catch(logError("chat"));
+  }, [read]);
+  useEffect(() => {
+    const back = () => { if (!state.busy) reread(); };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, [reread, state.busy]);
+  const list = useCallback(() => {
+    invoke<Brief[]>("chat_talks").then(setPast).catch(logError("chats"));
+  }, []);
+  const pick = (id: number) => {
+    setPast(null);
+    follow.current = true;
+    invoke("chat_pick", { id }).then(reread).catch(logError("pick chat"));
+  };
+  const forget = (id: number) => {
+    invoke("chat_forget", { id }).then(() => { list(); reread(); }).catch(logError("forget chat"));
+  };
+
   const fresh = useCallback(() => {
+    setPast(null);
     invoke("chat_new").then(() => act({ type: "load", lines: [], busy: false })).catch(logError("new chat"));
     field.current?.focus();
   }, []);
@@ -161,13 +191,26 @@ export function Chat({ onBack }: { onBack: () => void }) {
         <Button label={t.close} path="m14 6-6 6 6 6" onClick={onBack} />
         <i className="orb" data-mood={mood} aria-hidden="true" />
         <strong>{config?.buddyApiModel}</strong>
+        <Button label={t.chatPast} path="M4.5 7h15M4.5 12h15M4.5 17h9" onClick={() => past ? setPast(null) : list()} />
         <Button label={t.chatNew} path="M12 6v12M6 12h12" onClick={fresh} />
       </header>
 
       <div className="page" ref={page} onScroll={({ currentTarget: at }) => {
         follow.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40;
       }}>
-        {opened && !opened.api ? (
+        {past ? (
+          <div className="past">
+            {past.length === 0 ? <p>{t.chatPastNone}</p> : past.map((one) => (
+              <div key={one.id} data-current={one.current || undefined}>
+                <button type="button" className="old" onClick={() => pick(one.id)}>
+                  <span>{one.title}</span>
+                  <small>{new Date(one.id).toLocaleString(language, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</small>
+                </button>
+                <Button label={t.chatForget} path="M6 7.5h12M10 7.5V5.5h4v2M8 7.5l.7 11h6.6l.7-11" onClick={() => forget(one.id)} />
+              </div>
+            ))}
+          </div>
+        ) : opened && !opened.api ? (
           <Connect t={t} question={waiting} onDone={connected} />
         ) : state.messages.length === 0 ? (
           <div className="hello">

@@ -19,6 +19,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use veluna_config::Config;
+use veluna_shell::talks::{self, Talk, Talks};
 
 /// The user's answer to what the AI asks to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -34,21 +35,10 @@ fn now_ms() -> u64 {
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
-/// Readers never see a half-written file.
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let fresh = path.with_extension("tmp");
-    std::fs::write(&fresh, text)?;
-    std::fs::rename(fresh, path)
-}
-
 /// The settings window: the chat is a page of it.
 pub const LABEL: &str = "main";
 const EVENT: &str = "chat";
 /// Kept from one opening of the window to the next.
-const REMEMBERED: usize = 80;
 const FILE_LIMIT: u64 = 200 * 1024;
 const PICTURE_LIMIT: u64 = 5 * 1024 * 1024;
 
@@ -94,7 +84,8 @@ enum Problem {
     Other,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// A line as it goes to the service.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 struct Line {
     /// "user" or "assistant".
     role: String,
@@ -102,6 +93,12 @@ struct Line {
     /// Shown to the service with this message; not remembered.
     #[serde(skip)]
     pictures: Vec<Picture>,
+}
+
+impl From<&talks::Line> for Line {
+    fn from(line: &talks::Line) -> Self {
+        Self { role: line.role.clone(), text: line.text.clone(), pictures: Vec::new() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -118,16 +115,10 @@ struct Handed {
     failed: bool,
 }
 
-#[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
-struct Memory {
-    lines: Vec<Line>,
-}
-
 #[derive(Default)]
 struct Inner {
-    memory: Memory,
-    loaded: bool,
+    /// Read again whenever nothing is being answered: the island talks too.
+    memory: Talk,
     /// Files given to it, for the window to show.
     files: Vec<PathBuf>,
     /// A question the search passed on, asked as soon as the window is there.
@@ -158,39 +149,26 @@ fn folder() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Veluna"))
 }
 
-fn memory_path() -> Option<PathBuf> {
-    Some(folder()?.join("chat.json"))
-}
-
 fn config() -> Config {
     super::get_config()
 }
 
 impl Inner {
     fn load(&mut self) {
-        if std::mem::replace(&mut self.loaded, true) {
-            return;
-        }
         // What was said with other programs, before Veluna had a mind of its
         // own, is not its memory.
         if let Some(old) = folder().map(|folder| folder.join("buddy-chat.json")) {
             let _ = std::fs::remove_file(old);
         }
-        if let Some(text) = memory_path().and_then(|path| std::fs::read_to_string(path).ok())
-        {
-            self.memory = serde_json::from_str(&text).unwrap_or_default();
-        }
+        self.memory = Talks::here().current();
     }
 
     fn save(&mut self) {
-        let extra = self.memory.lines.len().saturating_sub(REMEMBERED);
-        self.memory.lines.drain(..extra);
-        if let Some(path) = memory_path()
-            && let Ok(text) = serde_json::to_string(&self.memory)
-            && let Err(error) = write_atomic(&path, &text)
-        {
-            veluna_shell::log::line(&format!("chat: could not remember: {error}"));
-        }
+        Talks::here().keep(&mut self.memory);
+    }
+
+    fn lines(&self) -> Vec<Line> {
+        self.memory.lines.iter().map(Line::from).collect()
     }
 }
 
@@ -364,10 +342,9 @@ impl Audience for Listener {
         {
             let mut inner = chat.locked();
             if !text.trim().is_empty() {
-                inner.memory.lines.push(Line {
+                inner.memory.lines.push(talks::Line {
                     role: "assistant".into(),
                     text: text.trim().to_owned(),
-                    pictures: Vec::new(),
                 });
             }
             inner.save();
@@ -411,7 +388,7 @@ pub async fn chat_open(app: AppHandle) -> Result<Opened, String> {
         let mut inner = chat.locked();
         inner.load();
         Opened {
-            lines: inner.memory.lines.clone(),
+            lines: inner.lines(),
             files: std::mem::take(&mut inner.files),
             question: inner.question.take(),
             busy: chat.busy.load(Ordering::Acquire),
@@ -508,13 +485,12 @@ fn send(app: &AppHandle, text: &str, files: &[PathBuf]) {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
             shown.push_str(&format!("\n📎 {name}"));
         }
-        inner.memory.lines.push(Line {
+        inner.memory.lines.push(talks::Line {
             role: "user".into(),
             text: shown,
-            pictures: Vec::new(),
         });
         inner.save();
-        inner.memory.lines.clone()
+        inner.lines()
     };
     if let Some(last) = lines.last_mut() {
         last.text = with_files(text, files);
@@ -580,10 +556,37 @@ pub async fn chat_new(app: AppHandle) -> Result<(), String> {
     chat_stop(app.clone()).await?;
     let chat = app.state::<Chat>();
     let mut inner = chat.locked();
+    Talks::here().begin();
     inner.load();
-    inner.memory.lines.clear();
     inner.may_see = None;
-    inner.save();
+    Ok(())
+}
+
+/// Every conversation, the newest first.
+#[tauri::command]
+pub async fn chat_talks() -> Vec<talks::Brief> {
+    tauri::async_runtime::spawn_blocking(|| Talks::here().all()).await.unwrap_or_default()
+}
+
+/// Goes on with an old one.
+#[tauri::command]
+pub async fn chat_pick(app: AppHandle, id: u64) -> Result<(), String> {
+    chat_stop(app.clone()).await?;
+    let chat = app.state::<Chat>();
+    let mut inner = chat.locked();
+    Talks::here().open(id);
+    inner.load();
+    inner.may_see = None;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn chat_forget(app: AppHandle, id: u64) -> Result<(), String> {
+    chat_stop(app.clone()).await?;
+    let chat = app.state::<Chat>();
+    let mut inner = chat.locked();
+    Talks::here().forget(id);
+    inner.load();
     Ok(())
 }
 

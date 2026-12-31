@@ -11,7 +11,7 @@ use std::{
 use anyhow::Result;
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use veluna_config::WallpaperWorld;
-use veluna_shell::{launcher, quick_controls, session, status, system};
+use veluna_shell::{launcher, quick_controls, session, status, system, talks::Talks};
 use veluna_voice::{
     due::{Due, LATE, List},
     mind::{Change, Fact, Intent, Media, Messenger, Moment, Radio, Site, understand},
@@ -50,8 +50,10 @@ pub(super) const HEARD: u32 = WM_APP + 72;
 pub(super) const DUE_TIMER: usize = 41;
 /// A question that is not answered goes away.
 const PATIENCE: f32 = 14.0;
-/// After this long another question is a new talk.
-const FORGETS: Duration = Duration::from_secs(5 * 60);
+/// How long it stays after an answer that may be answered.
+const STAYS: f32 = 7.0;
+/// Of what was said before, this much goes with a question.
+const RECALLS: usize = 6;
 
 /// What came back from a thread.
 enum Late {
@@ -68,8 +70,8 @@ pub(super) struct State {
     /// Asked about, waiting for a yes, a time or the words to write.
     pending: Option<Intent>,
     controls: Option<quick_controls::QuickControls>,
-    talk: Talk,
-    talked: Option<Instant>,
+    /// It answered and still listens: more may be said without its name.
+    follows: bool,
     /// Which question is the last one: an older answer comes too late.
     turn: u32,
     /// Listening was asked for once the language is here.
@@ -83,6 +85,19 @@ pub(super) struct State {
     /// When the ear was started last; one that ends at once is not started
     /// again and again.
     started: Option<Instant>,
+}
+
+/// The last questions with their answers.
+fn recalled(talk: &veluna_shell::talks::Talk) -> Talk {
+    let mut pairs: Talk = talk
+        .lines
+        .windows(2)
+        .filter(|two| two[0].role == "user" && two[1].role == "assistant")
+        .map(|two| (two[0].text.clone(), two[1].text.clone()))
+        .collect();
+    let extra = pairs.len().saturating_sub(RECALLS);
+    pairs.drain(..extra);
+    pairs
 }
 
 fn file(name: &str) -> Option<PathBuf> {
@@ -354,6 +369,10 @@ impl App {
     fn voice_takes_over(&mut self) {
         self.voice.pending = None;
         self.voice.asks = false;
+        self.voice.follows = false;
+        if self.config.voice_new_chat {
+            Talks::here().begin();
+        }
         if self.voice.ringing.is_some() {
             self.reminder_answered(Answer::Yes);
         }
@@ -511,6 +530,8 @@ impl App {
                 Heard::Open | Heard::Called | Heard::Weighing | Heard::Taught { .. } => {}
                 // A question keeps its buttons while its answer is spoken.
                 Heard::Part { .. } | Heard::Silent if self.voice.asks => {}
+                // Nothing more to say: the answer stays its time.
+                Heard::Silent if self.voice.follows => self.voice.follows = false,
                 Heard::Level { v } => {
                     if let Some(live) = &mut self.live {
                         live.voice_level(v)?;
@@ -529,6 +550,7 @@ impl App {
 
     fn voice_said(&mut self, words: &str) -> Result<()> {
         self.voice.turn += 1;
+        self.voice.follows = false;
         self.voice.asks = false;
         if let Some(ear) = &mut self.voice.ear {
             ear.stop();
@@ -585,12 +607,15 @@ impl App {
         self.voice_say(Voice::new(Stage::Telling, text).heard(heard), Some(reading(text)))
     }
 
+    /// Says it and listens on, if that is wanted: a talk needs its name once.
+    fn voice_answer(&mut self, heard: &str, text: &str) -> Result<()> {
+        self.voice.follows = self.config.voice_follow && self.with_ear(Ear::listen);
+        let stays = if self.voice.follows { reading(text).max(STAYS) } else { reading(text) };
+        self.voice_say(Voice::new(Stage::Telling, text).heard(heard), Some(stays))
+    }
+
     fn voice_think(&mut self, words: &str) -> Result<()> {
-        if self.voice.talked.is_none_or(|at| at.elapsed() > FORGETS) {
-            self.voice.talk.clear();
-        }
-        self.voice.talked = Some(Instant::now());
-        let (config, talk) = (self.config.clone(), self.voice.talk.clone());
+        let (config, talk) = (self.config.clone(), recalled(&Talks::here().current()));
         let (turn, words) = (self.voice.turn, words.to_owned());
         let (late, window) = (self.voice.late.clone(), super::lifecycle::main_window().0 as isize);
         self.voice_say(Voice::new(Stage::Thinking, "O‘ylayapman…").heard(&words), None)?;
@@ -608,11 +633,8 @@ impl App {
     fn voice_wise(&mut self, words: &str, wisdom: Wisdom) -> Result<()> {
         match wisdom {
             Wisdom::Said(text) => {
-                self.voice.talk.push_back((words.to_owned(), text.clone()));
-                if self.voice.talk.len() > 6 {
-                    self.voice.talk.pop_front();
-                }
-                self.voice_tell(words, &text)
+                Talks::here().add(words, &text);
+                self.voice_answer(words, &text)
             }
             // Its own words must not send it round in circles.
             Wisdom::Wants(Intent::Unknown) => self.voice_tell(words, Line::AskAgain.text()),
@@ -632,12 +654,29 @@ impl App {
     /// Does it, and says what was really done.
     fn voice_do(&mut self, words: &str, intent: Intent) -> Result<()> {
         let said = reply::answer(&intent, wise::is_connected(&self.config)).text;
+        // Music and films would be taken for more words.
+        let goes_on = matches!(
+            intent,
+            Intent::Tell { .. }
+                | Intent::Sum { .. }
+                | Intent::NoAnswer
+                | Intent::Hello
+                | Intent::NewTalk
+                | Intent::Unknown
+                | Intent::Volume { .. }
+                | Intent::Brightness { .. }
+                | Intent::Switch { .. }
+                | Intent::Note { .. }
+                | Intent::Alarm { .. }
+                | Intent::Remind { .. }
+                | Intent::Wallpaper
+        );
         let text = match self.voice_done(intent)? {
             Told::Nothing => return self.voice_rest(),
             Told::Usual => said,
             Told::Own(text) => text,
         };
-        self.voice_tell(words, &text)
+        if goes_on { self.voice_answer(words, &text) } else { self.voice_tell(words, &text) }
     }
 
     fn voice_done(&mut self, intent: Intent) -> Result<Told> {
@@ -844,8 +883,13 @@ impl App {
                 Told::Own("Fon almashdi".into())
             }
             Intent::Cancel | Intent::No | Intent::Yes => Told::Nothing,
+            Intent::NewTalk => {
+                Talks::here().begin();
+                Told::Usual
+            }
             Intent::Sum { .. }
             | Intent::NoAnswer
+            | Intent::Bye
             | Intent::AskWhen { .. }
             | Intent::Thanks
             | Intent::Hello

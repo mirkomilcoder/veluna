@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type Config, logError, voiceDo, type VoiceState, voiceState } from "./config";
-import { Card, Row, SubRow, Toggle } from "./controls";
+import { Card, Row, Segmented, SubRow, Toggle } from "./controls";
 import type { Texts } from "./i18n";
 
 const NOTHING: VoiceState = { light: false, strong: false, taught: false, lightPart: 0, strongPart: 0 };
@@ -63,6 +63,14 @@ export function VoiceCard({ config, t, onChange, reload }: {
       </Row>
       <SubRow label={t.voiceTeach} hint={t.voiceTeachHint} open={light}>
         <button type="button" className="push" onClick={() => ask("teach")}>{t.voiceTeachNow}</button>
+      </SubRow>
+      <SubRow label={t.voiceFollow} hint={t.voiceFollowHint} open={light}>
+        <Toggle label={t.voiceFollow} checked={config.voiceFollow ?? true} onChange={(voiceFollow) => onChange({ voiceFollow })} />
+      </SubRow>
+      <SubRow label={t.voiceNewChat} open={light}>
+        <Segmented<"new" | "old"> label={t.voiceNewChat} value={config.voiceNewChat ?? true ? "new" : "old"}
+          options={[{ value: "new", label: t.voiceNewChatNew }, { value: "old", label: t.voiceNewChatOld }]}
+          onChange={(which) => onChange({ voiceNewChat: which === "new" })} />
       </SubRow>
       <SubRow label={t.voiceTry} open={light}>
         <button type="button" className="push" onClick={() => ask("listen")}>{t.voiceTryNow}</button>

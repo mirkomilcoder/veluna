@@ -332,6 +332,10 @@ export interface Config {
   /** It listens for "Hey Veluna". */
   voiceWake?: boolean;
   voiceStrong?: boolean;
+  /** It goes on listening after an answer. */
+  voiceFollow?: boolean;
+  /** Each call begins a chat of its own. */
+  voiceNewChat?: boolean;
   /** Veluna's silk and glass mark move behind the desktop icons. */
   liveWallpaper?: boolean;
   liveWallpaperWorld?: WallpaperWorld;

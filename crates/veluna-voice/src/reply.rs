@@ -213,6 +213,8 @@ pub fn answer(intent: &Intent, ai: bool) -> Reply {
         }
         Intent::Tell { what: Fact::Self_ } => Line::AboutMe.into(),
         Intent::Hello => Line::Hello.into(),
+        Intent::Bye => Reply { line: None, text: "Xayr, charchamang!".into() },
+        Intent::NewTalk => Reply { line: None, text: "Yangi suhbat. Eshityapman.".into() },
         Intent::Thanks => Line::Thanks.into(),
         Intent::Cancel | Intent::No => Line::Cancelled.into(),
         Intent::Unknown => if ai { Line::AskAgain } else { Line::NotUnderstood }.into(),

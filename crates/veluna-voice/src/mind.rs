@@ -50,6 +50,9 @@ pub enum Intent {
     No,
     Thanks,
     Hello,
+    Bye,
+    /// What is said next has nothing to do with what was.
+    NewTalk,
     Unknown,
 }
 
@@ -216,6 +219,8 @@ fn short(said: &Sentence) -> Option<Intent> {
         ["bekor"] | ["bekor", "qil"] | ["toxta"] | ["boldi"] | ["jim"] | ["bas"] => Intent::Cancel,
         ["rahmat"] | ["katta", "rahmat"] | ["raxmat"] | ["rahmat", "senga"] => Intent::Thanks,
         ["salom"] | ["assalomu", "alaykum"] | ["assalom"] | ["qalaysan"] | ["salom", "qalaysan"] => Intent::Hello,
+        ["xayr"] | ["hayr"] | ["xayr", "sogbol"] | ["korishguncha"] | ["xayrli", "tun"] | ["boldi", "rahmat"] | ["boldi", "xayr"] => Intent::Bye,
+        ["yangi", "chat"] | ["yangi", "suhbat"] | ["yangi", "chat", "och"] | ["yangi", "suhbat", "och"] | ["yangi", "suhbat", "boshla"] | ["yangi", "suhbat", "boshlaymiz"] => Intent::NewTalk,
         [] => Intent::Hello,
         _ => return None,
     })

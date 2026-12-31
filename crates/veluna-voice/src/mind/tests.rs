@@ -152,6 +152,8 @@ fn the_pc_does_as_it_is_told() {
         ("wifi ni yoq", Intent::Switch { what: Radio::Wifi, on: true }),
         ("bluetoothni o'chir", Intent::Switch { what: Radio::Bluetooth, on: false }),
         ("skrinshot ol", Intent::Screenshot),
+        ("xayr", Intent::Bye),
+        ("yangi suhbat", Intent::NewTalk),
         ("kompyuterni qulfla", Intent::Lock),
         ("kompyuterni o'chir", Intent::Power { restart: false }),
         ("kompyuterni qayta yoq", Intent::Power { restart: true }),

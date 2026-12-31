@@ -51,6 +51,7 @@ pub mod start_pins;
 pub mod status;
 pub mod switch_keys;
 pub mod system;
+pub mod talks;
 pub mod taskband;
 pub mod taskbar;
 pub mod tiles;

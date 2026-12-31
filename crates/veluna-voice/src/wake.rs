@@ -11,6 +11,9 @@ use crate::words::{apart, plain, split};
 
 /// What everybody's "hey Veluna" may look like before anything is learned.
 const COMMON: [&str; 6] = ["heyveluna", "eyveluna", "heyvelina", "heybeluna", "hayveluna", "xeyveluna"];
+/// What its name is called with; "hey" is what it is taught with.
+const GREETS: [&str; 10] = ["hey", "hay", "xey", "ey", "hoy", "hoo", "salom", "assalom", "och", "xop"];
+const NAMES: [&str; 3] = ["veluna", "velina", "beluna"];
 /// Share of the letters that may differ. More, and ordinary talk wakes it.
 const SLIP: f32 = 0.23;
 /// Shorter than this, half of everything said is like it.
@@ -59,13 +62,27 @@ impl Call {
     }
 
     fn is_call(&self, text: &str) -> bool {
-        text.chars().count() >= SHORTEST
-            && self
-                .learned
-                .iter()
-                .map(String::as_str)
-                .chain(COMMON)
-                .any(|form| slip(text, form) <= SLIP)
+        if text.chars().count() < SHORTEST {
+            return false;
+        }
+        if self.learned.iter().map(String::as_str).chain(COMMON).any(|form| slip(text, form) <= SLIP) {
+            return true;
+        }
+        // "Salom Veluna", "och Veluna", "Veluna och": the greeting has to be
+        // just that, or half of all talk would be one.
+        let is_name = |name: &str| {
+            name.chars().count() >= SHORTEST - 2 && self.names().any(|own| slip(name, own) <= SLIP * 0.8)
+        };
+        GREETS.iter().filter_map(|greet| text.strip_prefix(greet)).any(is_name) || text.strip_suffix("och").is_some_and(is_name)
+    }
+
+    /// Its name alone, as it is heard from its owner.
+    fn names(&self) -> impl Iterator<Item = &str> {
+        self.learned
+            .iter()
+            .filter_map(|form| GREETS[..4].iter().find_map(|greet| form.strip_prefix(greet)))
+            .filter(|name| name.chars().count() >= SHORTEST - 2)
+            .chain(NAMES)
     }
 }
 
@@ -110,6 +127,10 @@ mod tests {
             ("xey veluna ovozni pasaytir", "ovozni pasaytir"),
             ("hey ve luna soat necha", "soat necha"),
             ("hey bel una soat necha", "soat necha"),
+            ("salom veluna", ""),
+            ("och veluna", ""),
+            ("veluna och", ""),
+            ("assalom veluna bugun havo qanday", "bugun havo qanday"),
         ] {
             assert_eq!(call.hear(text), Some(rest), "{text}");
         }
@@ -120,7 +141,7 @@ mod tests {
         let call = Call::learn(&["hey bel una".into(), "hay bel una".into(), "hey vel una".into()]).unwrap_or_default();
         for text in [
             "hey aziz bu yoqqa kel", "bugun havo yaxshi ekan", "hey bola nima qilyapsan", "veluna haqida gapirdim",
-            "u yerda oluna boshladi", "telefonni olib kel", "hey", "",
+            "u yerda oluna boshladi", "salom velosipedni och", "och qoldim nonushta bormi", "salom aziz", "telefonni olib kel", "hey", "",
         ] {
             assert_eq!(call.hear(text), None, "{text}");
         }
