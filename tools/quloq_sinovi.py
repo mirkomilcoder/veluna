@@ -89,11 +89,13 @@ texts = {row[1]: row[2] for row in csv.reader(open("test.tsv", encoding="utf-8")
 gaplar = []
 with tarfile.open("test.tar.gz") as pack:
     for item in pack:
+        if len(gaplar) == 6:
+            break
         name = Path(item.name).name
         if name not in texts:
             continue
         sound, rate = soundfile.read(pack.extractfile(item), dtype="float32")
-        if rate == 16000 and len(sound) < rate * 9 and len(gaplar) < 6:
+        if rate == 16000 and len(sound) < rate * 9:
             gaplar.append(((sound * 32767).astype(numpy.int16), texts[name]))
 
 
