@@ -1184,7 +1184,7 @@ export function App() {
                       />
                     </Row>
                   </Card>
-                  <Fold title={t.menuBarLook} about={[t.menuBarClockFormat, t.menuBarClockSize, t.menuBarIconSize]}>
+                  <Fold title={t.menuBarLook} about={[t.menuBarClockFormat, t.clockTarget]}>
                     <Row label={t.menuBarClockFormat}>
                       <Segmented<ClockFormat>
                         label={t.menuBarClockFormat}

@@ -63,7 +63,7 @@ fn look_of(choice: Appearance) -> Look {
 /// The dock's look, and its menus' and panels'.
 #[must_use]
 pub fn current() -> Look {
-    look_of(decode(CHOICE.load(Ordering::Relaxed)))
+    over_living(look_of(decode(CHOICE.load(Ordering::Relaxed))))
 }
 
 /// The menu bar's look, and its menus' and panels': its own theme, or the
@@ -71,11 +71,14 @@ pub fn current() -> Look {
 #[must_use]
 pub fn menu_bar() -> Look {
     let dock = decode(CHOICE.load(Ordering::Relaxed));
-    look_of(decode_menu_bar(MENU_BAR_CHOICE.load(Ordering::Relaxed)).unwrap_or(dock))
+    over_living(look_of(
+        decode_menu_bar(MENU_BAR_CHOICE.load(Ordering::Relaxed)).unwrap_or(dock),
+    ))
 }
 
 /// The look of what lies on the living wallpaper's glass, which is always dark
-/// enough for white signs, whatever Windows' own theme is.
+/// enough for white signs, whatever Windows' own theme is: menus and popups
+/// are of one piece with it.
 #[must_use]
 pub fn over_living(look: Look) -> Look {
     Look {
