@@ -126,14 +126,14 @@ for tovush, matn in gaplar:
     assert one["e"] == "said" and parts > 1
 
 # Sozlash va chaqiruv: gaplarni sun'iy ovozlar aytadi. O'zbekchasi yo'q, turkchasi
-# eng yaqini, shuning uchun yozuvi turkcha.
-from piper import PiperVoice, SynthesisConfig
+# eng yaqini, shuning uchun yozuvi turkcha. Begona italyancha gapiradi.
+from piper_tts import PiperVoice, SynthesisConfig
 
-PIPER = "https://huggingface.co/rhasspy/piper-voices/resolve/main/tr/tr_TR/"
+PIPER = "https://huggingface.co/rhasspy/piper-voices/resolve/main/"
 ovozlar = {}
-for kim in ("dfki", "fahrettin"):
+for kim, joyi in (("egasi", "tr/tr_TR/dfki/medium/tr_TR-dfki-medium"), ("begona", "it/it_IT/paola/medium/it_IT-paola-medium")):
     for oxiri in (".onnx", ".onnx.json"):
-        fetch(f"{PIPER}{kim}/medium/tr_TR-{kim}-medium{oxiri}", f"{kim}{oxiri}")
+        fetch(f"{PIPER}{joyi}{oxiri}", f"{kim}{oxiri}")
     ovozlar[kim] = PiperVoice.load(f"{kim}.onnx")
 
 
@@ -167,7 +167,7 @@ def orgat(nom, gaplar):
 
 
 sekin = 1.15
-darslar = [ayt("dfki", gap, sekin) for gap in DARSLAR]
+darslar = [ayt("egasi", gap, sekin) for gap in DARSLAR]
 for gap, tovush in zip(DARSLAR, darslar):
     print(f"  {gap} -> {eshit(tovush)[0]}")
 # Birinchi gap yarmida to'xtatildi: hisobga olinmaydi, yana so'raladi.
@@ -175,14 +175,14 @@ seen = orgat("o'rgatish, bittasi chala", [darslar[0][: len(darslar[0]) // 3], *d
 orgat("o'rgatish", darslar)
 
 for nom, tovush, chaqiradi, aytadi, faqat in [
-    ("hey", ayt("dfki", "Hey Veluna, telegramni oç!", sekin), True, True, True),
-    ("salom, kutib", numpy.concatenate([ayt("dfki", "Salom Veluna!", sekin), jim(1.4), ayt("dfki", "Yutubni oç!", sekin)]), True, True, True),
-    ("ismi oxirida", ayt("dfki", "Yutubni oç, Veluna!", sekin), True, True, True),
-    ("ismi oxirida, nafas olib", numpy.concatenate([ayt("dfki", "Telegramni oç!", sekin), jim(0.5), ayt("dfki", "Veluna!", sekin)]), True, True, True),
-    ("begona, faqat egasiga", ayt("fahrettin", "Hey Veluna, telegramni oç!", sekin), None, False, True),
-    ("begona, ismi oxirida", ayt("fahrettin", "Yutubni oç, Veluna!", sekin), None, False, True),
-    ("begona, hammaga", ayt("fahrettin", "Hey Veluna, telegramni oç!", sekin), None, None, False),
-    ("ismisiz buyruq", ayt("dfki", "Yutubni oç!", sekin), False, False, True),
+    ("hey", ayt("egasi", "Hey Veluna, telegramni oç!", sekin), True, True, True),
+    ("salom, kutib", numpy.concatenate([ayt("egasi", "Salom Veluna!", sekin), jim(1.4), ayt("egasi", "Yutubni oç!", sekin)]), True, True, True),
+    ("ismi oxirida", ayt("egasi", "Yutubni oç, Veluna!", sekin), True, True, True),
+    ("ismi oxirida, nafas olib", numpy.concatenate([ayt("egasi", "Telegramni oç!", sekin), jim(0.5), ayt("egasi", "Veluna!", sekin)]), True, True, True),
+    ("begona, faqat egasiga", ayt("begona", "Ehi Veluna, telegramni occi!", sekin), None, False, True),
+    ("begona, ismi oxirida", ayt("begona", "Iutubni occi, Veluna!", sekin), None, False, True),
+    ("begona, hammaga", ayt("begona", "Ehi Veluna, telegramni occi!", sekin), None, None, False),
+    ("ismisiz buyruq", ayt("egasi", "Yutubni oç!", sekin), False, False, True),
     ("begona gap", numpy.concatenate([gaplar[3][0], jim(1.5), gaplar[5][0]]), False, False, False),
 ]:
     ear, heard = start(yoz("chaqir.wav", numpy.concatenate([jim(1.5), tovush, jim(1.5)])))
