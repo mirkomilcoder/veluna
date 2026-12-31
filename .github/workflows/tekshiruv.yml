@@ -175,6 +175,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install vosk==0.3.45 numpy soundfile
+      - run: python tools/ega_sinovi.py
       - run: python tools/ovoz_sinovi.py
 
   # Quloq: til yuklanadi, haqiqiy odam ovozi mikrofon o'rniga beriladi.
