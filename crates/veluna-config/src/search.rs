@@ -338,7 +338,7 @@ impl Default for SearchConfig {
             theme: SearchTheme::Dock,
             glass: true,
             opacity: 80,
-            corners: 20,
+            corners: 26,
             width: 680,
             position: 17,
             max_rows: 10,

@@ -103,6 +103,7 @@ impl LiveIsland {
         lit.SetSize(whole)?;
         lit.SetBrush(&c.CreateSurfaceBrushWithSurface(&light)?)?;
         pen.layers.InsertAtTop(&lit)?;
+        self.lit = Some(lit.clone());
         if arrives {
             fade(c, &lit, 0.0, 1.0, 420, 60)?;
         }

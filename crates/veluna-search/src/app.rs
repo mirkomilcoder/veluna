@@ -628,11 +628,18 @@ impl App {
         }
     }
 
+    /// Win+S is always ours while search is on: with Launchpad alone it opens
+    /// that. Any other shortcut is only for the search window.
+    fn wants_hotkey(&self) -> bool {
+        self.config.spotlight()
+            || self.config.enabled && self.config.shortcut() == Hotkey::WINDOWS_SEARCH
+    }
+
     /// Claims the shortcut, or releases it while Settings records a new one.
     fn sync_hotkey(&mut self) {
         let shortcut = self.config.shortcut();
         let search =
-            !self.hotkey_suspended && self.config.spotlight() && shortcut == Hotkey::WINDOWS_SEARCH;
+            !self.hotkey_suspended && self.config.enabled && shortcut == Hotkey::WINDOWS_SEARCH;
         self.watch_win_key(search);
         if self.hotkey_suspended {
             hotkey::unregister(self.window);
@@ -1607,7 +1614,7 @@ fn reload(window: HWND) {
             && config.appearance == app.appearance
             && chosen_tiles(&config) == app.tiles
             && std::ptr::eq(strings::for_language(config.language), app.strings)
-            && app.hotkey.is_some() == app.config.spotlight();
+            && app.hotkey.is_some() == app.wants_hotkey();
         if !same {
             app.apply(config);
         }

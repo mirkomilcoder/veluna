@@ -157,6 +157,17 @@ fn tour() -> Result<()> {
     island.rest(&gfx)?;
     settle(Duration::from_millis(900));
     shoot_area(area, "p3-sanoq")?;
+    // Opened and closed again and again, it is never an empty black shape:
+    // every scene that is shown is still there afterwards, with its buttons.
+    for _ in 0..3 {
+        island.rest(&gfx)?;
+        settle(Duration::from_millis(300));
+        island.show(&gfx, Scene::Card)?;
+        settle(Duration::from_millis(700));
+        assert_eq!(island.scene, Scene::Card, "the card could not be drawn");
+        assert!(island.hits.len() > 6, "{}", island.hits.len());
+    }
+    shoot_area(area, "p4-qayta")?;
     // The quick row: awake is a switch, breathing opens and ends by a click.
     let press = |island: &mut LiveIsland, wanted: Quick| -> Result<()> {
         island.show(&gfx, Scene::Card)?;
