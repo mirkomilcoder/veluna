@@ -137,8 +137,10 @@ impl Panes {
         self.pieces.iter().any(|piece| piece.shown > 0.0)
     }
 
-    /// `pointer` in pixels of the screen.
-    pub fn constants(&self, pointer: [f32; 2]) -> Constants {
+    /// `pointer` in pixels of the screen; `density`, how many pixels of the
+    /// picture under the glass make one of the screen, and whether that
+    /// picture is the finished one.
+    pub fn constants(&self, pointer: [f32; 2], (density, finished): (f32, bool)) -> Constants {
         let unit = self.unit.max(0.5);
         Constants {
             place: self.pieces.map(|piece| {
@@ -151,7 +153,12 @@ impl Panes {
             }),
             glow: self.glow,
             state: [unit, self.time, self.reach, SLOTS as f32],
-            lamp: [pointer[0] / unit, pointer[1] / unit, 0.0, 0.0],
+            lamp: [
+                pointer[0] / unit,
+                pointer[1] / unit,
+                density,
+                f32::from(u8::from(finished)),
+            ],
         }
     }
 
@@ -232,10 +239,10 @@ mod tests {
         glass.shapes[Slot::Status as usize] = capsule(900.0, 300.0);
         glass.bursts = 1;
         assert!(panes.go(1.0 / 60.0, &glass));
-        assert!(panes.constants([0.0; 2]).state[2] > 20.0, "drops reach for each other");
+        assert!(panes.constants([0.0; 2], (1.0, false)).state[2] > 20.0, "drops reach for each other");
         let time = settle(&mut panes, &glass);
         assert!((0.3..1.4).contains(&time), "{time}");
-        let constants = panes.constants([0.0; 2]);
+        let constants = panes.constants([0.0; 2], (1.0, false));
         let slot = Slot::Status as usize;
         assert_eq!(constants.place[slot], [840.0, 21.0, 120.0, 17.0]);
         // As round as it can be, whatever was asked.
@@ -245,7 +252,7 @@ mod tests {
         for _ in 0..30 {
             panes.go(0.1, &glass);
         }
-        assert_eq!(panes.constants([0.0; 2]).place[slot][2], 40.0);
+        assert_eq!(panes.constants([0.0; 2], (1.0, false)).place[slot][2], 40.0);
     }
 
     #[test]
@@ -255,7 +262,7 @@ mod tests {
         for width in [600.0, 640.0, 610.0] {
             glass.shapes[Slot::Dock as usize] = Shape { springs: 0.0, ..capsule(300.0, width) };
             panes.go(1.0 / 60.0, &glass);
-            assert_eq!(panes.constants([0.0; 2]).place[Slot::Dock as usize][2], width / 2.0);
+            assert_eq!(panes.constants([0.0; 2], (1.0, false)).place[Slot::Dock as usize][2], width / 2.0);
         }
     }
 

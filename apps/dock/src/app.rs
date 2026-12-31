@@ -300,6 +300,8 @@ const WEATHER_TIMER: usize = 21;
 const CLOCK_TIMER: usize = 23;
 const BACKDROP_STARTUP_TIMER: usize = 22;
 const TINT_TIMER: usize = 24;
+/// Asks again for settings that came while the dock was busy.
+const CONFIG_TIMER: usize = 38;
 const EDGE_TIMER: usize = 15;
 /// The charger act at most this often, however many times it is plugged.
 const CHARGING_AGAIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);

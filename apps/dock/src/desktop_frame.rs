@@ -40,8 +40,8 @@ use crate::{
 /// Fades for so long once the button is up.
 const FADE_MS: u32 = 190;
 const GONE: usize = 1;
-/// As round as the Dock's tiles.
-const ROUND: f32 = 16.0;
+/// Soft at the corners, and still a rectangle.
+const ROUND: f32 = 12.0;
 /// From this many icons on, their number is told.
 const TELLS: usize = 2;
 
@@ -79,6 +79,19 @@ fn between(a: (f32, f32), b: (f32, f32)) -> (f32, f32, f32, f32) {
         (a.0 - b.0).abs(),
         (a.1 - b.1).abs(),
     )
+}
+
+/// Where something `long` goes along one side: past the end of the drag that
+/// went from `from` to `at`, unless the screens end there.
+fn outside(from: f32, at: f32, long: f32, away: f32, room: f32) -> f32 {
+    let (after, before) = (at + away, at - away - long);
+    if at >= from {
+        if after + long > room { before } else { after }
+    } else if before < 0.0 {
+        after
+    } else {
+        before
+    }
 }
 
 /// Round as a window's corner, and rounder than it is wide never.
@@ -155,8 +168,8 @@ impl Frame {
             2.0,
             2.0,
             1.0,
-            rgba(206, 220, 255, 34),
-            Some(white(178)),
+            rgba(206, 220, 255, 30),
+            Some(white(96)),
         )?;
         // SAFETY: Our own live window. The mouse is Explorer's meanwhile.
         unsafe {
@@ -218,7 +231,7 @@ impl Frame {
                 width,
                 height,
                 radius: round,
-                frost: 1.0,
+                frost: 0.0,
                 black: -1.0,
                 springs: 0.0,
             }),
@@ -232,7 +245,8 @@ impl Frame {
         self.tell(gfx, to, icons)
     }
 
-    /// The number of icons stands off the pointer's lower right.
+    /// The number of icons stands beside the pointer, outside the sheet: over
+    /// it, it would lie on the names that are being chosen.
     fn tell(&mut self, gfx: &Gfx, at: (f32, f32), icons: usize) -> Result<()> {
         if self.count.as_ref().is_none_or(|(told, _)| *told != icons) {
             if let Some((_, old)) = self.count.take() {
@@ -261,13 +275,9 @@ impl Frame {
         if let Some((_, number)) = &self.count {
             let size = self.root.Size()?;
             let away = (18.0 * self.scale).round();
-            let place = |at: f32, long: f32, room: f32| {
-                // At the edge of the screens it goes to the other side.
-                if at + away + long > room { at - away - long } else { at + away }
-            };
             number.whole.SetOffset(Vector3::new(
-                place(at.0, number.size.0, size.X).round(),
-                place(at.1, number.size.1, size.Y).round(),
+                outside(self.corner.0, at.0, number.size.0, away, size.X).round(),
+                outside(self.corner.1, at.1, number.size.1, away, size.Y).round(),
                 0.0,
             ))?;
         }
@@ -276,9 +286,9 @@ impl Frame {
 
     fn number(&self, gfx: &Gfx, icons: usize) -> Result<Number> {
         let c = &gfx.compositor;
-        let label = gfx.text_brush_sized(&icons.to_string(), self.scale, 14.0, true, Ink::Light)?;
-        let height = (28.0 * self.scale).round();
-        let width = (label.width + 20.0 * self.scale).round().max(height);
+        let label = gfx.text_brush_sized(&icons.to_string(), self.scale, 13.0, true, Ink::Light)?;
+        let height = (24.0 * self.scale).round();
+        let width = (label.width + 16.0 * self.scale).round().max(height);
         let whole = c.CreateContainerVisual()?;
         whole.SetSize(Vector2::new(width, height))?;
         let layers = whole.Children()?;
@@ -290,8 +300,8 @@ impl Frame {
             width,
             height,
             height / 2.0,
-            rgba(14, 16, 28, 226),
-            Some(white(72)),
+            rgba(18, 21, 34, 214),
+            Some(white(34)),
         )?;
         let text: SpriteVisual = c.CreateSpriteVisual()?;
         text.SetBrush(&label.brush)?;
@@ -355,6 +365,11 @@ mod tests {
     fn a_frame_grows_every_way_and_stays_a_rectangle() {
         assert_eq!(between((10.0, 20.0), (4.0, 50.0)), (4.0, 20.0, 6.0, 30.0));
         assert_eq!(between((5.0, 5.0), (5.0, 5.0)), (5.0, 5.0, 0.0, 0.0));
+        // The number is past the pointer whichever way it goes.
+        assert_eq!(outside(100.0, 200.0, 24.0, 18.0, 1920.0), 218.0);
+        assert_eq!(outside(300.0, 200.0, 24.0, 18.0, 1920.0), 158.0);
+        assert_eq!(outside(100.0, 1915.0, 24.0, 18.0, 1920.0), 1873.0);
+        assert_eq!(outside(300.0, 10.0, 24.0, 18.0, 1920.0), 28.0);
         assert_eq!(radius(200.0, 100.0, 1.0), ROUND);
         assert_eq!(radius(6.0, 100.0, 1.0), 3.0);
     }

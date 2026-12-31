@@ -13,9 +13,9 @@ use windows_numerics::{Vector2, Vector3};
 
 use super::{BREATHED, Hit, LiveIsland, Scene};
 use crate::{
-    gfx::{Gfx, Ink},
+    gfx::Gfx,
     menubar::paint::rgba,
-    overlay::{Pen, white},
+    overlay::Pen,
     strings::{self, IslandWord},
 };
 
@@ -30,14 +30,10 @@ pub(super) enum Quick {
     Breath,
 }
 
-const ROW: [Quick; 4] = [Quick::Above, Quick::Halves, Quick::Awake, Quick::Breath];
-
 pub(super) const CUP: char = '\u{EC32}';
 const PIN: char = '\u{E718}';
 const PAGES: char = '\u{E89A}';
 
-/// What is on, dark enough for the small white word on it.
-const LIT: Color = rgba(12, 104, 214, 255);
 /// Soft green: of all colours the easiest on a tired head.
 const CALM: (u8, u8, u8) = (126, 214, 176);
 
@@ -47,64 +43,37 @@ pub(super) const BREATH: (f32, f32) = (224.0, 196.0);
 const IN_AND_OUT: i64 = 10;
 const BREATHS: i32 = 6;
 
-impl LiveIsland {
-    pub(super) fn draw_quick(&mut self, pen: &Pen, width: f32) -> Result<()> {
-        let px = |value: f32| pen.px(value);
-        let (left, gap, top, height) = (px(24.0), px(8.0), px(142.0), px(50.0));
-        let side = ((px(width - 24.0) - left - gap * 3.0) / 4.0).floor();
-        let kept = arrange::front().is_some_and(arrange::is_kept_above);
-        for (index, quick) in ROW.into_iter().enumerate() {
-            let area = (left + index as f32 * (side + gap), top, side, height);
-            let fill = match quick {
-                Quick::Above if kept => LIT,
-                Quick::Awake if arrange::awake() => LIT,
-                _ => white(26),
-            };
-            pen.boxed(area, px(15.0), fill, None)?;
-            let (middle, upper, lower) = (area.0 + side / 2.0, top + px(18.0), top + px(37.0));
-            let (word, glyph) = match quick {
-                Quick::Above => (IslandWord::Above, Some(PIN)),
-                Quick::Halves => (IslandWord::Halves, Some(PAGES)),
-                Quick::Awake => (IslandWord::Awake, Some(CUP)),
-                Quick::Breath => (IslandWord::Breath, None),
-            };
-            match glyph {
-                Some(glyph) => {
-                    let icon = pen
-                        .gfx
-                        .glyph_brush(&[(glyph, 1.0)], pen.scale, Ink::Light)?;
-                    pen.put(&icon, (middle - icon.width / 2.0).round(), upper)?;
-                }
-                None => {
-                    // A circle within a circle, as the scene it opens.
-                    let ring = px(16.0);
-                    let at = ((middle - ring / 2.0).round(), (upper - ring / 2.0).round());
-                    pen.ring((at.0, at.1, ring, ring), ring / 2.0, px(1.5).max(1.0))?;
-                    let dot = px(6.0);
-                    let inset = ((ring - dot) / 2.0).round();
-                    pen.boxed(
-                        (at.0 + inset, at.1 + inset, dot, dot),
-                        dot / 2.0,
-                        white(255),
-                        None,
-                    )?;
-                }
-            }
-            let room = side / pen.scale - 6.0;
-            let label = pen.text(strings::island(word), 10.5, false, room)?;
-            pen.put(&label, (middle - label.width / 2.0).round(), lower)?;
-            self.hits.push((Hit::Quick(quick), area));
+impl Quick {
+    pub(super) const ROW: [Self; 4] = [Self::Above, Self::Halves, Self::Awake, Self::Breath];
+
+    /// Its name and its sign; without one it is drawn.
+    pub(super) fn sign(self) -> (IslandWord, Option<char>) {
+        match self {
+            Self::Above => (IslandWord::Above, Some(PIN)),
+            Self::Halves => (IslandWord::Halves, Some(PAGES)),
+            Self::Awake => (IslandWord::Awake, Some(CUP)),
+            Self::Breath => (IslandWord::Breath, None),
         }
-        Ok(())
     }
 
+    /// Its colours while it is on, from above to below.
+    pub(super) fn lit(self) -> (Color, Color) {
+        match self {
+            Self::Awake => (rgba(255, 198, 112, 255), rgba(255, 141, 64, 255)),
+            _ => (rgba(140, 188, 255, 255), rgba(92, 132, 255, 255)),
+        }
+    }
+}
+
+impl LiveIsland {
     pub(super) fn quick(&mut self, gfx: &Gfx, quick: Quick) -> Result<()> {
         match quick {
             Quick::Above => {
                 if let Some(window) = arrange::front() {
                     arrange::keep_above(window, !arrange::is_kept_above(window));
                 }
-                self.draw(gfx, false)
+                self.draw(gfx, false)?;
+                self.bounce(Hit::Quick(quick))
             }
             Quick::Halves => {
                 arrange::side_by_side();
@@ -112,7 +81,8 @@ impl LiveIsland {
             }
             Quick::Awake => {
                 self.keep_awake(!arrange::awake());
-                self.draw(gfx, false)
+                self.draw(gfx, false)?;
+                self.bounce(Hit::Quick(quick))
             }
             Quick::Breath => {
                 self.timer(BREATHED, (IN_AND_OUT * i64::from(BREATHS) * 1000) as u32);

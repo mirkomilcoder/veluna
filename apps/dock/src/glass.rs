@@ -463,16 +463,18 @@ impl Backdrop {
                 // Light from the upper left, and its way out opposite.
                 let facing = (nx * -0.6 + ny * -0.8).clamp(-1.0, 1.0);
                 let lit = if facing > 0.0 {
-                    facing.powf(1.5)
+                    facing.powf(2.2)
                 } else {
-                    (-facing).powf(2.0) * 0.7
+                    (-facing).powf(3.0) * 0.6
                 };
-                let rim = (1.0 - (inside - line * 0.6).abs() / line).clamp(0.0, 1.0);
+                // Not a drawn line: light gathers there, softer than a pixel on
+                // both sides, as on the wallpaper's own glass.
+                let rim = (-((inside - line * 0.85) / (line * 0.62)).powi(2)).exp();
                 let glow = curve.powi(4) * (0.04 + 0.13 * lit);
                 let light = if self.light {
                     rim * (0.45 + 0.55 * lit) + glow * 1.6 + sheen
                 } else {
-                    rim * (0.16 + 0.66 * lit) + glow + sheen
+                    rim * (0.07 + 0.46 * lit) + glow + sheen
                 };
                 for value in &mut color {
                     *value += (1.0 - *value) * light.min(1.0);

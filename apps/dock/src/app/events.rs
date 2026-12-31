@@ -1020,6 +1020,18 @@ pub(super) unsafe extern "system" fn wndproc(
             // SAFETY: Coalesce background results on this UI window.
             unsafe { SetTimer(Some(hwnd), ASSETS_TIMER, ASSETS_DELAY_MS, None) };
         }
+        WM_TIMER if w.0 == super::CONFIG_TIMER => {
+            // SAFETY: This UI thread's own timer and window.
+            unsafe {
+                let _ = KillTimer(Some(hwnd), super::CONFIG_TIMER);
+            }
+            if let Some(message) = CONFIG_CHANGED.get() {
+                // SAFETY: As above; the message carries nothing.
+                unsafe {
+                    let _ = PostMessageW(Some(hwnd), *message, WPARAM(0), LPARAM(0));
+                }
+            }
+        }
         WM_TIMER if w.0 == ASSETS_TIMER => {
             // SAFETY: This UI thread owns the one-shot timer.
             unsafe {
@@ -1405,13 +1417,25 @@ pub(super) unsafe extern "system" fn wndproc(
             veluna_shell::dock_link::UPDATE_INSTALL => crate::update::install(),
             _ => {}
         },
-        _ if CONFIG_CHANGED.get() == Some(&msg) => with_app("settings", |app| {
-            app.reload_config()?;
-            if w.0 == veluna_shell::dock_link::PREVIEW_MASCOT {
-                app.preview_mascot();
+        _ if CONFIG_CHANGED.get() == Some(&msg) => {
+            let mut heard = false;
+            with_app("settings", |app| {
+                heard = true;
+                app.reload_config()?;
+                if w.0 == veluna_shell::dock_link::PREVIEW_MASCOT {
+                    app.preview_mascot();
+                }
+                Ok(())
+            });
+            if !heard {
+                // Busy with something that lets messages through: a change the
+                // user made must not be lost, so it is asked for again.
+                // SAFETY: A timer on this window.
+                unsafe {
+                    SetTimer(Some(hwnd), super::CONFIG_TIMER, 80, None);
+                }
             }
-            Ok(())
-        }),
+        }
         APP_BADGES_CHANGED => with_app("Windows badges", |app| {
             app.app_badges_changed()?;
             app.refresh_dock_status_snapshot();

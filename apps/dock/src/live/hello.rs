@@ -4,7 +4,7 @@
 use anyhow::Result;
 use veluna_config::Language;
 use windows::{Foundation::TimeSpan, core::h};
-use windows_numerics::{Vector2, Vector3};
+use windows_numerics::Vector3;
 
 use super::{LiveIsland, Scene, orb};
 use crate::{menubar::today, overlay::Pen, strings::language};
@@ -69,21 +69,6 @@ fn words() -> [&'static str; 6] {
     }
 }
 
-/// "payshanba, 31-dekabr" in Uzbek, which Windows often cannot write; for the
-/// others the user's own long date.
-fn date((_, month, day): (i32, u32, u32), weekday: i64) -> String {
-    const DAYS: [&str; 7] = ["dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba", "yakshanba"];
-    const MONTHS: [&str; 12] = [
-        "yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr",
-        "noyabr", "dekabr",
-    ];
-    if language() == Language::Uz {
-        let month = MONTHS[(month as usize).clamp(1, 12) - 1];
-        return format!("{}, {day}-{month}", DAYS[weekday.rem_euclid(7) as usize]);
-    }
-    crate::menubar::long_date()
-}
-
 /// The first name out of an account's: none for one that is no name.
 fn first_name(account: &str) -> Option<String> {
     let first = account.split_whitespace().next()?;
@@ -112,12 +97,11 @@ impl Hello {
         let name = veluna_shell::system::account_name().as_deref().and_then(first_name);
         let greeting = words[part as usize];
         let title = name.map_or_else(|| greeting.to_owned(), |name| format!("{greeting}, {name}"));
-        // 1 January 1970 was a Thursday.
-        let weekday = crate::menubar::days_from_civil(day.0.into(), day.1, day.2) + 3;
+        let date = crate::menubar::long_date();
         let line = if (day.1, day.2) == (12, 31) {
-            format!("{} · {}", date(day, weekday), words[5])
+            format!("{date} · {}", words[5])
         } else {
-            date(day, weekday)
+            date
         };
         Self { part, title, line, width: 360.0 }
     }
@@ -170,16 +154,8 @@ impl LiveIsland {
 pub(super) fn draw(pen: &Pen, hello: &Hello) -> Result<()> {
     let c = &pen.gfx.compositor;
     let middle = pen.px(HEIGHT / 2.0);
-    let side = (pen.px(SUN) * orb::GLOW).round();
-    let picture = pen.gfx.icon_brush(&orb::image(side as u32), side as u32)?;
-    let sun = c.CreateSpriteVisual()?;
-    sun.SetBrush(&picture)?;
-    sun.SetSize(Vector2::new(side, side))?;
-    sun.SetCenterPoint(Vector3::new(side / 2.0, side / 2.0, 0.0))?;
-    let left = pen.px(26.0 + SUN / 2.0) - side / 2.0;
-    let place = Vector3::new(left.round(), (middle - side / 2.0).round(), 0.0);
-    sun.SetOffset(place)?;
-    pen.layers.InsertAtTop(&sun)?;
+    let sun = orb::put(pen, SUN, (pen.px(26.0 + SUN / 2.0), middle))?;
+    let place = sun.Offset()?;
     let text = pen.px(26.0 + SUN + 16.0);
     let room = hello.width - (26.0 + SUN + 16.0) - 20.0;
     let title = pen.text(&hello.title, 19.0, true, room)?;

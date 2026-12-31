@@ -332,6 +332,13 @@ pub(crate) fn glass_tile(
             Ink::Light,
         )
     };
+    // The living glass under it is glass enough: a dark box on it would only
+    // look like a stain. The faintest light tells where the card is.
+    let tint = if crate::glass_board::draws() {
+        Color { A: 16, R: 255, G: 255, B: 255 }
+    } else {
+        tint
+    };
     let tile = gfx.compositor.CreateSpriteVisual()?;
     tile.SetSize(size)?;
     tile.SetBrush(&gfx.compositor.CreateColorBrushWithColor(tint)?)?;
@@ -437,8 +444,11 @@ fn paint_weather(
         )?;
     } else {
         let u = height / 48.0;
-        let side = height * 1.22;
-        let icon_left = width - side * 0.82;
+        // On the sky the picture runs out of the card on purpose; on glass that
+        // looks cut off, so it stands there whole.
+        let whole = key.style == WeatherStyle::Glass;
+        let side = height * if whole { 1.0 } else { 1.22 };
+        let icon_left = if whole { width - side - 3.0 * u } else { width - side * 0.82 };
         let has_degrees = model.degrees != "—";
         let (text_width, show_degrees) =
             horizontal_text_width(width, height, key.placement.compact, has_degrees);

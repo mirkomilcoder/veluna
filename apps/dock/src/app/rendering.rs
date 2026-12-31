@@ -399,7 +399,7 @@ impl App {
             edge,
             top_inset: self.menu_bar_inset(monitor.screen, edge),
             scale: monitor.scale,
-            look: crate::appearance::over_living(crate::appearance::current()),
+            look: crate::appearance::current(),
             bin_full: self.bin_full,
             auto_hide: self.config.auto_hide,
             smart_hide: self.config.smart_hide,
@@ -982,6 +982,7 @@ impl App {
             && stage.key.look.glass.is_translucent();
         let (plate, radius) = stage.scene.plate();
         let (slide_x, slide_y) = stage.window_frame.outward(slide);
+        let (frost, black) = crate::appearance::living_glass(false);
         glass_board::unit(stage.scale);
         glass_board::set(
             Slot::Dock,
@@ -991,8 +992,9 @@ impl App {
                 width: plate.width,
                 height: plate.height,
                 radius,
-                frost: 9.0,
-                black: 0.0,
+                // A large plate is softer than a small capsule.
+                frost: frost + 5.0,
+                black,
                 springs: 0.0,
             }),
         );

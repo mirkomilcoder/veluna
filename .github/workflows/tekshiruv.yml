@@ -7,7 +7,7 @@ on:
       nima:
         description: Nima kerak
         type: choice
-        options: [hammasi, rasmlar, ornatuvchi, tezlik]
+        options: [hammasi, rasmlar, ornatuvchi, tezlik, sozlamalar]
         default: hammasi
 
 permissions:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   sozlamalar:
-    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik'
+    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik' && inputs.nima != 'sozlamalar'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -35,7 +35,7 @@ jobs:
       - run: npm test
 
   windows:
-    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik'
+    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik' && inputs.nima != 'sozlamalar'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -82,6 +82,33 @@ jobs:
         with:
           name: rasmlar
           path: shots
+
+  # Sozlamalar chindan ishlaydimi: haqiqiy Veluna ochiladi, har biri bittadan
+  # o'zgartiriladi va ekran suratlari solishtiriladi.
+  sozlama-sinovi:
+    if: inputs.nima == 'sozlamalar'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ornatuvchi
+      - name: Yig'ish
+        run: cargo build --release -p veluna -p veluna-hook
+      - name: Sinov
+        shell: bash
+        run: |
+          pip install pillow
+          export PYTHONIOENCODING=utf-8
+          python tools/sozlamalar.py target/release/veluna.exe natija || true
+          python tools/sozlamalar.py target/release/veluna.exe natija-jonli --jonli || true
+          cat "$APPDATA/Veluna/veluna.log" "$LOCALAPPDATA/Veluna/veluna.log" 2>/dev/null | tail -60 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sozlama-sinovi
+          path: natija*
 
   # Oldingi dastur qanchalik tez ishlashi: Veluna'siz va Veluna bilan.
   tezlik:

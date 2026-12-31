@@ -621,6 +621,7 @@ impl MenuBar {
         // another screen or over a window's colour keeps its own.
         if self.mirror.is_none() {
             use crate::glass_board::{self, Shape, Slot};
+            let (frost, black) = appearance::living_glass(true);
             let piece = |tile: Option<&Tile>| {
                 tile.filter(|_| look.living).map(|tile| Shape {
                     left: tile.left,
@@ -628,8 +629,8 @@ impl MenuBar {
                     width: tile.width,
                     height: tile.height,
                     radius: tile.radius,
-                    frost: 2.0,
-                    black: 0.0,
+                    frost,
+                    black,
                     springs: 1.0,
                 })
             };
@@ -640,7 +641,22 @@ impl MenuBar {
             glass_board::set(Slot::Status, piece(rest.next()));
         }
         if look.living {
-            // Nothing of ours lies under the signs.
+            // Nothing of ours lies under the signs, but for a breath of the
+            // window's colour where one is wanted: the silk and the glass
+            // stay what they are, and belong to the window below.
+            if let Some([red, green, blue]) = look.tint {
+                let veil = c.CreateLinearGradientBrush()?;
+                veil.SetStartPoint(Vector2::new(0.0, 0.0))?;
+                veil.SetEndPoint(Vector2::new(0.0, 1.0))?;
+                for (at, alpha) in [(0.0, 36), (1.0, 122)] {
+                    veil.ColorStops()?.Append(
+                        &c.CreateColorGradientStopWithOffsetAndColor(at, rgba(red, green, blue, alpha))?,
+                    )?;
+                }
+                let veil = add_visual(c, &layers, &veil.cast()?, 0.0, 0.0, width, height)?;
+                layers.Remove(&veil)?;
+                layers.InsertAtBottom(&veil)?;
+            }
         } else if own
             && let Some(brush) = self.wall.draw(gfx, height, scale, look.tint, &tiles)?
         {

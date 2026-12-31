@@ -109,6 +109,9 @@ struct Painter {
     outline: ID3D11ShaderResourceView,
     even: ID3D11SamplerState,
     cloth: Cloth,
+    /// The finished picture, for glass that lies over the V. Made when the
+    /// first such glass comes.
+    finished: std::cell::OnceCell<(ID3D11Texture2D, ID3D11ShaderResourceView)>,
     /// Asks the card how long a frame took: whether the clock held, and its
     /// readings before and after. Asked again once it has answered.
     clock: [ID3D11Query; 3],
@@ -293,6 +296,7 @@ impl Painter {
                 pieces: numbers(size_of::<panes::Constants>())?,
                 outline: Self::outline(&device)?,
                 cloth: Self::cloth(&device, size, fineness)?,
+                finished: std::cell::OnceCell::new(),
                 even: even.context("no sampler")?,
                 view: view.context("no view")?,
                 constants: numbers(size_of::<scene::Constants>())?,
@@ -380,6 +384,41 @@ impl Painter {
         }
     }
 
+    /// A copy of the screen's picture with smaller ones for the blur.
+    fn finished(&self) -> Result<&(ID3D11Texture2D, ID3D11ShaderResourceView)> {
+        if let Some(made) = self.finished.get() {
+            return Ok(made);
+        }
+        // SAFETY: Resources of this device, described by values that live here.
+        let made = unsafe {
+            let (mut picture, mut seen) = (None, None);
+            self.device.CreateTexture2D(
+                &D3D11_TEXTURE2D_DESC {
+                    Width: self.size.0,
+                    Height: self.size.1,
+                    // Down to a sixteenth: no frost here asks for less.
+                    MipLevels: 5,
+                    ArraySize: 1,
+                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+                    MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+                    ..Default::default()
+                },
+                None,
+                Some(&mut picture),
+            )?;
+            let picture = picture.context("no copy")?;
+            self.device.CreateShaderResourceView(&picture, None, Some(&mut seen))?;
+            (picture, seen.context("no copy")?)
+        };
+        Ok(self.finished.get_or_init(|| made))
+    }
+
     /// Draws the silk finer or coarser from now on.
     fn weave(&mut self, fineness: f32) -> Result<()> {
         self.cloth = Self::cloth(&self.device, self.size, fineness)?;
@@ -449,10 +488,24 @@ impl Painter {
             context.RSSetScissorRects(Some(&[reach]));
             context.PSSetShader(&self.glass, None);
             context.Draw(3, 0);
-            // Veluna's own glass, only where there is some.
-            let regions = panes.regions(self.size);
-            if !regions.is_empty() {
-                let pieces = panes.constants([pointer[0] * screen[0], pointer[1] * screen[1]]);
+            // Veluna's own glass, only where there is some. Over the V, and the
+            // shade it throws, the glass has to bend them too.
+            let marked = |[left, top, right, bottom]: &[i32; 4]| {
+                constants.pointer[2] > 0.0
+                    && *left < reach.right
+                    && *right > reach.left
+                    && *top < reach.bottom
+                    && *bottom > reach.top
+            };
+            let (over, beside): (Vec<_>, Vec<_>) =
+                panes.regions(self.size).into_iter().partition(marked);
+            if over.is_empty() && beside.is_empty() {
+                return Ok(());
+            }
+            let pointer = [pointer[0] * screen[0], pointer[1] * screen[1]];
+            context.PSSetConstantBuffers(1, Some(&[Some(self.pieces.clone())]));
+            let lay = |regions: Vec<[i32; 4]>, picture: (f32, bool)| {
+                let pieces = panes.constants(pointer, picture);
                 context.UpdateSubresource(
                     &self.pieces,
                     0,
@@ -461,12 +514,25 @@ impl Painter {
                     0,
                     0,
                 );
-                context.PSSetConstantBuffers(1, Some(&[Some(self.pieces.clone())]));
-                context.PSSetShader(&self.panes, None);
                 for [left, top, right, bottom] in regions {
                     context.RSSetScissorRects(Some(&[RECT { left, top, right, bottom }]));
                     context.Draw(3, 0);
                 }
+            };
+            context.PSSetShader(&self.panes, None);
+            if !over.is_empty() {
+                // Copied before any glass is laid.
+                let (picture, seen) = self.finished()?;
+                let shown: ID3D11Resource = self.view.GetResource()?;
+                context.PSSetShaderResources(0, Some(&[None]));
+                context.CopySubresourceRegion(picture, 0, 0, 0, 0, &shown, 0, None);
+                context.GenerateMips(seen);
+                context.PSSetShaderResources(0, Some(&[Some(seen.clone())]));
+                lay(over, (1.0, true));
+                context.PSSetShaderResources(0, Some(&[Some(self.cloth.seen.clone())]));
+            }
+            if !beside.is_empty() {
+                lay(beside, (constants.mark[3], false));
             }
         }
         Ok(())

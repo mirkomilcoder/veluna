@@ -178,6 +178,7 @@ pub struct Strings {
 static LANGUAGE: AtomicU8 = AtomicU8::new(0);
 
 pub fn set_language(language: Language) {
+    CHOSEN.store(u8::from(language != Language::Auto), Ordering::Relaxed);
     let chosen = match language {
         Language::Auto => ui_language(),
         Language::Es => UiLanguage::Spanish,
@@ -308,6 +309,80 @@ pub fn items(count: usize) -> String {
     format!("{count} {word}")
 }
 
+/// The language chosen in Settings; `Auto` follows Windows.
+static CHOSEN: AtomicU8 = AtomicU8::new(0);
+
+pub fn chosen() -> Language {
+    if CHOSEN.load(Ordering::Relaxed) == 0 {
+        Language::Auto
+    } else {
+        language()
+    }
+}
+
+/// What the island says it is there for.
+pub fn ask_line() -> &'static str {
+    match language() {
+        Language::Es => "Busca, pide o pregunta",
+        Language::Fr => "Chercher, agir, demander",
+        Language::De => "Suchen, machen, fragen",
+        Language::Zh => "查找、执行或提问",
+        Language::ZhTw => "尋找、執行或提問",
+        Language::Hi => "खोजें, करें या पूछें",
+        Language::Ar => "ابحث أو نفّذ أو اسأل",
+        Language::Bn => "খুঁজুন, করুন বা জিজ্ঞাসা করুন",
+        Language::Pt => "Buscar, fazer, perguntar",
+        Language::Ru => "Найти, сделать, спросить",
+        Language::Ko => "찾기, 실행, 질문",
+        Language::Fa => "جستجو، انجام یا پرسش",
+        Language::Tr => "Bul, yap veya sor",
+        Language::Uz => "Top, buyur yoki so‘ra",
+        Language::En | Language::Auto => "Find, do or ask",
+    }
+}
+
+/// So many minutes, or an hour, as short as it is said.
+pub fn minutes(count: u32) -> String {
+    let [minute, hour] = match language() {
+        Language::Es | Language::Fr | Language::Pt => ["min", "h"],
+        Language::De => ["Min.", "Std."],
+        Language::Zh => ["分钟", "小时"],
+        Language::ZhTw => ["分鐘", "小時"],
+        Language::Hi => ["मिनट", "घंटा"],
+        Language::Ar => ["د", "ساعة"],
+        Language::Bn => ["মিনিট", "ঘণ্টা"],
+        Language::Ru => ["мин", "час"],
+        Language::Ko => ["분", "시간"],
+        Language::Fa => ["دقیقه", "ساعت"],
+        Language::Tr => ["dk", "saat"],
+        Language::Uz => ["daq", "soat"],
+        Language::En | Language::Auto => ["min", "hour"],
+    };
+    if count % 60 == 0 {
+        format!("{} {hour}", count / 60)
+    } else {
+        format!("{count} {minute}")
+    }
+}
+
+pub fn stop_word() -> &'static str {
+    match language() {
+        Language::Es | Language::Pt => "Parar",
+        Language::Fr => "Arrêter",
+        Language::De => "Stopp",
+        Language::Zh | Language::ZhTw => "停止",
+        Language::Hi => "रोकें",
+        Language::Ar => "إيقاف",
+        Language::Bn => "থামান",
+        Language::Ru => "Стоп",
+        Language::Ko => "중지",
+        Language::Fa => "توقف",
+        Language::Tr => "Durdur",
+        Language::Uz => "To‘xtat",
+        Language::En | Language::Auto => "Stop",
+    }
+}
+
 pub fn island(word: IslandWord) -> &'static str {
     let words: [&str; 7] = match language() {
         Language::Es => [
@@ -431,7 +506,7 @@ pub fn island(word: IslandWord) -> &'static str {
             "Ustda tursin",
             "Yonma-yon",
             "Uxlamasin",
-            "Nafas",
+            "Nafas olish",
             "Nafas ol",
             "Nafas chiqar",
             "So‘rash",

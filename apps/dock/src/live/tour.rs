@@ -18,10 +18,10 @@ fn tour() -> Result<()> {
     };
     let middle = (screen.left + screen.right) / 2;
     let area = RECT {
-        left: middle - (240.0 * scale) as i32,
-        right: middle + (240.0 * scale) as i32,
+        left: middle - (270.0 * scale) as i32,
+        right: middle + (270.0 * scale) as i32,
         top: screen.top,
-        bottom: screen.top + (250.0 * scale) as i32,
+        bottom: screen.top + (350.0 * scale) as i32,
     };
     let place = Place {
         bar,
@@ -124,7 +124,11 @@ fn tour() -> Result<()> {
     island.handle(&gfx, Event::Menu(CANVAS * scale / 2.0, 10.0))?;
     settle(Duration::from_millis(700));
     shoot_area(area, "p1-karta")?;
-    let (_, (left, top, width, height)) = island.hits[2];
+    let (_, (left, top, width, height)) = *island
+        .hits
+        .iter()
+        .find(|(hit, _)| *hit == Hit::Start(15))
+        .ok_or_else(|| anyhow::anyhow!("no minutes"))?;
     let from = ((CANVAS - CARD.0) * scale / 2.0).round();
     island.handle(&gfx, Event::Click(from + left + width / 2.0, TOP * scale + top + height / 2.0))?;
     settle(Duration::from_millis(1100));

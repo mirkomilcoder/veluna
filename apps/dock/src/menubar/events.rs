@@ -768,8 +768,7 @@ impl MenuBar {
         self.sync_input_timer(shown, input.is_some());
         self.keep_wall(monitor.screen, monitor.scale, false);
         let (wall, light) = self.own_glass(tint);
-        let living = tint.is_none()
-            && shown
+        let living = shown
             && !self.auto_hide
             && !self.hide_setting
             && !self.smart

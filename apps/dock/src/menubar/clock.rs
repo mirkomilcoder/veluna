@@ -46,21 +46,75 @@ pub(super) fn text(format: ClockFormat, seconds: bool) -> String {
         ClockFormat::Time if !time.is_empty() => return time,
         ClockFormat::Time => return system::clock_text(),
     };
-    let locale = system::user_locale();
-    let date = local_date_text(locale.as_deref(), template);
+    let date = local_date_text(written_in().as_deref(), template);
     match (date, time.is_empty()) {
         (Some(date), false) if !date.is_empty() => format!("{date}  {time}"),
         _ => system::clock_text(),
     }
 }
 
+/// Uzbek, which Windows writes in its own way or not at all.
+const UZBEK: &str = "uz-Latn-UZ";
+
+/// Whose words dates are written in: Veluna's language where one was chosen,
+/// so that the bar never speaks two; otherwise the user's regional format.
+fn written_in() -> Option<String> {
+    use veluna_config::Language;
+    let tag = match crate::strings::chosen() {
+        Language::Auto => return system::user_locale(),
+        Language::Es => "es-ES",
+        Language::En => "en-US",
+        Language::Fr => "fr-FR",
+        Language::De => "de-DE",
+        Language::Zh => "zh-CN",
+        Language::ZhTw => "zh-TW",
+        Language::Hi => "hi-IN",
+        Language::Ar => "ar",
+        Language::Bn => "bn-BD",
+        Language::Pt => "pt-BR",
+        Language::Ru => "ru-RU",
+        Language::Ko => "ko-KR",
+        Language::Fa => "fa-IR",
+        Language::Tr => "tr-TR",
+        Language::Uz => UZBEK,
+    };
+    // The region of the same language keeps its own order of day and month.
+    let own = system::user_locale();
+    let same = |locale: &String| locale.split('-').next() == tag.split('-').next();
+    own.filter(same).or_else(|| Some(tag.to_owned()))
+}
+
+/// "payshanba, 31-dekabr", "Pay, 31-dek".
+fn in_uzbek(template: &str, weekday: usize, month: u32, day: u32) -> String {
+    const DAYS: [&str; 7] = [
+        "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba", "yakshanba",
+    ];
+    const SHORT: [&str; 7] = ["Du", "Se", "Chor", "Pay", "Ju", "Shan", "Yak"];
+    const MONTHS: [&str; 12] = [
+        "yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr",
+        "noyabr", "dekabr",
+    ];
+    let month = MONTHS[(month as usize).clamp(1, 12) - 1];
+    match template {
+        LONG_TEMPLATE => format!("{}, {day}-{month}", DAYS[weekday]),
+        DAY_TEMPLATE => format!("{}, {day}", SHORT[weekday]),
+        // Every month is known by its first three letters.
+        _ => format!("{}, {day}-{}", SHORT[weekday], &month[..3]),
+    }
+}
+
 /// Weekday, day and month in words, for under a clock that shows only the time.
 pub(crate) fn long_date() -> String {
-    local_date_text(system::user_locale().as_deref(), LONG_TEMPLATE).unwrap_or_default()
+    local_date_text(written_in().as_deref(), LONG_TEMPLATE).unwrap_or_default()
 }
 
 fn local_date_text(locale: Option<&str>, template: &'static str) -> Option<String> {
     let (year, month, day) = today();
+    if locale.is_some_and(|locale| locale.starts_with("uz")) {
+        // 1 January 1970 was a Thursday.
+        let weekday = (days_from_civil(year.into(), month, day) + 3).rem_euclid(7);
+        return Some(in_uzbek(template, weekday as usize, month, day));
+    }
     date_text(locale, template, year, month, day)
 }
 
@@ -177,6 +231,13 @@ mod tests {
             .FormatUsingTimeZone(stamp, h!("Etc/UTC"))?
             .to_string()
             .replace(['\u{200E}', '\u{200F}'], ""))
+    }
+
+    #[test]
+    fn uzbek_dates_are_written_as_people_write_them() {
+        assert_eq!(super::in_uzbek(super::LONG_TEMPLATE, 3, 12, 31), "payshanba, 31-dekabr");
+        assert_eq!(super::in_uzbek(DATE_TEMPLATE, 3, 12, 31), "Pay, 31-dek");
+        assert_eq!(super::in_uzbek(super::DAY_TEMPLATE, 5, 2, 7), "Shan, 7");
     }
 
     #[test]
