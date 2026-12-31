@@ -1188,6 +1188,12 @@ impl ControlPanel {
                 let _ = veluna_shell::arrange::stay_awake(!veluna_shell::arrange::awake());
                 self.build(gfx, Entrance::None)?;
             }
+            // Newer builds of Windows 11 keep them to themselves: their own list.
+            Act::HiddenIcons if self.tray.is_empty() => {
+                let anchor = self.place.anchor;
+                launcher::toggle_hidden_icons(((anchor.left + anchor.right) / 2, anchor.bottom));
+                return Ok(true);
+            }
             Act::HiddenIcons => self.show_page(gfx, Page::Tray)?,
             Act::WifiSettings => return Ok(self.leave("ms-settings:network-wifi")),
             Act::Mute => {
@@ -1344,7 +1350,7 @@ impl ControlPanel {
 
     /// Whether the slim row that leads to the hidden icons is there.
     fn hides_icons(&self) -> bool {
-        self.page == Page::Main && !self.tray.is_empty()
+        self.page == Page::Main && (!self.tray.is_empty() || !veluna_shell::tray_icons::readable())
     }
 
     /// The sliders this PC has, with their levels.
