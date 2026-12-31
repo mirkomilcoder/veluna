@@ -834,7 +834,7 @@ fn completion(typed: &str, row: &Row, strings: &Strings) -> Option<String> {
         Kind::File => strings.documents,
         Kind::Calculator => strings.calculator,
         Kind::Definition => strings.definition,
-        Kind::Web | Kind::Notice | Kind::FullDefinition | Kind::Url => return None,
+        Kind::Web | Kind::Notice | Kind::FullDefinition | Kind::Url | Kind::Ask => return None,
     };
     let mut name = entry.name.chars();
     let starts = typed.chars().all(|c| {
@@ -870,6 +870,7 @@ fn glyph(kind: Kind) -> &'static str {
         Kind::Web => "\u{E721}",
         Kind::Definition | Kind::FullDefinition => "\u{E82D}",
         Kind::Notice => "\u{E946}",
+        Kind::Ask => "\u{E8BD}",
     }
 }
 

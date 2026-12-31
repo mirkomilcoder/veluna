@@ -431,6 +431,8 @@ fn main() {
             chat::chat_new,
             chat::chat_folder,
             chat::set_chat_key,
+            chat::chat_free_key,
+            chat::chat_connect,
             chat::has_chat_key,
             chat::chat_models,
             chat::chat_programs,

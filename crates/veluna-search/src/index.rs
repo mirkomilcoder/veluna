@@ -323,6 +323,7 @@ mod tests {
             contents: &Default::default(),
             max_rows: crate::search::MAX_ROWS,
             strings: &crate::strings::ENGLISH,
+            ask: false,
         };
         let history = Default::default();
         let mut narrowing = crate::search::Narrowing::default();

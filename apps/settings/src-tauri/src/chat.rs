@@ -123,6 +123,8 @@ struct Inner {
     running: Option<program::Running>,
     /// Files the buddy was fed, for the window to show.
     files: Vec<PathBuf>,
+    /// A question the search passed on, asked as soon as the window is there.
+    question: Option<String>,
     /// Requests of the service's that wait for the user.
     waiting: HashMap<String, Sender<Answer>>,
     /// The address that may look at the screen without asking again, for as
@@ -434,6 +436,7 @@ fn note(doing: Option<Doing>) {
 pub struct Opened {
     lines: Vec<Line>,
     files: Vec<PathBuf>,
+    question: Option<String>,
     folder: PathBuf,
     busy: bool,
     claude: bool,
@@ -453,6 +456,7 @@ pub async fn chat_open(app: AppHandle) -> Result<Opened, String> {
         Opened {
             lines: inner.memory.lines.clone(),
             files: std::mem::take(&mut inner.files),
+            question: inner.question.take(),
             folder: work,
             busy: chat.busy.load(Ordering::Acquire),
             claude: program::find(Agent::Claude).is_some(),
@@ -704,6 +708,55 @@ pub async fn chat_folder(app: AppHandle, folder: PathBuf) -> Result<(), String> 
 
 /// Keeps `key` for the address in the settings, encrypted by Windows for this
 /// account; an empty one is forgotten.
+/// Google's page where anyone signed in there makes a key of their own.
+const FREE_KEY: &str = "https://aistudio.google.com/apikey";
+
+#[tauri::command]
+pub fn chat_free_key() -> Result<(), String> {
+    veluna_shell::launcher::open(FREE_KEY).map_err(|error| error.to_string())
+}
+
+/// Connects Google's free service with the key the user made there. The key
+/// is tried before anything else is changed.
+#[tauri::command]
+pub async fn chat_connect(key: String) -> Result<(), String> {
+    const ADDRESS: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
+    const MODELS: [&str; 3] = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
+    tauri::async_runtime::spawn_blocking(move || {
+        let failed = |error: String| {
+            veluna_shell::log::line(&format!("chat: could not connect: {error}"));
+            error
+        };
+        key::save(ADDRESS, key.trim()).map_err(|error| failed(error.to_string()))?;
+        let mut trial = config();
+        trial.buddy_api_url = ADDRESS.into();
+        trial.buddy_api_format = veluna_config::ApiFormat::Openai;
+        let names = api::models(&trial).map_err(|(problem, detail)| {
+            let _ = key::save(&trial.buddy_api_url, "");
+            failed(format!("{problem:?} {detail}"));
+            if problem == Problem::Network { "network" } else { "key" }.to_owned()
+        })?;
+        let model = MODELS
+            .into_iter()
+            .find(|model| names.iter().any(|name| name == model))
+            .map(str::to_owned)
+            .or_else(|| names.iter().rfind(|name| name.contains("flash")).cloned())
+            .unwrap_or_else(|| MODELS[0].to_owned());
+        let patch = serde_json::Map::from_iter([
+            ("buddyChat".to_owned(), "api".into()),
+            ("buddyApiUrl".to_owned(), ADDRESS.into()),
+            ("buddyApiFormat".to_owned(), "openai".into()),
+            ("buddyApiModel".to_owned(), model.into()),
+        ]);
+        veluna_config::update_preferences(&veluna_config::default_path(), patch)
+            .map_err(|error| failed(error.to_string()))?;
+        veluna_shell::dock_link::notify_config_changed();
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub async fn set_chat_key(key: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -788,7 +841,20 @@ pub fn show(app: &AppHandle, (x, y): (i32, i32), args: &[String]) {
         .filter_map(|arg| arg.strip_prefix("--file="))
         .map(PathBuf::from)
         .collect();
+    let question = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--ask="))
+        .map(|text| text.trim().chars().take(4000).collect::<String>())
+        .filter(|text| !text.is_empty());
+    // Under what called it, not over it as over the buddy's head.
+    let below = args.iter().any(|arg| arg == "--below");
     if let Some(window) = app.get_webview_window(LABEL) {
+        if let Some(question) = question {
+            let _ = app.emit_to(LABEL, "chat-question", question);
+            let _ = window.show();
+            let _ = window.set_focus();
+            return;
+        }
         if files.is_empty() && window.is_visible().unwrap_or(false) {
             let _ = window.close();
             return;
@@ -798,7 +864,12 @@ pub fn show(app: &AppHandle, (x, y): (i32, i32), args: &[String]) {
         let _ = window.set_focus();
         return;
     }
-    app.state::<Chat>().locked().files = files;
+    {
+        let chat = app.state::<Chat>();
+        let mut inner = chat.locked();
+        inner.files = files;
+        inner.question = question;
+    }
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("chat.html".into()))
         .title("Veluna")
         .inner_size(SIZE.0, SIZE.1)
@@ -834,7 +905,11 @@ pub fn show(app: &AppHandle, (x, y): (i32, i32), args: &[String]) {
             let left = (x - width / 2)
                 .min(monitor.work_right - width - 8)
                 .max(monitor.work_left + 8);
-            let top = (y - height - 8).max(monitor.work_top + 8);
+            let top = if below {
+                y.clamp(monitor.work_top + 8, (monitor.work_bottom - height - 8).max(monitor.work_top + 8))
+            } else {
+                (y - height - 8).max(monitor.work_top + 8)
+            };
             let _ = window.set_position(tauri::PhysicalPosition::new(left, top));
         }
     }

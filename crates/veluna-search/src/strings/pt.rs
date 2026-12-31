@@ -2,6 +2,7 @@ use super::Strings;
 
 pub const STRINGS: Strings = Strings {
     placeholder: "Pesquisar",
+    ask: "Perguntar ao Veluna",
     indexing: "Indexando\u{2026}",
     top_hit: "Melhor resultado",
     applications: "Aplicativos",

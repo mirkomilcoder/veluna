@@ -5,12 +5,13 @@ import { memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useS
 import { type BuddyChat, type Config, loadConfig, logError, pickFolder, saveConfig } from "../config";
 import { type Texts, resolveLanguage, textsFor } from "../i18n";
 import { Markdown, plain } from "./markdown";
-import { type Mood, Robot } from "./Robot";
+import type { Mood } from "./Robot";
 import { type Ask, type Message, type Told, change, start } from "./state";
 
 interface Opened {
   lines: { role: "user" | "assistant"; text: string }[];
   files: string[];
+  question: string | null;
   folder: string;
   busy: boolean;
   claude: boolean;
@@ -36,6 +37,8 @@ export function Chat() {
   const [glad, setGlad] = useState(false);
   const [taking, setTaking] = useState(false);
   const [notice, setNotice] = useState("");
+  /** A question that waits until an AI is connected. */
+  const [waiting, setWaiting] = useState("");
   const page = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   /** Follows the answer down, until the user scrolls up to read. */
@@ -94,6 +97,51 @@ export function Chat() {
     field.current.style.height = `${Math.min(field.current.scrollHeight, 132)}px`;
   }, [draft]);
 
+  /** What the search passed on, asked by itself; without any AI it waits. */
+  const asked = useCallback((question: string, chat: Opened, settings: Config | null) => {
+    const wanted = settings?.buddyChat ?? "claude";
+    const able = (["api", "claude", "codex"] as const).filter((one) => chat[one]);
+    if (able.length === 0) {
+      setWaiting(question);
+      return;
+    }
+    const ask = () => {
+      follow.current = true;
+      act({ type: "sent", text: question });
+      invoke("chat_send", { text: question, files: [] }).catch((error) =>
+        act({ type: "failed", problem: "other", detail: String(error) }));
+    };
+    if (chat[wanted]) return ask();
+    // The one chosen is not on this PC: one that is answers instead.
+    setConfig((now) => now && { ...now, buddyChat: able[0] });
+    saveConfig({ buddyChat: able[0] }).then(ask).catch(logError("chat with"));
+  }, []);
+
+  useEffect(() => {
+    if (!opened?.question || !config) return;
+    asked(opened.question, opened, config);
+    setOpened({ ...opened, question: null });
+  }, [opened, config, asked]);
+
+  useEffect(() => {
+    const passed = listen<string>("chat-question", ({ payload }) => {
+      Promise.all([loadConfig(), invoke<Opened>("chat_open")]).then(([settings, chat]) => {
+        setConfig(settings);
+        setOpened({ ...chat, question: payload });
+      }).catch(logError("chat question"));
+    });
+    return () => { passed.then((unlisten) => unlisten()).catch(() => { }); };
+  }, []);
+
+  /** Connected: what waited is asked now. */
+  const connected = useCallback(() => {
+    read().then((chat) => {
+      const question = waiting;
+      setWaiting("");
+      if (question) setOpened({ ...chat, question });
+    }).catch(logError("chat"));
+  }, [read, waiting]);
+
   const send = useCallback((text = draft) => {
     const words = text.trim();
     if (state.busy || (!words && files.length === 0)) return;
@@ -145,7 +193,7 @@ export function Chat() {
   return (
     <main className="chat" data-dropping={dropping || undefined}>
       <header data-tauri-drag-region>
-        <Robot mood={mood} size={30} />
+        <i className="orb" data-mood={mood} aria-hidden="true" />
         <div className="with" role="radiogroup" aria-label={t.buddyChat}>
           {(["claude", "codex", "api"] as const).map((one) => (
             <button key={one} type="button" role="radio" aria-checked={who === one} disabled={state.busy}
@@ -161,9 +209,11 @@ export function Chat() {
       <div className="page" ref={page} onScroll={({ currentTarget: at }) => {
         follow.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40;
       }}>
-        {state.messages.length === 0 ? (
+        {opened && !opened.claude && !opened.codex && !opened.api ? (
+          <Connect t={t} question={waiting} onDone={connected} />
+        ) : state.messages.length === 0 ? (
           <div className="hello">
-            <Robot mood="happy" size={104} />
+            <i className="orb" data-mood={mood} aria-hidden="true" />
             <h1>{t.chatHello}</h1>
           </div>
         ) : state.messages.map((message, at) => (
@@ -219,6 +269,36 @@ export function Chat() {
         ) : null}
       </footer>
     </main>
+  );
+}
+
+/** Nobody answers yet: a free service in two steps, without leaving. */
+function Connect({ t, question, onDone }: { t: Texts; question: string; onDone: () => void }) {
+  const [key, setKey] = useState("");
+  const [state, setState] = useState<{ busy?: boolean; problem?: string }>({});
+  const connect = () => {
+    if (!key.trim() || state.busy) return;
+    setState({ busy: true });
+    invoke("chat_connect", { key: key.trim() }).then(() => { setKey(""); onDone(); })
+      .catch((why) => setState({ problem: why === "network" ? t.chatNetwork : t.chatKey }));
+  };
+  return (
+    <div className="connect">
+      <i className="orb" data-mood={state.busy ? "thinking" : "calm"} aria-hidden="true" />
+      <h1>{t.chatConnect}</h1>
+      {question ? <blockquote>{question}</blockquote> : null}
+      <ol>
+        <li><span>{t.chatConnectKey}</span><button type="button" onClick={() => void invoke("chat_free_key").catch(logError("free key"))}>{t.chatConnectOpen}</button></li>
+        <li><span>{t.chatConnectPaste}</span>
+          <form onSubmit={(event) => { event.preventDefault(); connect(); }}>
+            <input dir="ltr" type="password" autoComplete="off" spellCheck={false} aria-label={t.chatConnectPaste} value={key} onChange={(event) => setKey(event.target.value)} />
+            <button type="submit" className="go" disabled={!key.trim() || state.busy}>{t.chatConnectDo}</button>
+          </form>
+        </li>
+      </ol>
+      {state.problem ? <p role="alert" className="wrong">{state.problem}</p> : null}
+      <small>{t.chatConnectNote}</small>
+    </div>
   );
 }
 

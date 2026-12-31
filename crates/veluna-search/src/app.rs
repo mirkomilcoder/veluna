@@ -173,6 +173,8 @@ enum Action {
     RunAsAdmin(String),
     Uninstall(Removal),
     OpenSettings,
+    /// Asks Veluna, whose answer comes in its own window.
+    Ask(String),
 }
 
 struct App {
@@ -899,6 +901,7 @@ impl App {
             contents: &self.contents,
             max_rows: self.max_rows,
             strings: self.strings,
+            ask: true,
         };
         let unused = History::default();
         let history = if self.config.learn {
@@ -1163,6 +1166,10 @@ impl App {
                 return self.edited();
             }
             Kind::Notice => return Action::None,
+            Kind::Ask => {
+                self.field.clear();
+                return Action::Ask(entry.target);
+            }
             Kind::Setting if entry.target == index::OWN_SETTINGS => {
                 self.field.clear();
                 return Action::OpenSettings;
@@ -1674,6 +1681,31 @@ fn open_settings(window: HWND) {
     hide(window);
 }
 
+/// Hands a question to Veluna's chat, which comes down where the search was.
+fn ask(window: HWND, question: &str) {
+    hand_over_foreground();
+    let mut area = RECT::default();
+    // SAFETY: Reads the place of our own window.
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(window, &mut area) };
+    let (x, y) = ((area.left + area.right) / 2, area.top.max(0));
+    let settings = std::env::current_exe()
+        .ok()
+        .map(|exe| exe.with_file_name("veluna-settings.exe"))
+        .filter(|path| path.is_file());
+    let started = settings.is_some_and(|settings| {
+        std::process::Command::new(settings)
+            .args([format!("--chat={x},{y}"), "--below".into(), format!("--ask={question}")])
+            .spawn()
+            .inspect_err(|error| {
+                veluna_shell::log::line(&format!("search: could not ask: {error}"));
+            })
+            .is_ok()
+    });
+    if started {
+        hide(window);
+    }
+}
+
 fn perform(window: HWND, action: Action) {
     let visible = unsafe { IsWindowVisible(window).as_bool() };
     match action {
@@ -1744,6 +1776,7 @@ fn perform(window: HWND, action: Action) {
             hide(window);
         }
         Action::OpenSettings => open_settings(window),
+        Action::Ask(question) => ask(window, &question),
     }
 }
 
