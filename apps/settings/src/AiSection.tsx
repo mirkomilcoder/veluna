@@ -56,7 +56,7 @@ export function AiSection({ config, t, onChange, flush, reload }: {
             <button type="button" className="push" onClick={() => void chatFreeKey().catch(logError("free key"))}>{t.chatConnectOpen}</button>
           </Row>
           <Row label={`2. ${t.chatConnectPaste}`}>
-            <form className="buddy-field" onSubmit={(event) => { event.preventDefault(); connect(); }}>
+            <form className="ai-field" onSubmit={(event) => { event.preventDefault(); connect(); }}>
               <input dir="ltr" className="text-input" type="password" autoComplete="off" spellCheck={false} aria-label={t.chatConnectPaste} value={key} onChange={(event) => setKey(event.target.value)} />
               <button type="submit" className="push" disabled={!key.trim() || state.busy}>{t.chatConnectDo}</button>
             </form>
@@ -140,7 +140,7 @@ function OwnApi({ config, t, onChange, flush, onKey }: {
         </>
       )}
       <Row label={t.buddyApiKey} hint={t.buddyApiKeyHint}>
-        <span className="buddy-field">
+        <span className="ai-field">
           <input dir="ltr" className="text-input" type="password" autoComplete="off" aria-label={t.buddyApiKey}
             placeholder={saved ? `•••••••• ${t.buddyApiKeySaved}` : "sk-…"} value={key} onChange={(event) => setKey(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && key) saveKey(); }} />
@@ -150,7 +150,7 @@ function OwnApi({ config, t, onChange, flush, onKey }: {
         </span>
       </Row>
       <Row label={t.buddyApiModel}>
-        <span className="buddy-field">
+        <span className="ai-field">
           <input dir="ltr" className="text-input" list={list} spellCheck={false} aria-label={t.buddyApiModel} value={model}
             onChange={(event) => {
               setModel(event.target.value);

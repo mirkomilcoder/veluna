@@ -1,5 +1,5 @@
 /** What the chat shows, and how each word from the program changes it. */
-export type Problem = "missing" | "signIn" | "setup" | "key" | "unsafe" | "network" | "other";
+export type Problem = "setup" | "key" | "unsafe" | "network" | "other";
 export type Part = { kind: "text"; text: string } | { kind: "tool"; name: string; text: string };
 export interface Message {
   role: "user" | "assistant";

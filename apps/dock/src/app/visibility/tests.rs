@@ -2,10 +2,10 @@
 use super::super::{ASSETS_READY, App, HOVER_OMEGA, Press, PreviewOrder};
 use crate::{assets::Visuals, gfx::Gfx, thumbnails::Thumbnails};
 use anyhow::Result;
+use std::{collections::HashMap, time::Instant};
 use veluna_config::Config;
 use veluna_core::{attention::Attention, roster::Roster, spring::Spring};
 use veluna_shell::{power, tracker::WindowTracker};
-use std::{collections::HashMap, time::Instant};
 use windows::{
     Win32::{
         Foundation::{HWND, POINT},
@@ -165,7 +165,6 @@ impl Fixture {
             task_view_looks: 0,
             mascot: None,
             companion: super::super::companion::State::default(),
-            buddy: super::super::buddy::State::default(),
             weather: super::super::weather::State::default(),
             clock: super::super::clock::State::default(),
             dock_media: super::super::dock_media::State::default(),

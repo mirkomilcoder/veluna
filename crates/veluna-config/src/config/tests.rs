@@ -225,14 +225,16 @@ fn the_menu_bar_stays_visible_unless_another_mode_is_chosen() -> Result<(), serd
 }
 
 #[test]
-fn santa_is_enabled_by_default_without_replacing_saved_mascot_choices()
--> Result<(), serde_json::Error> {
+fn the_mascot_is_off_until_chosen_and_saved_characters_stay() -> Result<(), serde_json::Error> {
     assert_eq!(Config::default().mascot_character, MascotCharacter::Santa);
-    assert!(Config::default().mascot);
+    assert!(!Config::default().mascot);
     assert!(!Config::default().mascot_break_reminder);
-    let saved: Config = serde_json::from_str(r#"{"mascot":false,"mascotCharacter":"crab"}"#)?;
+    let saved: Config = serde_json::from_str(r#"{"mascot":true,"mascotCharacter":"crab"}"#)?;
+    // It used to be on for everyone: that is not a choice.
     assert!(!saved.mascot);
     assert_eq!(saved.mascot_character, MascotCharacter::Crab);
+    let chosen: Config = serde_json::from_str(r#"{"companion":true}"#)?;
+    assert!(chosen.mascot);
     let santa: Config = serde_json::from_str(r#"{"mascotCharacter":"santa"}"#)?;
     assert_eq!(santa.mascot_character, MascotCharacter::Santa);
     let older: Config = serde_json::from_str("{}")?;

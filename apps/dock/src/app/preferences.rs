@@ -393,7 +393,6 @@ impl App {
         if !cfg!(test) {
             crate::claude::sync_settings(&self.config);
         }
-        self.apply_buddy_setting();
         let widgets = MenuBarWidgets {
             island_style: self.config.menu_bar_island_style,
             island_hover_expand: self.config.menu_bar_island_hover_expand,

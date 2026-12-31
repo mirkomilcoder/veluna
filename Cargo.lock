@@ -4606,7 +4606,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "veluna-buddy",
  "veluna-config",
  "veluna-core",
  "veluna-search",
@@ -4618,18 +4617,6 @@ dependencies = [
  "windows-future",
  "windows-numerics",
  "winresource",
-]
-
-[[package]]
-name = "veluna-buddy"
-version = "0.4.5"
-dependencies = [
- "png",
- "serde",
- "serde_json",
- "windows",
- "windows-core",
- "windows-numerics",
 ]
 
 [[package]]
@@ -4676,7 +4663,6 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
- "veluna-buddy",
  "veluna-config",
  "veluna-shell",
  "webview2-com",

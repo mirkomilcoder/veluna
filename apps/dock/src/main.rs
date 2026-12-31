@@ -17,8 +17,8 @@ mod app;
 mod appearance;
 mod assets;
 mod bluetooth;
-mod claude;
 mod care;
+mod claude;
 mod clock;
 mod control_panel;
 mod desktop_corner;
@@ -34,6 +34,7 @@ mod dock_status;
 mod dock_usage;
 mod drop;
 mod edge_watch;
+mod file_menu;
 mod flight;
 mod folder_menu;
 mod folder_stack_view;
@@ -53,16 +54,15 @@ mod moments;
 mod motion;
 mod multi_window_view;
 mod overlay;
-mod peek;
 mod overlays;
 mod overview;
+mod peek;
 mod quote;
 mod recovery;
 mod rest;
 mod scene;
 mod search_worker;
 mod shelf;
-mod file_menu;
 mod shell_work;
 mod strings;
 mod switcher;
@@ -114,13 +114,11 @@ fn main() -> Result<()> {
             Ok(())
         }
         [claude::FLAG] => {
-            claude::hook_main(veluna_buddy::link::Agent::Claude);
+            claude::hook_main();
             Ok(())
         }
-        [claude::CODEX_FLAG] => {
-            claude::hook_main(veluna_buddy::link::Agent::Codex);
-            Ok(())
-        }
+        // A hook an earlier version left in Codex; it is taken out at the start.
+        [claude::CODEX_FLAG] => Ok(()),
         [recovery::RECOVERED_FLAG] => run_dock(true),
         ["--quit"] => {
             app::request_quit();

@@ -199,14 +199,19 @@ fn activity_forget() -> Result<(), String> {
 /// The island says a kind word now, so that one sees what it is like.
 #[tauri::command]
 fn care_try() -> Result<(), String> {
-    dock_link::ask_update(dock_link::CARE_TRY).then_some(()).ok_or_else(|| "no dock".to_owned())
+    dock_link::ask_update(dock_link::CARE_TRY)
+        .then_some(())
+        .ok_or_else(|| "no dock".to_owned())
 }
 
 /// Windows asks who is there: a face, a finger or the PIN. `None` when this PC
 /// has none of them.
 #[tauri::command]
 async fn ask_who(window: tauri::WebviewWindow, reason: String) -> Result<Option<bool>, String> {
-    let owner = window.hwnd().map(|hwnd| hwnd.0 as isize).unwrap_or_default();
+    let owner = window
+        .hwnd()
+        .map(|hwnd| hwnd.0 as isize)
+        .unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || veluna_shell::who::ask(owner, &reason))
         .await
         .map_err(|error| error.to_string())
@@ -437,7 +442,7 @@ fn main() {
         .manage(chat::Chat::default())
         .setup(|app| {
             let args: Vec<String> = env::args().collect();
-            // The buddy's chat opens alone, without the settings behind it.
+            // The chat opens alone, without the settings behind it.
             match chat::point(&args) {
                 Some(point) => chat::show(app.handle(), point, &args),
                 None => show_window(app.handle(), navigation::display_point(&args)),
@@ -458,7 +463,6 @@ fn main() {
             chat::chat_write,
             chat::chat_stop,
             chat::chat_new,
-            chat::chat_folder,
             chat::set_chat_key,
             chat::chat_free_key,
             chat::chat_show,
@@ -466,7 +470,6 @@ fn main() {
             chat::chat_connect,
             chat::has_chat_key,
             chat::chat_models,
-            chat::chat_programs,
             chat::chat_settings,
             log_frontend_error,
             navigation::settings_target,

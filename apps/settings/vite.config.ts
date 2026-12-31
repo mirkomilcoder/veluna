@@ -8,7 +8,7 @@ export default defineConfig({
   build: {
     target: "chrome120",
     sourcemap: false,
-    // The settings, and the buddy's chat in a window of its own.
+    // The settings, and the chat in a window of its own.
     rollupOptions: { input: ["index.html", "chat.html"] },
   },
 });

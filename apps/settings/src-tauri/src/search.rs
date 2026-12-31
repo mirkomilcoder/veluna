@@ -226,7 +226,7 @@ pub fn section_from(args: impl IntoIterator<Item = String>) -> Option<String> {
         .filter(|section| {
             matches!(
                 section.as_str(),
-                "appearance" | "search" | "island" | "menubar" | "dock" | "buddy"
+                "appearance" | "search" | "island" | "menubar" | "dock" | "ai"
             )
         })
 }
@@ -306,7 +306,7 @@ pub async fn clear_search_history() -> Result<(), String> {
 #[tauri::command]
 pub fn initial_section() -> Option<String> {
     if crate::chat::wants_settings() {
-        return Some("buddy".into());
+        return Some("ai".into());
     }
     section_from(env::args())
 }

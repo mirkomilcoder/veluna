@@ -3,14 +3,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ApiFormat, Appearance, BuddyChat, BuddySize, ClockFormat, DEFAULT_ICON_TILE_SCALE,
-    DOCK_EDGE_GAP_RANGE, DOCK_WINDOW_GAP_RANGE, DockApps, DockAutoHideSpeed, DockDensity,
-    DockGroup, DockPosition, DockWidget, ExplorerIcon, GenieSpeed, Guardian, ICON_SIZE_RANGE,
-    ICON_TILE_SCALE_RANGE, IconPlate, IconTileStyle, IslandPosition, IslandStyle,
-    MAX_ICON_TILE_COLORS, MAX_MAGNIFIED_SIZE, MAX_QUOTE_CHARS, MAX_QUOTES, MascotCharacter,
-    MenuBarIcon, Performance, PinnedFolder, PlayerStyle, QuoteChange, SearchConfig, StartIcon,
-    UsageGauge, UsageGrouping, WeatherCity, WeatherLocation, WeatherLocationMode, WeatherStyle,
-    WallpaperWorld, WeatherTemperatureUnit, WindowPreviews,
+    ApiFormat, Appearance, ClockFormat, DEFAULT_ICON_TILE_SCALE, DOCK_EDGE_GAP_RANGE,
+    DOCK_WINDOW_GAP_RANGE, DockApps, DockAutoHideSpeed, DockDensity, DockGroup, DockPosition,
+    DockWidget, ExplorerIcon, GenieSpeed, Guardian, ICON_SIZE_RANGE, ICON_TILE_SCALE_RANGE,
+    IconPlate, IconTileStyle, IslandPosition, IslandStyle, MAX_ICON_TILE_COLORS,
+    MAX_MAGNIFIED_SIZE, MAX_QUOTE_CHARS, MAX_QUOTES, MascotCharacter, MenuBarIcon, Performance,
+    PinnedFolder, PlayerStyle, QuoteChange, SearchConfig, StartIcon, UsageGauge, UsageGrouping,
+    WallpaperWorld, WeatherCity, WeatherLocation, WeatherLocationMode, WeatherStyle,
+    WeatherTemperatureUnit, WindowPreviews,
 };
 
 pub const CURRENT_VERSION: u32 = 1;
@@ -344,8 +344,11 @@ pub struct Config {
     pub bounce_on_open: bool,
     /// The soft highlight that sweeps across the Dock's glass. On by default.
     pub dock_shimmer: bool,
-    /// The mascot comes out for moments worth it (an AI plan resetting or
-    /// running out, the charger, energy saver).
+    /// A small companion on the Dock comes out for moments worth it (an AI
+    /// plan resetting or running out, the charger, energy saver). Off by
+    /// default; saved under a new name, so that it is off for those who only
+    /// had it because it used to be on.
+    #[serde(rename = "companion")]
     pub mascot: bool,
     /// Which one: Claude's crab by default, the cat, the fox, the capybara,
     /// the mochi or the girl.
@@ -354,27 +357,7 @@ pub struct Config {
     /// the menu bar now and then. On by default; does not prevent automatic
     /// hiding or animate in energy saver.
     pub mascot_always_visible: bool,
-    /// The mascot is the buddy: it lives on the desktop, can be picked up and
-    /// thrown, and speaks for Claude Code and Codex. Otherwise it only walks
-    /// on the Dock.
-    pub buddy: bool,
-    pub buddy_size: BuddySize,
-    /// It falls when let go, onto the Dock, a window or the floor.
-    pub buddy_weight: bool,
-    /// It shows and answers Claude Code's permission requests; installs hooks
-    /// in Claude Code's settings. Off until the user connects it.
-    pub buddy_claude: bool,
-    /// The same for Codex, in its `hooks.json`.
-    pub buddy_codex: bool,
-    /// It names the app that came to the front while the user was typing.
-    pub buddy_focus_guard: bool,
-    /// It offers to take the trackers out of a copied link.
-    pub buddy_clean_links: bool,
-    /// It tells what happened while the user was away.
-    pub buddy_welcome_back: bool,
-    /// Who answers in its chat.
-    pub buddy_chat: BuddyChat,
-    /// A service of the user's own for that chat; its key is kept apart,
+    /// The AI that answers in Veluna's chat, by its address; its key is kept apart,
     /// encrypted for this Windows account.
     pub buddy_api_format: ApiFormat,
     pub buddy_api_url: String,
@@ -416,18 +399,10 @@ pub struct Config {
 
 impl Config {
     /// Whether Claude Code's notices have somewhere to show: the menu bar, or
-    /// the Dock's AI usage card without one. The buddy tells them itself.
+    /// the Dock's AI usage card without one.
     #[must_use]
     pub fn claude_notices(&self) -> bool {
-        self.menu_bar_island_ai_notices
-            && (self.menu_bar || self.dock_usage)
-            && !(self.buddy_out() && self.buddy_claude)
-    }
-
-    /// Whether the buddy is on the desktop, in the mascot's place.
-    #[must_use]
-    pub fn buddy_out(&self) -> bool {
-        self.mascot && self.mascot_always_visible && self.buddy
+        self.menu_bar_island_ai_notices && (self.menu_bar || self.dock_usage)
     }
 
     /// Whether anything takes files for the shelf.
@@ -525,7 +500,8 @@ impl Config {
     pub fn sanitized(mut self) -> Self {
         self.guardian_every = self.guardian_every.clamp(20, 180);
         self.guardian_night = self.guardian_night.filter(|at| *at < 24 * 60);
-        self.guardian_limits.retain(|_, minutes| (5..=24 * 60).contains(minutes));
+        self.guardian_limits
+            .retain(|_, minutes| (5..=24 * 60).contains(minutes));
         self.icon_size = self.icon_size.clamp(ICON_SIZE_RANGE.0, ICON_SIZE_RANGE.1);
         self.icon_tile_scale = self
             .icon_tile_scale
@@ -798,18 +774,9 @@ impl Default for Config {
             separate_pinned: true,
             bounce_on_open: true,
             dock_shimmer: true,
-            mascot: true,
+            mascot: false,
             mascot_character: MascotCharacter::Santa,
             mascot_always_visible: true,
-            buddy: true,
-            buddy_size: BuddySize::Medium,
-            buddy_weight: true,
-            buddy_claude: false,
-            buddy_codex: false,
-            buddy_focus_guard: true,
-            buddy_clean_links: true,
-            buddy_welcome_back: true,
-            buddy_chat: BuddyChat::Api,
             buddy_api_format: ApiFormat::Openai,
             buddy_api_url: String::new(),
             buddy_api_model: String::new(),

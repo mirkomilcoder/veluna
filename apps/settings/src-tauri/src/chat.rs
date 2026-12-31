@@ -1,16 +1,12 @@
-//! The buddy's chat: a small window that talks to Claude Code, to Codex, or
-//! to a service of the user's own. The first two are the programs the user
-//! has already signed in to; Veluna never sees their accounts. The third gets
-//! what is in [`hands`], if the user turned that on.
+//! Veluna's chat: a small window that talks to the AI the user connected.
+//! What it may do on the PC is in [`hands`], if the user turned that on.
 
 mod api;
 mod hands;
 mod key;
-mod program;
 
 use std::{
     collections::HashMap,
-    io::Write,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError,
@@ -22,8 +18,31 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
-use veluna_buddy::link::{Agent, Answer, Desk, Doing, Session, now_ms, write_atomic};
-use veluna_config::{BuddyChat, Config};
+use veluna_config::Config;
+
+/// The user's answer to what the AI asks to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Answer {
+    Allow,
+    Always,
+    Deny,
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+/// Readers never see a half-written file.
+fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let fresh = path.with_extension("tmp");
+    std::fs::write(&fresh, text)?;
+    std::fs::rename(fresh, path)
+}
 
 pub const LABEL: &str = "chat";
 const EVENT: &str = "chat";
@@ -53,10 +72,6 @@ enum Told {
         reason: String,
         always: bool,
     },
-    /// The request was settled without the user.
-    Settled {
-        id: String,
-    },
     Failed {
         problem: Problem,
         detail: String,
@@ -68,10 +83,6 @@ enum Told {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum Problem {
-    /// The program is not on this PC.
-    Missing,
-    /// It runs, but nobody is signed in.
-    SignIn,
     /// No address or model yet.
     Setup,
     /// The key was refused.
@@ -110,18 +121,13 @@ struct Handed {
 #[serde(default)]
 struct Memory {
     lines: Vec<Line>,
-    /// The program's own conversation, to go on with.
-    session: Option<String>,
-    with: BuddyChat,
-    folder: Option<PathBuf>,
 }
 
 #[derive(Default)]
 struct Inner {
     memory: Memory,
     loaded: bool,
-    running: Option<program::Running>,
-    /// Files the buddy was fed, for the window to show.
+    /// Files given to it, for the window to show.
     files: Vec<PathBuf>,
     /// A question the search passed on, asked as soon as the window is there.
     question: Option<String>,
@@ -178,15 +184,6 @@ impl Inner {
             veluna_shell::log::line(&format!("chat: could not remember: {error}"));
         }
     }
-
-    fn work_folder(&self) -> PathBuf {
-        self.memory
-            .folder
-            .clone()
-            .filter(|folder| folder.is_dir())
-            .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-            .unwrap_or_else(std::env::temp_dir)
-    }
 }
 
 /// Who hears an answer as it is written.
@@ -194,8 +191,6 @@ trait Audience: Send + Sync {
     /// Whether it still wants this answer.
     fn current(&self) -> bool;
     fn tell(&self, told: Told);
-    /// The program's own name for the conversation.
-    fn session(&self, id: &str);
     /// The end of the answer, good or bad.
     fn finish(&self, problem: Option<(Problem, String)>);
     /// Does what the AI asks for, if the user lets it. Waits for that.
@@ -208,8 +203,7 @@ trait Audience: Send + Sync {
     }
 }
 
-/// Hears one answer: passes it to the window, and to the buddy, which works
-/// and cheers along.
+/// Hears one answer and passes it to the window.
 struct Listener {
     app: AppHandle,
     turn: u64,
@@ -271,7 +265,7 @@ impl Listener {
                         Answer::Always => {
                             chat.locked().may_see = Some(self.service.clone());
                         }
-                        Answer::Deny | Answer::Elsewhere => return Ok(refused()),
+                        Answer::Deny => return Ok(refused()),
                     }
                 }
                 if !self.current() {
@@ -350,18 +344,7 @@ impl Audience for Listener {
                 _ => {}
             }
         }
-        match &told {
-            Told::Tool { name, .. } => note(Some(Doing::with(name))),
-            Told::Ask { .. } | Told::Settled { .. } => note(Some(Doing::Thinking)),
-            _ => {}
-        }
         let _ = self.app.emit_to(LABEL, EVENT, told);
-    }
-
-    fn session(&self, id: &str) {
-        if self.current() && !id.is_empty() {
-            self.app.state::<Chat>().locked().memory.session = Some(id.to_owned());
-        }
     }
 
     fn finish(&self, problem: Option<(Problem, String)>) {
@@ -382,11 +365,6 @@ impl Audience for Listener {
             inner.save();
         }
         chat.busy.store(false, Ordering::Release);
-        note(Some(if problem.is_none() {
-            Doing::Done
-        } else {
-            Doing::Idle
-        }));
         let _ = match problem {
             Some((problem, detail)) => {
                 self.app
@@ -406,41 +384,13 @@ impl Audience for Listener {
     }
 }
 
-/// Tells the buddy what the chat is doing. Without a project it only acts: the
-/// words are already in the window.
-fn note(doing: Option<Doing>) {
-    const ID: &str = "veluna-chat";
-    let Some(desk) = Desk::shared() else {
-        return;
-    };
-    match doing {
-        Some(doing) => {
-            let now = now_ms();
-            let _ = desk.put_session(&Session {
-                id: ID.into(),
-                agent: Agent::Claude,
-                project: String::new(),
-                doing,
-                started_ms: now,
-                updated_ms: now,
-                window: 0,
-            });
-        }
-        None => desk.end_session(ID),
-    }
-    veluna_buddy::win::wake();
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Opened {
     lines: Vec<Line>,
     files: Vec<PathBuf>,
     question: Option<String>,
-    folder: PathBuf,
     busy: bool,
-    claude: bool,
-    codex: bool,
     api: bool,
 }
 
@@ -452,15 +402,11 @@ pub async fn chat_open(app: AppHandle) -> Result<Opened, String> {
         let chat = app.state::<Chat>();
         let mut inner = chat.locked();
         inner.load();
-        let work = inner.work_folder();
         Opened {
             lines: inner.memory.lines.clone(),
             files: std::mem::take(&mut inner.files),
             question: inner.question.take(),
-            folder: work,
             busy: chat.busy.load(Ordering::Acquire),
-            claude: program::find(Agent::Claude).is_some(),
-            codex: program::find(Agent::Codex).is_some(),
             api: api::ready(&config),
         }
     })
@@ -468,31 +414,22 @@ pub async fn chat_open(app: AppHandle) -> Result<Opened, String> {
     .map_err(|error| error.to_string())
 }
 
-/// The names of files and, for a service that cannot open them itself, what
-/// is in them.
-fn with_files(text: &str, files: &[PathBuf], inline: bool) -> String {
+/// The message with what is in its files; a picture goes along as one.
+fn with_files(text: &str, files: &[PathBuf]) -> String {
     let mut whole = text.to_owned();
-    for file in files {
-        if inline {
-            if picture_kind(file).is_some() {
-                // It goes along as a picture.
-                continue;
+    for file in files.iter().filter(|file| picture_kind(file).is_none()) {
+        let content = std::fs::metadata(file)
+            .ok()
+            .filter(|state| state.is_file() && state.len() <= FILE_LIMIT)
+            .and_then(|_| std::fs::read_to_string(file).ok());
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        match content {
+            Some(content) => {
+                // A fence longer than any in the file.
+                let fence = "`".repeat(longest_ticks(&content).max(2) + 1);
+                whole.push_str(&format!("\n\n{name}\n{fence}\n{content}\n{fence}"));
             }
-            let content = std::fs::metadata(file)
-                .ok()
-                .filter(|state| state.is_file() && state.len() <= FILE_LIMIT)
-                .and_then(|_| std::fs::read_to_string(file).ok());
-            let name = file.file_name().unwrap_or_default().to_string_lossy();
-            match content {
-                Some(content) => {
-                    // A fence longer than any in the file.
-                    let fence = "`".repeat(longest_ticks(&content).max(2) + 1);
-                    whole.push_str(&format!("\n\n{name}\n{fence}\n{content}\n{fence}"));
-                }
-                None => whole.push_str(&format!("\n\n[{name}: not a text file under 200 KB]")),
-            }
-        } else {
-            whole.push_str(&format!("\n\n{}", file.display()));
+            None => whole.push_str(&format!("\n\n[{name}: not a text file under 200 KB]")),
         }
     }
     whole
@@ -555,16 +492,9 @@ fn send(app: &AppHandle, text: &str, files: &[PathBuf]) {
         text: Mutex::new(String::new()),
         service: key::origin(&config.buddy_api_url).unwrap_or_default(),
     });
-    let with = config.buddy_chat;
-    let (folder, session, lines) = {
+    let mut lines = {
         let mut inner = chat.locked();
         inner.load();
-        if inner.memory.with != with {
-            // Another AI: it does not know the old one's conversation.
-            inner.memory.session = None;
-            inner.memory.with = with;
-            inner.running = None;
-        }
         let mut shown = text.to_owned();
         for file in files {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
@@ -576,46 +506,13 @@ fn send(app: &AppHandle, text: &str, files: &[PathBuf]) {
             pictures: Vec::new(),
         });
         inner.save();
-        (
-            inner.work_folder(),
-            inner.memory.session.clone(),
-            inner.memory.lines.clone(),
-        )
+        inner.memory.lines.clone()
     };
-    note(Some(Doing::Thinking));
-    match with {
-        BuddyChat::Claude => {
-            let message = with_files(text, files, false);
-            // The same process goes on with the conversation while it lives.
-            let mut running = chat.locked().running.take();
-            if let Some(claude) = &mut running
-                && claude.say(&message, &listener)
-            {
-                chat.locked().running = running;
-                return;
-            }
-            drop(running);
-            match program::claude(&folder, session.as_deref(), &message, &listener) {
-                Ok(running) => chat.locked().running = Some(running),
-                Err(problem) => listener.finish(Some(problem)),
-            }
-        }
-        BuddyChat::Codex => {
-            let message = with_files(text, files, false);
-            match program::codex(&folder, session.as_deref(), &message, &listener) {
-                Ok(running) => chat.locked().running = Some(running),
-                Err(problem) => listener.finish(Some(problem)),
-            }
-        }
-        BuddyChat::Api => {
-            let mut lines = lines;
-            if let Some(last) = lines.last_mut() {
-                last.text = with_files(text, files, true);
-                last.pictures = pictures(files, &mut last.text);
-            }
-            api::ask(config, lines, listener);
-        }
+    if let Some(last) = lines.last_mut() {
+        last.text = with_files(text, files);
+        last.pictures = pictures(files, &mut last.text);
     }
+    api::ask(config, lines, listener);
 }
 
 #[tauri::command]
@@ -623,8 +520,6 @@ pub fn chat_answer(chat: State<'_, Chat>, id: String, answer: Answer) {
     let mut inner = chat.locked();
     if let Some(waiting) = inner.waiting.remove(&id) {
         let _ = waiting.send(answer);
-    } else if let Some(running) = &mut inner.running {
-        running.answer(&id, answer);
     }
 }
 
@@ -664,10 +559,7 @@ pub async fn chat_stop(app: AppHandle) -> Result<(), String> {
         }
         // Whatever still comes belongs to nobody.
         chat.turn.fetch_add(1, Ordering::AcqRel);
-        let running = chat.locked().running.take();
-        drop(running);
         chat.busy.store(false, Ordering::Release);
-        note(Some(Doing::Idle));
         let _ = app.emit_to(LABEL, EVENT, Told::Done);
     })
     .await
@@ -681,25 +573,8 @@ pub async fn chat_new(app: AppHandle) -> Result<(), String> {
     let chat = app.state::<Chat>();
     let mut inner = chat.locked();
     inner.load();
-    inner.running = None;
     inner.memory.lines.clear();
-    inner.memory.session = None;
     inner.may_see = None;
-    inner.save();
-    Ok(())
-}
-
-/// The folder Claude Code and Codex work in.
-#[tauri::command]
-pub async fn chat_folder(app: AppHandle, folder: PathBuf) -> Result<(), String> {
-    chat_stop(app.clone()).await?;
-    let chat = app.state::<Chat>();
-    let mut inner = chat.locked();
-    inner.load();
-    inner.running = None;
-    // Their conversations belong to a folder.
-    inner.memory.session = None;
-    inner.memory.folder = Some(folder);
     inner.save();
     Ok(())
 }
@@ -721,7 +596,11 @@ pub fn chat_free_key() -> Result<(), String> {
 #[tauri::command]
 pub async fn chat_connect(key: String) -> Result<(), String> {
     const ADDRESS: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
-    const MODELS: [&str; 3] = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
+    const MODELS: [&str; 3] = [
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+    ];
     tauri::async_runtime::spawn_blocking(move || {
         let failed = |error: String| {
             veluna_shell::log::line(&format!("chat: could not connect: {error}"));
@@ -734,7 +613,12 @@ pub async fn chat_connect(key: String) -> Result<(), String> {
         let names = api::models(&trial).map_err(|(problem, detail)| {
             let _ = key::save(&trial.buddy_api_url, "");
             failed(format!("{problem:?} {detail}"));
-            if problem == Problem::Network { "network" } else { "key" }.to_owned()
+            if problem == Problem::Network {
+                "network"
+            } else {
+                "key"
+            }
+            .to_owned()
         })?;
         let model = MODELS
             .into_iter()
@@ -743,7 +627,6 @@ pub async fn chat_connect(key: String) -> Result<(), String> {
             .or_else(|| names.iter().rfind(|name| name.contains("flash")).cloned())
             .unwrap_or_else(|| MODELS[0].to_owned());
         let patch = serde_json::Map::from_iter([
-            ("buddyChat".to_owned(), "api".into()),
             ("buddyApiUrl".to_owned(), ADDRESS.into()),
             ("buddyApiFormat".to_owned(), "openai".into()),
             ("buddyApiModel".to_owned(), model.into()),
@@ -794,20 +677,7 @@ impl From<(Problem, String)> for Refusal {
     }
 }
 
-/// Which AIs are on this PC, for the settings.
-#[tauri::command]
-pub async fn chat_programs() -> (bool, bool) {
-    tauri::async_runtime::spawn_blocking(|| {
-        (
-            program::find(Agent::Claude).is_some(),
-            program::find(Agent::Codex).is_some(),
-        )
-    })
-    .await
-    .unwrap_or_default()
-}
-
-/// Opens the settings at the buddy's page.
+/// Opens the settings at the AI's page.
 #[tauri::command]
 pub async fn chat_settings(app: AppHandle) {
     WANTED.store(true, Ordering::Release);
@@ -833,7 +703,7 @@ pub fn wants_settings() -> bool {
 
 // ---- The window ----
 
-/// `--chat=x,y`: where the buddy's head is.
+/// `--chat=x,y`: what it opens at.
 pub fn point(args: &[String]) -> Option<(i32, i32)> {
     let (x, y) = args
         .iter()
@@ -842,7 +712,7 @@ pub fn point(args: &[String]) -> Option<(i32, i32)> {
     Some((x.parse().ok()?, y.parse().ok()?))
 }
 
-/// Opens the chat over the buddy; pressed again without files, closes it.
+/// Opens the chat at a point; pressed again without files, closes it.
 pub fn show(app: &AppHandle, (x, y): (i32, i32), args: &[String]) {
     const SIZE: (f64, f64) = (392.0, 560.0);
     let files: Vec<PathBuf> = args
@@ -855,7 +725,7 @@ pub fn show(app: &AppHandle, (x, y): (i32, i32), args: &[String]) {
         .find_map(|arg| arg.strip_prefix("--ask="))
         .map(|text| text.trim().chars().take(4000).collect::<String>())
         .filter(|text| !text.is_empty());
-    // Under what called it, not over it as over the buddy's head.
+    // Under what called it, not over it.
     let below = args.iter().any(|arg| arg == "--below");
     if let Some(window) = app.get_webview_window(LABEL) {
         if let Some(question) = question {
@@ -915,7 +785,10 @@ pub fn show(app: &AppHandle, (x, y): (i32, i32), args: &[String]) {
                 .min(monitor.work_right - width - 8)
                 .max(monitor.work_left + 8);
             let top = if below {
-                y.clamp(monitor.work_top + 8, (monitor.work_bottom - height - 8).max(monitor.work_top + 8))
+                y.clamp(
+                    monitor.work_top + 8,
+                    (monitor.work_bottom - height - 8).max(monitor.work_top + 8),
+                )
             } else {
                 (y - height - 8).max(monitor.work_top + 8)
             };
@@ -930,24 +803,8 @@ pub fn show(app: &AppHandle, (x, y): (i32, i32), args: &[String]) {
 pub fn closed(app: &AppHandle) {
     let chat = app.state::<Chat>();
     chat.turn.fetch_add(1, Ordering::AcqRel);
-    let running = {
-        let mut inner = chat.locked();
-        inner.may_see = None;
-        inner.running.take()
-    };
-    drop(running);
+    chat.locked().may_see = None;
     chat.busy.store(false, Ordering::Release);
-    note(None);
-}
-
-/// Writes one JSON line to a program.
-fn write_line(input: &mut impl Write, value: &serde_json::Value) -> std::io::Result<()> {
-    writeln!(input, "{value}")?;
-    input.flush()
-}
-
-fn is_file(path: &Path) -> bool {
-    path.is_file()
 }
 
 #[cfg(test)]
@@ -958,15 +815,15 @@ mod tests {
     fn a_files_own_fences_do_not_end_it() -> std::io::Result<()> {
         let path = std::env::temp_dir().join(format!("veluna-chat-{}.md", std::process::id()));
         std::fs::write(&path, "a\n````\nb\n````")?;
-        let whole = with_files("Look", std::slice::from_ref(&path), true);
+        let whole = with_files("Look", std::slice::from_ref(&path));
         assert!(whole.starts_with("Look\n\n"));
         assert_eq!(whole.matches("`````").count(), 2);
-        assert!(with_files("Look", &[PathBuf::from("C:\\gone.bin")], true).contains("not a text"));
+        assert!(with_files("Look", &[PathBuf::from("C:\\gone.bin")]).contains("not a text"));
         std::fs::remove_file(path)
     }
 
     #[test]
-    fn the_chat_opens_where_the_buddy_is() {
+    fn the_chat_opens_where_it_was_called() {
         let args = |text: &str| vec!["veluna-settings.exe".to_owned(), text.to_owned()];
         assert_eq!(point(&args("--chat=-1200,640")), Some((-1200, 640)));
         assert_eq!(point(&args("--chat=12")), None);

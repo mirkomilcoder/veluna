@@ -37,10 +37,6 @@ export const NAMES: Record<SectionId, readonly Name[]> = {
   ],
   care: ["careMode", "careEvery", "careNight", "careApps", "careLeaving", "careReopen"],
   ai: ["chatConnect", "buddyHands", "aiOther", "buddyApiService", "buddyApiKey", "buddyApiModel"],
-  buddy: [
-    "buddy", "buddyWeight", "buddyConnect", "buddyHelps", "buddyFocusGuard", "buddyCleanLinks",
-    "buddyWelcomeBack",
-  ],
   search: [
     "searchEnabled", "searchStyle", "searchBlur", "searchBackgroundDim", "searchShortcut", "searchMonitor",
     "searchTheme", "searchOpacity", "searchCorners", "searchWidth", "searchPosition", "searchRows",

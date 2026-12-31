@@ -17,7 +17,6 @@
 mod activation;
 mod assets;
 mod backdrops;
-mod buddy;
 mod care;
 mod clock;
 mod companion;
@@ -41,9 +40,9 @@ mod input;
 mod lifecycle;
 mod live;
 mod menus;
-mod peek;
 mod mirror_cards;
 mod mirrors;
+mod peek;
 mod pin_sync;
 mod preferences;
 mod previews;
@@ -130,11 +129,11 @@ pub use events::{
     menu_bar_media_changed, menu_bar_mirror_event, menu_bar_monitor_tick, menu_bar_music_char,
     menu_bar_music_focus_lost, menu_bar_music_key, menu_bar_music_levels_changed,
     menu_bar_pointer_moved, menu_bar_progress_tick, menu_bar_registry_changed, menu_bar_scrolled,
-    menu_bar_seconds_tick, menu_bar_shelf_changed, menu_bar_slider_press, menu_bar_slider_release, menu_bar_wall_read,
+    menu_bar_seconds_tick, menu_bar_shelf_changed, menu_bar_slider_press, menu_bar_slider_release,
     menu_bar_tick, menu_bar_tray_changed, menu_bar_tray_context, menu_bar_volume_flush,
-    multi_window_view_dismiss, multi_window_view_middle_click, multi_window_view_press,
-    multi_window_view_release, multi_window_view_scroll, multi_window_view_tick, overlay_event,
-    shelf_drag,
+    menu_bar_wall_read, multi_window_view_dismiss, multi_window_view_middle_click,
+    multi_window_view_press, multi_window_view_release, multi_window_view_scroll,
+    multi_window_view_tick, overlay_event, shelf_drag,
 };
 pub(crate) use input::primary_button_down;
 pub use lifecycle::{request_quit, run};
@@ -1114,8 +1113,6 @@ pub(crate) struct App {
     /// The crab, while it is out (see `perform`).
     mascot: Option<mascot::Mascot>,
     companion: companion::State,
-    /// The buddy, in the companion's place when it is on.
-    buddy: buddy::State,
     weather: weather::State,
     clock: clock::State,
     dock_media: dock_media::State,

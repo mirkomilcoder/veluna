@@ -56,7 +56,7 @@ SINOV = [
     ("dockSystemMonitor", True, "dock"),
     ("dockShelf", True, "dock"),
     ("dockStatus", True, "dock"),
-    ("mascot", False, "hammasi"),
+    ("companion", True, "hammasi"),
     ("menuBar", False, "tepa"),
     ("menuBarExtras", True, "tepa"),
     ("menuBarNotifications", True, "tepa"),

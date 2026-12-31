@@ -57,7 +57,6 @@ import {
 import { type Found, findSettings, openFolds, showSetting } from "./find";
 import { type SectionId, SectionIcon } from "./icons";
 import { AiSection } from "./AiSection";
-import { BuddySection } from "./BuddySection";
 import { CareSection } from "./CareSection";
 import { SearchSection } from "./SearchSection";
 import { HomeSection } from "./HomeSection";
@@ -180,7 +179,7 @@ export function App() {
     // bar or the Dock page, at the phrases.
     const openSection = (wanted: string | null) => {
       if (!alive) return;
-      if (wanted === "search" || wanted === "island" || wanted === "buddy" || wanted === "ai") setSection(wanted);
+      if (wanted === "search" || wanted === "island" || wanted === "ai") setSection(wanted);
       if (wanted === "menubar" || wanted === "dock") {
         setSection(wanted);
         setQuotesTarget(true);
@@ -949,37 +948,37 @@ export function App() {
                 <Row icon={<SettingIcon name="mascot" />} label={t.mascot} hint={t.mascotHint}>
                   <Toggle
                     label={t.mascot}
-                    checked={config.mascot}
-                    onChange={(mascot) => update({ mascot })}
+                    checked={config.companion ?? false}
+                    onChange={(companion) => update({ companion })}
                   />
                 </Row>
-                <SubRow label={t.mascotCharacter} stacked open={config.mascot}>
+                <SubRow label={t.mascotCharacter} stacked open={config.companion ?? false}>
                   <VisualChoices<MascotCharacter>
                     label={t.mascotCharacter}
                     hideLabel
                     columns={4}
                     value={config.mascotCharacter ?? "santa"}
                     options={[
-                      { value: "santa", label: t.mascotSanta, preview: <MascotPreview character="santa" enabled={animations && config.mascot} /> },
-                      { value: "crab", label: t.mascotCrab, preview: <MascotPreview character="crab" enabled={animations && config.mascot} /> },
-                      { value: "cat", label: t.mascotCat, preview: <MascotPreview character="cat" enabled={animations && config.mascot} /> },
-                      { value: "fox", label: t.mascotFox, preview: <MascotPreview character="fox" enabled={animations && config.mascot} /> },
-                      { value: "capybara", label: t.mascotCapybara, preview: <MascotPreview character="capybara" enabled={animations && config.mascot} /> },
-                      { value: "mochi", label: t.mascotMochi, preview: <MascotPreview character="mochi" enabled={animations && config.mascot} /> },
-                      { value: "girl", label: t.mascotGirl, preview: <MascotPreview character="girl" enabled={animations && config.mascot} /> },
+                      { value: "santa", label: t.mascotSanta, preview: <MascotPreview character="santa" enabled={animations && config.companion} /> },
+                      { value: "crab", label: t.mascotCrab, preview: <MascotPreview character="crab" enabled={animations && config.companion} /> },
+                      { value: "cat", label: t.mascotCat, preview: <MascotPreview character="cat" enabled={animations && config.companion} /> },
+                      { value: "fox", label: t.mascotFox, preview: <MascotPreview character="fox" enabled={animations && config.companion} /> },
+                      { value: "capybara", label: t.mascotCapybara, preview: <MascotPreview character="capybara" enabled={animations && config.companion} /> },
+                      { value: "mochi", label: t.mascotMochi, preview: <MascotPreview character="mochi" enabled={animations && config.companion} /> },
+                      { value: "girl", label: t.mascotGirl, preview: <MascotPreview character="girl" enabled={animations && config.companion} /> },
                     ]}
                     onChange={(mascotCharacter) => update({ mascotCharacter }, true)}
                     onReselect={(mascotCharacter) => update({ mascotCharacter }, true)}
                   />
                 </SubRow>
-                <SubRow label={t.mascotAlwaysVisible} hint={t.mascotAlwaysVisibleHint} open={config.mascot}>
+                <SubRow label={t.mascotAlwaysVisible} hint={t.mascotAlwaysVisibleHint} open={config.companion ?? false}>
                   <Toggle
                     label={t.mascotAlwaysVisible}
                     checked={config.mascotAlwaysVisible ?? true}
                     onChange={(mascotAlwaysVisible) => update({ mascotAlwaysVisible })}
                   />
                 </SubRow>
-                <SubRow label={t.mascotBreak} hint={t.mascotBreakHint} open={config.mascot}>
+                <SubRow label={t.mascotBreak} hint={t.mascotBreakHint} open={config.companion ?? false}>
                   <Toggle
                     label={t.mascotBreak}
                     checked={config.mascotBreakReminder ?? false}
@@ -1546,8 +1545,6 @@ export function App() {
             </>
           ) : section === "care" ? (
             <CareSection config={config} t={t} language={language} onChange={update} />
-          ) : section === "buddy" ? (
-            <BuddySection config={config} t={t} onChange={update} />
           ) : section === "ai" ? (
             <AiSection config={config} t={t} onChange={update} flush={flushSettings} reload={reloadConfig} />
           ) : section === "search" ? (
@@ -1682,12 +1679,12 @@ export function App() {
 }
 
 /** The order of `sectionAbout`. */
-const ABOUT: readonly SectionId[] = ["home", "ai", "care", "buddy", "appearance", "dock", "menubar", "island", "windows", "search", "system"];
+const ABOUT: readonly SectionId[] = ["home", "ai", "care", "appearance", "dock", "menubar", "island", "windows", "search", "system"];
 
 /** The pages by what they are about: Veluna itself, what is on the screen, and the PC. */
 const GROUPS: readonly { title: "navVeluna" | "navScreen" | "navWork" | null; sections: readonly SectionId[] }[] = [
   { title: null, sections: ["home"] },
-  { title: "navVeluna", sections: ["ai", "care", "buddy"] },
+  { title: "navVeluna", sections: ["ai", "care"] },
   { title: "navScreen", sections: ["appearance", "dock", "menubar", "island", "windows"] },
   { title: "navWork", sections: ["search", "system"] },
 ];
@@ -1782,8 +1779,6 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.care;
     case "ai":
       return t.ai;
-    case "buddy":
-      return t.buddy;
     case "search":
       return t.search;
     case "system":

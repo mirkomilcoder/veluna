@@ -118,28 +118,6 @@ pub enum DockPosition {
     Bottom,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BuddySize {
-    Small,
-    Large,
-    #[default]
-    #[serde(other)]
-    Medium,
-}
-
-/// Who answers in the buddy's chat.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BuddyChat {
-    Codex,
-    Claude,
-    /// A service of the user's own, by its address and key.
-    #[default]
-    #[serde(other)]
-    Api,
-}
-
 /// How a service of the user's own is spoken to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -409,7 +409,6 @@ pub fn run() -> Result<()> {
             task_view_looks: 0,
             mascot: None,
             companion: super::companion::State::default(),
-            buddy: super::buddy::State::default(),
             weather: super::weather::State::default(),
             clock: super::clock::State::default(),
             dock_media: super::dock_media::State::default(),

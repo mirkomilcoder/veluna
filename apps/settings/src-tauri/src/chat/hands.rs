@@ -248,7 +248,7 @@ pub fn keep(picture: &[u8]) -> Result<PathBuf, Barrier> {
             let _ = std::fs::remove_file(old.path());
         }
     }
-    let path = folder.join(format!("ekran-{}.png", veluna_buddy::link::now_ms()));
+    let path = folder.join(format!("ekran-{}.png", super::now_ms()));
     std::fs::write(&path, picture).map_err(|_| Barrier::Failed)?;
     Ok(path)
 }

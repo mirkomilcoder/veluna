@@ -145,9 +145,6 @@ export type MenuBarIcon = "ring" | "windows" | "custom";
 /** Why a picture was refused: `veluna_shell::menu_icon::Problem` codes. */
 export type IconProblem = "format" | "size" | "square" | "dimensions" | "save";
 
-export type BuddySize = "small" | "medium" | "large";
-/** Who answers in the buddy's chat. */
-export type BuddyChat = "claude" | "codex" | "api";
 /** The two ways services are spoken to: Chat Completions or Messages. */
 export type ApiFormat = "openai" | "anthropic";
 
@@ -321,21 +318,12 @@ export interface Config {
   bounceOnOpen: boolean;
   /** The soft highlight that sweeps across the Dock's glass. */
   dockShimmer?: boolean;
-  mascot: boolean;
+  /** The mascot on the Dock. Off by default. */
+  companion?: boolean;
   mascotCharacter?: MascotCharacter;
   mascotAlwaysVisible?: boolean;
   mascotBreakReminder?: boolean;
-  /** The mascot lives on the desktop as a robot, instead of on the Dock. */
-  buddy?: boolean;
-  buddySize?: BuddySize;
-  buddyWeight?: boolean;
-  /** Connected to Claude Code or Codex: installs hooks in their settings. */
-  buddyClaude?: boolean;
-  buddyCodex?: boolean;
-  buddyFocusGuard?: boolean;
-  buddyCleanLinks?: boolean;
-  buddyWelcomeBack?: boolean;
-  buddyChat?: BuddyChat;
+  /** The AI that answers in the chat, by its address. */
   buddyApiFormat?: ApiFormat;
   buddyApiUrl?: string;
   buddyApiModel?: string;

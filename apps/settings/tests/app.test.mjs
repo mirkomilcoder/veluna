@@ -233,7 +233,7 @@ test("a pending desktop preview cannot overwrite a new wallpaper chosen in Setti
 });
 
 test("each section renders only its own controls, in every language and visibility state", () => {
-  const markers = { home: "homeWinKeyHint", appearance: "themeHint", dock: "dockEdgeGap", windows: "genie", menubar: "menuBarShow", island: "islandShow", buddy: "buddyHint", ai: "aiMay", care: "careMode", search: "searchEnabledHint", system: "autostart" };
+  const markers = { home: "homeWinKeyHint", appearance: "themeHint", dock: "dockEdgeGap", windows: "genie", menubar: "menuBarShow", island: "islandShow", ai: "aiMay", care: "careMode", search: "searchEnabledHint", system: "autostart" };
   for (const language of Object.keys(texts)) for (const menuBar of [true, false]) {
     for (const section of Object.keys(markers)) {
       const view = fixture(section, { language, menuBar });
@@ -981,7 +981,7 @@ test("reset selects the new intelligent default without changing pinned apps", a
 test("Santa is the default mascot, all saved choices stay available, and the picker follows visibility", async () => {
   const picker = (view) => [...elements(view.body())].find((node) =>
     node.props.label === texts.en.mascotCharacter && "value" in node.props);
-  const off = fixture("dock", { mascot: false, mascotCharacter: undefined });
+  const off = fixture("dock", { companion: false, mascotCharacter: undefined });
   const unmountOff = await off.mount();
   try {
     // Folded away (inert) while the mascot is off.
@@ -989,7 +989,7 @@ test("Santa is the default mascot, all saved choices stay available, and the pic
       node.props.label === texts.en.mascotCharacter && "open" in node.props);
     assert.equal(folded.props.open, false);
   } finally { unmountOff(); }
-  const view = fixture("dock", { mascot: true, mascotCharacter: undefined });
+  const view = fixture("dock", { companion: true, mascotCharacter: undefined });
   const unmount = await view.mount();
   try {
     assert.equal(picker(view).props.columns, 4);
@@ -1013,7 +1013,7 @@ test("Santa is the default mascot, all saved choices stay available, and the pic
 });
 
 test("mascot selections and reselects request one preview of the latest choice only", async () => {
-  const view = fixture("dock", { mascot: true, mascotCharacter: "crab" });
+  const view = fixture("dock", { companion: true, mascotCharacter: "crab" });
   const unmount = await view.mount();
   try {
     assert.deepEqual(view.mascotPreviews, [], "opening Settings must not play a preview");
@@ -1035,7 +1035,7 @@ test("mascot selections and reselects request one preview of the latest choice o
 
 test("a failed mascot save retries its preview with the newer selected character", async () => {
   let fail = true;
-  const view = fixture("dock", { mascot: true, mascotCharacter: "crab" }, async () => {
+  const view = fixture("dock", { companion: true, mascotCharacter: "crab" }, async () => {
     if (fail) throw new Error("fixture write failure");
   });
   const unmount = await view.mount();

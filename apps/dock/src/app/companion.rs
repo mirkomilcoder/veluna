@@ -72,10 +72,8 @@ impl App {
     /// No system reads or visual mutations for an unchanged, visible companion.
     /// The existing render path gives immediate hide/show and geometry updates.
     pub(super) fn sync_companion(&mut self) {
-        self.sync_buddy();
         let wanted = self.config.mascot
             && self.config.mascot_always_visible
-            && !self.buddy_out()
             && !self.companion.locked
             && !self.fullscreen
             && self.mascot.is_none()
@@ -392,7 +390,6 @@ impl App {
     /// Called by the existing power/settings notification path, never per
     /// animation frame. Saver and reduced-motion changes cancel the patrol.
     pub(super) fn refresh_companion_motion(&mut self) {
-        self.refresh_buddy_motion();
         if self.companion.paused_at.is_some()
             && self
                 .companion
@@ -424,7 +421,6 @@ impl App {
 
     pub(super) fn companion_locked(&mut self, locked: bool) {
         self.companion.locked = locked;
-        self.buddy_locked(locked);
         self.suspend_companion();
         if !locked {
             self.sync_companion();

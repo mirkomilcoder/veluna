@@ -106,7 +106,11 @@ fn is_red_badge(image: &veluna_shell::icons::IconImage) -> bool {
     let (mut red, mut solid) = (0, 0);
     for pixel in image.bgra.chunks_exact(4).filter(|pixel| pixel[3] > 200) {
         solid += 1;
-        let (b, g, r) = (i32::from(pixel[0]), i32::from(pixel[1]), i32::from(pixel[2]));
+        let (b, g, r) = (
+            i32::from(pixel[0]),
+            i32::from(pixel[1]),
+            i32::from(pixel[2]),
+        );
         red += i32::from(r > 150 && r - g.max(b) > 70);
     }
     solid > 0 && red * 5 > solid * 2
@@ -265,7 +269,7 @@ impl App {
     /// The mascot plays `act` (see `mascot`), unless it is out already, it is
     /// turned off, or something runs full screen.
     pub(super) fn perform(&mut self, act: mascot::Act, place: mascot::Place) {
-        if !self.can_perform() || self.buddy_acts(act) {
+        if !self.can_perform() {
             return;
         }
         self.suspend_companion();
@@ -476,7 +480,7 @@ impl App {
             && let Some(place) = self.rim_over(recycle_bin::PARSING_NAME)
         {
             self.perform(mascot::Act::Tidy, place);
-            if self.mascot.is_some() || self.buddy_out() {
+            if self.mascot.is_some() {
                 self.moments.tidied = Some(Instant::now());
             }
         }
@@ -533,7 +537,7 @@ impl App {
             return Ok(());
         };
         self.perform(act, place);
-        if self.mascot.is_some() || self.buddy_out() {
+        if self.mascot.is_some() {
             memory.version = Some(version.to_owned());
             memory.greeted = Some(today);
             memory.save();

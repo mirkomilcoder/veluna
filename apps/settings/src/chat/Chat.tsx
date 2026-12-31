@@ -2,11 +2,12 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { type BuddyChat, type Config, loadConfig, logError, saveConfig } from "../config";
+import { type Config, loadConfig, logError } from "../config";
 import { type Texts, resolveLanguage, textsFor } from "../i18n";
 import { Markdown, plain } from "./markdown";
-import type { Mood } from "./Robot";
 import { type Ask, type Message, type Told, change, start } from "./state";
+
+type Mood = "calm" | "happy" | "thinking" | "asking" | "sorry";
 
 interface Opened {
   lines: { role: "user" | "assistant"; text: string }[];
@@ -19,7 +20,6 @@ interface Opened {
   api: boolean;
 }
 
-const NAMES: Record<BuddyChat, string> = { claude: "Claude", codex: "Codex", api: "API" };
 /** Mirrors `Barrier` of src-tauri/src/chat/hands.rs. */
 type Barrier = "nowhere" | "admin" | "terminal" | "password" | "text" | "failed";
 const barrier = (why: unknown, t: Texts): string => ({
@@ -45,8 +45,6 @@ export function Chat() {
   const follow = useRef(true);
   const language = resolveLanguage(config?.language ?? "auto", navigator.language);
   const t = textsFor(language);
-  /** Veluna has a mind of its own; no other program's window is needed for it. */
-  const who: BuddyChat = "api";
 
   const addFiles = useCallback((added: string[]) => {
     if (added.length > 0) setFiles((now) => [...now, ...added.filter((file) => !now.includes(file))].slice(0, 8));
@@ -54,8 +52,7 @@ export function Chat() {
   }, []);
 
   const read = useCallback(async () => {
-    let settings = await loadConfig();
-    if (settings.buddyChat !== "api") settings = await saveConfig({ buddyChat: "api" });
+    const settings = await loadConfig();
     const chat = await invoke<Opened>("chat_open");
     setConfig(settings);
     setOpened(chat);
@@ -194,12 +191,12 @@ export function Chat() {
             <h1>{t.chatHello}</h1>
           </div>
         ) : state.messages.map((message, at) => (
-          <Bubble key={at} message={message} t={t} who={who}
+          <Bubble key={at} message={message} t={t}
             typing={state.busy && at === state.messages.length - 1} last={at === state.messages.length - 1} onSettings={settings} />
         ))}
       </div>
 
-      {state.asks[0] ? <Request ask={state.asks[0]} name={NAMES[who]} t={t} onAnswer={answer} /> : null}
+      {state.asks[0] ? <Request ask={state.asks[0]} name={"Veluna AI"} t={t} onAnswer={answer} /> : null}
 
       <footer>
         {files.length > 0 ? (
@@ -281,8 +278,8 @@ function Button({ label, path, onClick }: { label: string; path: string; onClick
   );
 }
 
-const Bubble = memo(function Bubble({ message, t, who, typing, last, onSettings }: {
-  message: Message; t: Texts; who: BuddyChat; typing: boolean; last: boolean; onSettings: () => void;
+const Bubble = memo(function Bubble({ message, t, typing, last, onSettings }: {
+  message: Message; t: Texts; typing: boolean; last: boolean; onSettings: () => void;
 }) {
   if (message.role === "user") return <div className="mine">{message.parts.map((part) => part.text)}</div>;
   const { failed } = message;
@@ -297,7 +294,7 @@ const Bubble = memo(function Bubble({ message, t, who, typing, last, onSettings 
       {!typing && last && words.trim() ? <Into text={words} t={t} /> : null}
       {failed ? (
         <div className="failed" role="alert">
-          <p>{explain(failed.problem, t, who)}</p>
+          <p>{explain(failed.problem, t)}</p>
           {failed.detail && ["other", "key", "network"].includes(failed.problem) ? <small>{failed.detail}</small> : null}
           {["setup", "key", "unsafe"].includes(failed.problem)
             ? <button type="button" onClick={onSettings}>{t.chatSettings}</button> : null}
@@ -329,10 +326,8 @@ function Into({ text, t }: { text: string; t: Texts }) {
 const toolName = (tool: string, t: Texts): string =>
   tool === "see_screen" ? t.chatSee : tool === "write_text" ? t.chatWrite : tool;
 
-function explain(problem: NonNullable<Message["failed"]>["problem"], t: Texts, who: BuddyChat): string {
+function explain(problem: NonNullable<Message["failed"]>["problem"], t: Texts): string {
   switch (problem) {
-    case "missing": return t.chatMissing.replace("{name}", who === "codex" ? "Codex" : "Claude Code");
-    case "signIn": return t.chatSignIn.replace("{command}", who === "codex" ? "codex login" : "claude");
     case "setup": return t.chatSetup;
     case "key": return t.chatKey;
     case "unsafe": return t.chatUnsafe;
