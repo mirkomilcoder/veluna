@@ -165,6 +165,11 @@ impl MenuBar {
                 Network::Wifi { .. } => Some(true),
             },
             bluetooth: self.status.bluetooth_on,
+            // SAFETY: Reads the state of a key.
+            caps: unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x14) } & 1 != 0,
+            saver: look.battery.is_some_and(|battery| battery.saver),
+            microphone: self.status.privacy.microphone,
+            camera: self.status.privacy.camera,
             input: look.input.clone(),
             input_switches: self.language.switches,
         };

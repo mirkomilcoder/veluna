@@ -38,9 +38,11 @@ mod folder_menu;
 mod folder_stack_view;
 mod gfx;
 mod glass;
+mod glass_board;
 mod group_view;
 mod guard;
 mod live;
+mod living_tiles;
 mod mascot;
 mod media;
 mod menu;
@@ -50,6 +52,7 @@ mod moments;
 mod motion;
 mod multi_window_view;
 mod overlay;
+mod peek;
 mod overlays;
 mod overview;
 mod quote;
@@ -201,7 +204,6 @@ fn run_dock(recovered: bool) -> Result<()> {
             ));
         }
     }
-    veluna_shell::folder_look::keep();
     // Keep the recovery channel alive through startup errors and final cleanup.
     let _recovery_event = guard::spawn(recovered)?;
     update::settle();

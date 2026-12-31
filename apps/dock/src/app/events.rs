@@ -888,9 +888,11 @@ pub fn menu_bar_island_hover_tick() {
 }
 
 pub fn menu_bar_wall_read() {
-    with_app("menu bar glass", |app| match &mut app.menubar {
-        Some(bar) => bar.wall_read(&app.gfx),
-        None => Ok(()),
+    with_app("menu bar glass", |app| {
+        if let Some(bar) = &mut app.menubar {
+            bar.wall_read(&app.gfx)?;
+        }
+        Ok(())
     });
 }
 
@@ -1010,9 +1012,25 @@ pub(super) unsafe extern "system" fn wndproc(
             // the button message so the same click also opens the chosen app.
             return LRESULT(if activate { MA_ACTIVATE } else { MA_NOACTIVATE } as isize);
         }
+        crate::glass_board::CHANGED => {
+            menu_bar_wall_read();
+            with_app("living glass", App::glass_changed);
+        }
         ASSETS_READY => {
             // SAFETY: Coalesce background results on this UI window.
             unsafe { SetTimer(Some(hwnd), ASSETS_TIMER, ASSETS_DELAY_MS, None) };
+        }
+        WM_TIMER if w.0 == super::CONFIG_TIMER => {
+            // SAFETY: This UI thread's own timer and window.
+            unsafe {
+                let _ = KillTimer(Some(hwnd), super::CONFIG_TIMER);
+            }
+            if let Some(message) = CONFIG_CHANGED.get() {
+                // SAFETY: As above; the message carries nothing.
+                unsafe {
+                    let _ = PostMessageW(Some(hwnd), *message, WPARAM(0), LPARAM(0));
+                }
+            }
         }
         WM_TIMER if w.0 == ASSETS_TIMER => {
             // SAFETY: This UI thread owns the one-shot timer.
@@ -1399,13 +1417,25 @@ pub(super) unsafe extern "system" fn wndproc(
             veluna_shell::dock_link::UPDATE_INSTALL => crate::update::install(),
             _ => {}
         },
-        _ if CONFIG_CHANGED.get() == Some(&msg) => with_app("settings", |app| {
-            app.reload_config()?;
-            if w.0 == veluna_shell::dock_link::PREVIEW_MASCOT {
-                app.preview_mascot();
+        _ if CONFIG_CHANGED.get() == Some(&msg) => {
+            let mut heard = false;
+            with_app("settings", |app| {
+                heard = true;
+                app.reload_config()?;
+                if w.0 == veluna_shell::dock_link::PREVIEW_MASCOT {
+                    app.preview_mascot();
+                }
+                Ok(())
+            });
+            if !heard {
+                // Busy with something that lets messages through: a change the
+                // user made must not be lost, so it is asked for again.
+                // SAFETY: A timer on this window.
+                unsafe {
+                    SetTimer(Some(hwnd), super::CONFIG_TIMER, 80, None);
+                }
             }
-            Ok(())
-        }),
+        }
         APP_BADGES_CHANGED => with_app("Windows badges", |app| {
             app.app_badges_changed()?;
             app.refresh_dock_status_snapshot();
@@ -1476,13 +1506,18 @@ pub(super) unsafe extern "system" fn wndproc(
                 }))
             });
         }
+        super::live::HAPPENED => with_app("what happened", App::on_happenings),
+        super::peek::ASKED => with_app("peek", |app| app.on_peek_key(w.0)),
+        super::peek::READ => with_app("peek", |app| app.on_peek_read()),
         _ if msg == crate::desktop_frame::message() => {
             let at = POINT {
                 x: i32::from((l.0 & 0xFFFF) as i16),
                 y: i32::from(((l.0 >> 16) & 0xFFFF) as i16),
             };
             if let Some(step) = crate::desktop_frame::step(w.0) {
-                with_app("desktop selection", |app| app.on_desktop_frame(step, at));
+                with_app("desktop selection", |app| {
+                    app.on_desktop_frame(step, at, crate::desktop_frame::place(l.0))
+                });
             }
         }
         // A program waits in `ShowWindow` until this returns (`minimize_hook`).

@@ -1623,6 +1623,13 @@ pub struct Scene {
     indicator_size: f32,
     indicator_y: f32,
     frames: [Visual; 3],
+    /// Softens the desktop's icons under a plate that the wallpaper draws: it
+    /// lies beneath them, and their names would shine through the Dock.
+    haze: Option<(SpriteVisual, CompositionRoundedRectangleGeometry)>,
+    /// The wallpaper draws the plate: ours is out of sight.
+    living: Cell<bool>,
+    /// The plate in the window, as last placed.
+    plate: Cell<Rect>,
     outline: CompositionRoundedRectangleGeometry,
     rim_geometry: CompositionRoundedRectangleGeometry,
     bevel: Option<(CompositionRoundedRectangleGeometry, f32)>,
@@ -1673,6 +1680,25 @@ impl Scene {
     /// (fullscreen hide and reveal) and may not draw another frame on an idle dock.
     pub fn set_shimmer_visible(&self, visible: bool) -> Result<()> {
         apply_shimmer(self.shimmer.as_ref(), visible)
+    }
+
+    /// Whether the living wallpaper draws the plate instead of the compositor.
+    pub fn set_living(&self, living: bool) -> Result<()> {
+        if self.living.replace(living) != living {
+            for frame in &self.frames {
+                frame.SetIsVisible(!living)?;
+            }
+            if let Some((haze, _)) = &self.haze {
+                haze.SetIsVisible(living)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The plate in the window's coordinates, as last placed, and how round
+    /// its corners are.
+    pub fn plate(&self) -> (Rect, f32) {
+        (self.plate.get(), self.height * 0.36)
     }
 
     /// Where the slot is drawn now, along the dock, in dock coordinates.
@@ -1734,6 +1760,17 @@ impl Scene {
         }
         layers.InsertAtTop(&glass)?;
         layers.InsertAtTop(&rim)?;
+        let haze = if theme.has_backdrop() && !veluna_shell::performance::light() {
+            let visual = c.CreateSpriteVisual()?;
+            visual.SetBrush(&c.CreateHostBackdropBrush()?)?;
+            let shape = c.CreateRoundedRectangleGeometry()?;
+            visual.SetClip(&c.CreateGeometricClipWithGeometry(&shape)?)?;
+            visual.SetIsVisible(false)?;
+            layers.InsertAtTop(&visual)?;
+            Some((visual, shape))
+        } else {
+            None
+        };
 
         // Children are placed in window coordinates through `frame`.
         let content = c.CreateContainerVisual()?;
@@ -1844,6 +1881,14 @@ impl Scene {
             indicator_size,
             indicator_y: indicator_y(layout.height, scale),
             frames: [shadow_host.cast()?, glass.cast()?, rim.cast()?],
+            haze,
+            living: Cell::new(false),
+            plate: Cell::new(Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 0.0,
+            }),
             outline,
             rim_geometry,
             bevel,
@@ -2050,11 +2095,22 @@ impl Scene {
             width: fit(state.right - state.left),
             height: self.height,
         });
+        self.plate.set(plate);
         let size = v2(plate.width, plate.height);
         let offset = v3(plate.x, plate.y);
         for frame in &self.frames {
             frame.SetSize(size)?;
             frame.SetOffset(offset)?;
+        }
+        if let Some((haze, shape)) = &self.haze {
+            // Inside the bright edge, which stays the wallpaper's.
+            let inset = self.stroke * 4.0;
+            let size = v2((size.X - inset * 2.0).max(0.0), (size.Y - inset * 2.0).max(0.0));
+            let radius = (self.height * 0.36 - inset).max(0.0);
+            haze.SetOffset(v3(plate.x + inset, plate.y + inset))?;
+            haze.SetSize(size)?;
+            shape.SetSize(size)?;
+            shape.SetCornerRadius(v2(radius, radius))?;
         }
         self.outline.SetSize(size)?;
         self.rim_geometry

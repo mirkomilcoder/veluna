@@ -14,6 +14,7 @@ use windows::{
             Shell::{
                 IShellItem, IShellItem2, IShellItemImageFactory, SHCreateItemFromParsingName,
                 SHCreateStreamOnFileEx, SHDefExtractIconW, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
+                SIIGBF_THUMBNAILONLY,
             },
             WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO},
         },
@@ -337,6 +338,24 @@ pub fn thumbnail(path: &str, size: u32) -> Option<IconImage> {
         )
     };
     read_pixels(&bitmap).map(|image| centred_square(&image))
+}
+
+/// Only what Windows shows of the file itself, in its own shape: a photo, a
+/// film's frame, a first page. `None` where it has just an icon.
+#[must_use]
+pub fn own_picture(path: &str, size: u32) -> Option<IconImage> {
+    let side = size as i32;
+    // SAFETY: As in `thumbnail`.
+    let bitmap = unsafe {
+        let factory: IShellItemImageFactory =
+            SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
+        OwnedBitmap(
+            factory
+                .GetImage(SIZE { cx: side, cy: side }, SIIGBF_THUMBNAILONLY)
+                .ok()?,
+        )
+    };
+    read_pixels(&bitmap)
 }
 
 /// `image` in the middle of a transparent square as large as its longer side.

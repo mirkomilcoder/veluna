@@ -596,6 +596,76 @@ pub fn shows_through(image: &IconImage, glyph: &Glyph, style: Style) -> bool {
     Clear::under(&mut pixels, width, glyph.tiled) != Clear::Covered
 }
 
+/// An app's own logo, as it is, on `plate`: a tile of glass drawn already.
+/// A logo that is a tile of its own stands on the glass as a smaller one, so
+/// that every app has the same frame of glass around it.
+#[must_use]
+pub fn on_glass(
+    mut plate: IconImage,
+    image: &IconImage,
+    glyph: &Glyph,
+    scale_percent: u32,
+) -> IconImage {
+    let side = plate.width;
+    let size = side as f32;
+    let tile = size * (1.0 - 2.0 * inset_for(scale_percent));
+    let fraction = if glyph.tiled { 0.72 } else { COLOR_ART * 0.93 } * inner_art_factor(scale_percent);
+    let [left, top, right, bottom] = glyph.bounds;
+    let (art_width, art_height) = ((right - left) as f32, (bottom - top) as f32);
+    let scale = tile * fraction / art_width.max(art_height);
+    let width = ((art_width * scale).round() as usize).max(1);
+    let height = ((art_height * scale).round() as usize).max(1);
+    let mut pixels = resize(image, glyph, width, height);
+    let mut dark = false;
+    if glyph.tiled {
+        // Square corners would look cut out of paper on the glass.
+        let (wide, tall) = (width as f32 / 2.0, height as f32 / 2.0);
+        let round = wide.min(tall) * 0.46;
+        for (at, pixel) in pixels.iter_mut().enumerate() {
+            let x = ((at % width) as f32 + 0.5 - wide).abs() - wide + round;
+            let y = ((at / width) as f32 + 0.5 - tall).abs() - tall + round;
+            let out = x.max(0.0).hypot(y.max(0.0)) + x.max(y).min(0.0) - round;
+            let cover = (0.5 - out).clamp(0.0, 1.0);
+            *pixel = pixel.map(|value| value * cover);
+        }
+    } else {
+        // Black art would be lost on dark glass: the glass turns milky.
+        dark = Clear::under(&mut pixels.clone(), width, false) == Clear::Milk;
+    }
+    let art = Art {
+        pixels,
+        width,
+        height,
+        left: (i64::from(side) - width as i64) / 2,
+        top: (i64::from(side) - height as i64) / 2,
+    };
+    let lift = (size * 0.022).round().max(1.0) as i64;
+    let spread = (size * 0.014).round().max(1.0) as i64;
+    for y in 0..side {
+        for x in 0..side {
+            let under = &mut plate.bgra[((y * side + x) * 4) as usize..][..4];
+            if under[3] == 0 {
+                continue;
+            }
+            let ink = art.at(i64::from(x), i64::from(y));
+            let cover = f32::from(under[3]) / 255.0;
+            let shade = if ink[3] < 1.0 {
+                1.0 - 0.46 * art.shade(i64::from(x), i64::from(y), lift, spread)
+            } else {
+                1.0
+            };
+            for (at, channel) in [(2, 0), (1, 1), (0, 2)] {
+                let mut glass = f32::from(under[at]) / 255.0 / cover;
+                if dark {
+                    glass += (0.93 - glass) * 0.72;
+                }
+                under[at] = to_byte((ink[channel] + glass * shade * (1.0 - ink[3])) * cover);
+            }
+        }
+    }
+    plate
+}
+
 /// A small tile of `color` for a menu row, premultiplied.
 pub fn swatch(color: [u8; 3], side: u32) -> IconImage {
     let size = side as f32;
@@ -1557,5 +1627,34 @@ mod tests {
         assert!(opaque_pixels(&at_100) < opaque_pixels(&large));
         assert!(colored_pixels(&small) < colored_pixels(&at_100));
         assert!(colored_pixels(&at_100) < colored_pixels(&large));
+    }
+
+    #[test]
+    fn a_logo_on_glass_keeps_its_colours_and_the_glass_its_edge() {
+        let plate = |side: u32| IconImage {
+            width: side,
+            height: side,
+            bgra: (0..side * side)
+                .flat_map(|at| {
+                    let edge = at % side == 0 || at / side == 0;
+                    if edge { [0, 0, 0, 0] } else { [60, 30, 20, 255] }
+                })
+                .collect(),
+        };
+        // A red square that fills its picture: a tile of its own.
+        let red = IconImage {
+            width: 64,
+            height: 64,
+            bgra: [0, 0, 255, 255].repeat(64 * 64),
+        };
+        let glyph = Glyph::measure(&red).unwrap_or_else(|| panic!("no art"));
+        assert!(glyph.tiled);
+        let done = on_glass(plate(100), &red, &glyph, 100);
+        let at = |x: usize, y: usize| &done.bgra[(y * 100 + x) * 4..][..4];
+        assert_eq!(at(50, 50), [0, 0, 255, 255]);
+        assert_eq!(at(0, 50), [0; 4], "nothing outside the glass");
+        assert_eq!(at(6, 50)[..3], [60, 30, 20], "glass all around the logo");
+        // Its corner is round: glass there, in the logo's shadow.
+        assert!(at(19, 19)[2] < 60);
     }
 }

@@ -15,7 +15,7 @@ use windows::{UI::Composition::VisualCollection, core::Interface};
 use windows_numerics::{Vector2, Vector3};
 
 use super::{
-    Act, BLUE, ControlPanel, Entrance, GEAR, List, PAD, Painter, SPACE, Side, content_size, glyph, text,
+    Act, ControlPanel, Entrance, GEAR, List, PAD, Painter, SPACE, Side, content_size, glyph, text,
 };
 use crate::{
     gfx::{Gfx, Ink},
@@ -23,16 +23,19 @@ use crate::{
     strings::language,
 };
 
-pub(super) const WIDTH: f32 = 352.0;
+pub(super) const WIDTH: f32 = super::WIDTH;
 const TALLEST: f32 = 780.0;
-const LEAST: f32 = 420.0;
+const LEAST: f32 = 440.0;
 
-const HEAD: f32 = 46.0;
-const WEEKDAYS: f32 = 20.0;
-const DAY: f32 = 29.0;
-const CALENDAR: f32 = HEAD + WEEKDAYS + DAY * 6.0 + 10.0;
+const HEAD: f32 = 58.0;
+const SHEET_HEAD: f32 = 48.0;
+const WEEKDAYS: f32 = 26.0;
+const DAY: f32 = 34.0;
+const CALENDAR: f32 = HEAD + WEEKDAYS + DAY * 6.0 + 12.0;
 
 const EDGE: f32 = 10.0;
+/// From the glass to the days.
+const SIDE: f32 = 16.0;
 const BETWEEN: f32 = 8.0;
 const ICON: f32 = 34.0;
 /// Where a card's text starts, and how wide it may be.
@@ -144,7 +147,7 @@ const MONTHS: [&str; 12] = [
     "Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr",
     "Noyabr", "Dekabr",
 ];
-const DAYS: [&str; 7] = ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"];
+const DAYS: [&str; 7] = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"];
 
 /// Names of days and months are in the panel's language, not in the one of
 /// Windows' regional format. Windows' own Uzbek names are not used: they are
@@ -236,9 +239,9 @@ impl ControlPanel {
     fn sheet_height(&self) -> f32 {
         let room = self.place.size.1 - CALENDAR - SPACE;
         if self.notices.cards.is_empty() {
-            HEAD + EMPTY
+            SHEET_HEAD + EMPTY
         } else {
-            (HEAD + self.notices.list_height() + 2.0).min(room)
+            (SHEET_HEAD + self.notices.list_height() + 2.0).min(room)
         }
     }
 
@@ -254,8 +257,8 @@ impl ControlPanel {
     pub(super) fn notice_tiles(&self) -> Vec<(f32, f32, f32, f32, f32)> {
         let base = self.base();
         vec![
-            (0.0, base, WIDTH, CALENDAR, 28.0),
-            (0.0, base + CALENDAR + SPACE, WIDTH, self.sheet_height(), 28.0),
+            (0.0, base, WIDTH, CALENDAR, 30.0),
+            (0.0, base + CALENDAR + SPACE, WIDTH, self.sheet_height(), 26.0),
         ]
     }
 
@@ -294,8 +297,9 @@ impl ControlPanel {
     pub(super) fn draw_notices(&mut self, p: &mut Painter) -> Result<()> {
         let base = self.base();
         self.draw_calendar(p, base)?;
+        p.on(1);
         let top = base + CALENDAR + SPACE;
-        let middle = top + HEAD / 2.0 + 1.0;
+        let middle = top + SHEET_HEAD / 2.0 + 1.0;
         let gear = WIDTH - PAD - 13.0;
         p.hit(Act::NoticeSettings, gear - 13.0, middle - 13.0, 26.0, 26.0, 13.0)?;
         if let Some(hit) = p.hits.last_mut() {
@@ -304,7 +308,7 @@ impl ControlPanel {
         p.symbol(GEAR, gear, middle, 14.0, p.ink(), 0.9)?;
         let mut room = gear - 20.0 - PAD;
         if self.notices.cards.is_empty() {
-            p.centered(text::NO_NOTICES(), WIDTH / 2.0, top + HEAD + 20.0, 13.0, WIDTH - PAD * 2.0)?;
+            p.centered(text::NO_NOTICES(), WIDTH / 2.0, top + SHEET_HEAD + 20.0, 13.0, WIDTH - PAD * 2.0)?;
         } else {
             let label = text::CLEAR();
             let width = p.gfx.text_width(label, p.scale, 12.0)? / p.scale + 24.0;
@@ -313,7 +317,7 @@ impl ControlPanel {
             p.hit(Act::ClearAll, left, middle - 13.0, width, 26.0, 13.0)?;
             p.centered(label, left + width / 2.0, middle, 12.0, width)?;
             room = left - 8.0 - PAD;
-            self.draw_cards(p, top + HEAD, top + self.sheet_height())?;
+            self.draw_cards(p, top + SHEET_HEAD, top + self.sheet_height())?;
         }
         p.label(text::NOTICES(), PAD, middle, 15.0, true, room)
     }
@@ -332,7 +336,7 @@ impl ControlPanel {
         let shape = c.CreateRoundedRectangleGeometry()?;
         shape.SetOffset(Vector2::new(0.0, -p.px(60.0)))?;
         shape.SetSize(Vector2::new(p.px(WIDTH), p.px(height) + p.px(60.0)))?;
-        shape.SetCornerRadius(Vector2::new(p.px(28.0), p.px(28.0)))?;
+        shape.SetCornerRadius(Vector2::new(p.px(26.0), p.px(26.0)))?;
         sheet.SetClip(&c.CreateGeometricClipWithGeometry(&shape)?)?;
         let content = c.CreateContainerVisual()?;
         sheet.Children()?.InsertAtTop(&content)?;
@@ -371,8 +375,8 @@ impl ControlPanel {
     fn draw_calendar(&self, p: &mut Painter, top: f32) -> Result<()> {
         let (year, month) = self.notices.month;
         let (this_year, this_month, this_day) = today();
-        let middle = top + HEAD / 2.0 + 1.0;
-        p.label(&month_title((year, month)), PAD, middle, 15.0, true, WIDTH - PAD * 2.0 - 96.0)?;
+        let middle = top + HEAD / 2.0 + 3.0;
+        p.label(&month_title((year, month)), 20.0, middle, 21.0, true, WIDTH - PAD * 2.0 - 104.0)?;
         // Previous, today, next.
         for (offset, act) in [(70.0, Act::Month(-1)), (41.0, Act::Today), (13.0, Act::Month(1))] {
             let x = WIDTH - PAD - offset;
@@ -387,13 +391,13 @@ impl ControlPanel {
             }
         }
         let first = system::first_weekday();
-        let cell = (WIDTH - EDGE * 2.0) / 7.0;
-        let center = |column: usize| EDGE + cell * (column as f32 + 0.5);
+        let cell = (WIDTH - SIDE * 2.0) / 7.0;
+        let center = |column: usize| SIDE + cell * (column as f32 + 0.5);
         for column in 0..7 {
             let name = weekday(first + column as u32);
-            let label = p.gfx.text_brush_sized(&name, p.scale, 11.0, true, p.ink())?;
+            let label = p.gfx.text_brush_sized(&name, p.scale, 13.0, false, p.ink())?;
             p.brush(&label, center(column) - label.width / p.scale / 2.0, top + HEAD + WEEKDAYS / 2.0 - 1.0)?
-                .SetOpacity(0.62)?;
+                .SetOpacity(0.72)?;
         }
         for (index, (day, ours)) in page((year, month), first).into_iter().enumerate() {
             let column = index % 7;
@@ -401,10 +405,10 @@ impl ControlPanel {
             let y = top + HEAD + WEEKDAYS + DAY * ((index / 7) as f32 + 0.5);
             let now = ours && (year, month, day) == (this_year, this_month, this_day);
             if now {
-                p.rounded(x - 13.0, y - 13.0, 26.0, 26.0, 13.0, BLUE)?;
+                p.rounded(x - 16.0, y - 16.0, 32.0, 32.0, 16.0, super::rgba(217, 224, 239, 255))?;
             }
-            let ink = if now { Ink::Light } else { p.ink() };
-            let label = p.gfx.text_brush_sized(&day.to_string(), p.scale, 13.0, now, ink)?;
+            let ink = if now { Ink::Dark } else { p.ink() };
+            let label = p.gfx.text_brush_sized(&day.to_string(), p.scale, 14.0, now, ink)?;
             let weekend = (first + column as u32) % 7 >= 5;
             let opacity = match (now, ours, weekend) {
                 (true, ..) => 1.0,
@@ -480,6 +484,6 @@ mod tests {
     fn the_panel_fits_small_and_large_screens() {
         assert_eq!(size(2000.0).1, TALLEST);
         assert_eq!(size(600.4).1, 600.0);
-        assert!(size(200.0).1 - CALENDAR - SPACE > HEAD + EMPTY);
+        assert!(size(200.0).1 - CALENDAR - SPACE > SHEET_HEAD + EMPTY);
     }
 }

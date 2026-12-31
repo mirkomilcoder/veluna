@@ -6,7 +6,7 @@ use veluna_core::frame::DockEdge;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 
 use super::App;
-use crate::control_panel::{ControlPanel, Event, FULL, Page, Place, Side, notices, tray_size};
+use crate::control_panel::{ControlPanel, Event, Page, Place, Side, full, notices, tray_size};
 
 /// The screen that shows `anchor`.
 fn screen_of(anchor: RECT) -> RECT {
@@ -45,7 +45,7 @@ impl App {
             self.close_control_panel();
         }
         let tray = match page {
-            Page::Tray => veluna_shell::tray_icons::hidden().unwrap_or_default(),
+            Page::Tray | Page::Main => veluna_shell::tray_icons::hidden().unwrap_or_default(),
             _ => Vec::new(),
         };
         self.close_card_popups();
@@ -64,7 +64,7 @@ impl App {
             size: match page {
                 Page::Tray => tray_size(tray.len()),
                 Page::Notices => notices::size(room),
-                _ => FULL,
+                _ => full(room),
             },
         };
         let media = self.menubar.as_ref().and_then(|bar| bar.media_watch());

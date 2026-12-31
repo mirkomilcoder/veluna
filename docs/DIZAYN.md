@@ -20,6 +20,25 @@ Muallif talabi. Har bir ish shu ro'yxat bilan boshlanadi va shu bilan tugaydi.
 - Eski kompyuterda ham silliq: og'ir effekt o'zi yengiliga o'tadi yoki o'chadi.
 - Ko'rinmayotgan narsa ishlamaydi: na chizish, na taymer.
 
+## Namuna
+
+Muallif tasdiqlagan ikki sahifa: "Jonli muhit" (tepa panel, orol, boshqaruv
+markazi, taqvim) va "To'liq Veluna" (ish stoli, dock, ikonkalar). O'lcham, rang
+va harakat shulardan raqamma-raqam olinadi, chamalab emas.
+
+- Shishani jonli fonning o'zi chizadi (`glass_board`, `ipak.hlsl: panes`).
+- Shisha doim to'q: fonning yorug' joyini o'zi xiralashtiradi, yozuv oq.
+- Papka, savat, sozlama kabi standart belgilar shisha, rangi fondan. Telegram,
+  Chrome, Excel kabi ilovalar o'z logosida, faqat orqasi shisha.
+- Ochiladigan panel bo'laklarga bo'lingan: har biri alohida tushadi, bosilganda
+  ozgina cho'kadi (`control_panel.rs: fall, sink`). Yoqilgan narsa bitta ko'k.
+- Belgilash: jonli fonda shisha varaq (`Slot::Choice`), ostida fon yuraveradi.
+- Sozlamalar: har sahifa jonli rasm bilan boshlanadi (`Stage.tsx`), keyin bir
+  necha asosiy sozlama, qolgani nomi ortida yig'ilgan (`Fold`). Uzun izoh "?"
+  ortida. Sahifa belgilari bitta shishadan, har biriga rang berilmaydi.
+- Hey Veluna: ekran chetida nur yo'q. Tepadagi orol silliq tushadi, ishini
+  qiladi va yig'iladi.
+
 ## Tugatgandan keyin
 
 1. Yana qattiq tanqid qil: rasmda va haqiqiy Windowsda.

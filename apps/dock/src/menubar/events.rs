@@ -702,7 +702,8 @@ impl MenuBar {
 
     /// The wallpaper behind the bar has been read.
     pub fn wall_read(&mut self, gfx: &Gfx) -> Result<()> {
-        if self.wall.take() {
+        let living = self.look.as_ref().is_some_and(|look| look.living);
+        if self.wall.take() || self.mirror.is_none() && living != crate::glass_board::draws() {
             self.refresh(gfx)?;
         }
         Ok(())
@@ -721,6 +722,7 @@ impl MenuBar {
                     self.keep_wall(look.screen, look.scale, false);
                     let (wall, light) = self.own_glass(look.tint);
                     look.wall = wall;
+                    look.living = false;
                     // Without its own glass it is as light as Windows' look,
                     // not as another display's glass.
                     look.light = light.unwrap_or_else(|| {
@@ -766,8 +768,15 @@ impl MenuBar {
         self.sync_input_timer(shown, input.is_some());
         self.keep_wall(monitor.screen, monitor.scale, false);
         let (wall, light) = self.own_glass(tint);
+        let living = shown
+            && !self.auto_hide
+            && !self.hide_setting
+            && !self.smart
+            && appearance.glass.is_translucent()
+            && crate::glass_board::draws();
         let look = Look {
             wall,
+            living,
             tray: self
                 .tray
                 .as_ref()
@@ -783,9 +792,11 @@ impl MenuBar {
             screen: monitor.screen,
             scale: monitor.scale,
             material: appearance.material,
-            light: light.unwrap_or_else(|| {
-                tint.map_or(appearance.light, veluna_shell::sample::is_light)
-            }),
+            // The living glass is always dark enough for white signs.
+            light: !living
+                && light.unwrap_or_else(|| {
+                    tint.map_or(appearance.light, veluna_shell::sample::is_light)
+                }),
             glass: appearance.glass,
             tint,
             app_name: self.app_name.clone(),

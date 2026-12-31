@@ -147,7 +147,7 @@ fn a_frame_shows_silk_and_the_mark() -> Result<()> {
     let mut painter = Painter::new(hidden(size)?, size, 0.75)?;
     let colors = Palette::of(veluna_config::WallpaperWorld::Day, 20.5);
     let look = |painter: &Painter, scene: &Scene| -> Result<Vec<u8>> {
-        painter.draw(scene)?;
+        painter.draw(scene, &Panes::default(), [0.5; 2])?;
         taken(painter)
     };
     let with = look(&painter, &Scene::settled(colors, 10.0))?;
@@ -161,7 +161,7 @@ fn a_frame_shows_silk_and_the_mark() -> Result<()> {
     // The front half of the V is pearl; without it the dark silk is there.
     assert!(middle(&with, 280, 185) > middle(&without, 280, 185) + 60);
     // The still is that picture, only smaller.
-    painter.draw(&Scene::settled(colors, 10.0))?;
+    painter.draw(&Scene::settled(colors, 10.0), &Panes::default(), [0.5; 2])?;
     let still = painter.still()?;
     assert_eq!((still.width, still.height), size);
     let brightness = |sum: u64, count: usize| sum / count as u64;
@@ -210,7 +210,7 @@ fn wallpaper_tour() -> Result<()> {
         ("binafsha", World::Violet, 20.0, 70.0),
         ("kumush", World::Silver, 20.0, 60.0),
     ] {
-        painter.draw(&Scene::settled(Palette::of(world, hour), time))?;
+        painter.draw(&Scene::settled(Palette::of(world, hour), time), &Panes::default(), [0.5; 2])?;
         let file = std::fs::File::create(folder.join(format!("fon-{name}.png")))?;
         let mut encoder = png::Encoder::new(file, size.0, size.1);
         encoder.set_color(png::ColorType::Rgb);
@@ -231,12 +231,12 @@ fn cost() -> Result<()> {
         // A window has one swap chain at a time: the last painter is gone.
         let painter = Painter::new(window, (1920, 1080), fineness)?;
         for _ in 0..10 {
-            painter.draw(&scene)?;
+            painter.draw(&scene, &Panes::default(), [0.5; 2])?;
         }
         taken(&painter)?;
         let start = Instant::now();
         for _ in 0..60 {
-            painter.draw(&scene)?;
+            painter.draw(&scene, &Panes::default(), [0.5; 2])?;
         }
         taken(&painter)?;
         println!(

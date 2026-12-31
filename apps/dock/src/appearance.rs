@@ -63,15 +63,47 @@ fn look_of(choice: Appearance) -> Look {
 /// The dock's look, and its menus' and panels'.
 #[must_use]
 pub fn current() -> Look {
-    look_of(decode(CHOICE.load(Ordering::Relaxed)))
+    let choice = decode(CHOICE.load(Ordering::Relaxed));
+    over_living(choice, look_of(choice))
+}
+
+/// The dock's choice, or the menu bar's own.
+fn chosen(menu_bar: bool) -> Appearance {
+    let own = menu_bar.then(|| decode_menu_bar(MENU_BAR_CHOICE.load(Ordering::Relaxed)));
+    own.flatten()
+        .unwrap_or_else(|| decode(CHOICE.load(Ordering::Relaxed)))
+}
+
+/// What the living wallpaper's glass is like in the theme chosen: how soft
+/// what is behind it gets, and how much shade (above zero) or light (below)
+/// there is in it. The theme is seen on the glass itself, not only in menus.
+#[must_use]
+pub fn living_glass(menu_bar: bool) -> (f32, f32) {
+    match chosen(menu_bar) {
+        Appearance::Auto | Appearance::LiquidGlass => (3.0, 0.0),
+        Appearance::Frosted => (14.0, -0.18),
+        Appearance::Clear => (1.0, -0.42),
+        Appearance::Dark => (6.0, 0.55),
+        Appearance::Light => (9.0, -0.72),
+    }
 }
 
 /// The menu bar's look, and its menus' and panels': its own theme, or the
 /// dock's.
 #[must_use]
 pub fn menu_bar() -> Look {
-    let dock = decode(CHOICE.load(Ordering::Relaxed));
-    look_of(decode_menu_bar(MENU_BAR_CHOICE.load(Ordering::Relaxed)).unwrap_or(dock))
+    let choice = chosen(true);
+    over_living(choice, look_of(choice))
+}
+
+/// The look of what lies on the living wallpaper's glass, which is always dark
+/// enough for white signs, whatever Windows' own theme is: menus and popups
+/// are of one piece with it. Only who asked for light ones gets them.
+fn over_living(choice: Appearance, look: Look) -> Look {
+    Look {
+        light: look.light && (choice == Appearance::Light || !crate::glass_board::draws()),
+        ..look
+    }
 }
 
 /// Whether the dock's menus and labels are drawn light, with dark content.

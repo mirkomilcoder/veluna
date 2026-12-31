@@ -18,10 +18,10 @@ fn tour() -> Result<()> {
     };
     let middle = (screen.left + screen.right) / 2;
     let area = RECT {
-        left: middle - (240.0 * scale) as i32,
-        right: middle + (240.0 * scale) as i32,
+        left: middle - (270.0 * scale) as i32,
+        right: middle + (270.0 * scale) as i32,
         top: screen.top,
-        bottom: screen.top + (250.0 * scale) as i32,
+        bottom: screen.top + (350.0 * scale) as i32,
     };
     let place = Place {
         bar,
@@ -55,6 +55,27 @@ fn tour() -> Result<()> {
         settle(Duration::from_millis(550));
         shoot_area(area, &format!("o{}", index + 1))?;
     }
+    // What happened on the PC, in two lines each.
+    use veluna_shell::happenings::Happening;
+    for (index, happening) in [
+        Happening::Copied("Ertaga soat 10:00 da uchrashamizmi?".into()),
+        Happening::CopiedFiles("hisobot.xlsx".into(), 3),
+        Happening::Downloaded("C:\\Downloads\\Veluna-0.4.5.exe".into()),
+        Happening::Screenshot("C:\\Pictures\\Ekran 1.png".into()),
+        Happening::Drive("KINGSTON".into(), "E:\\".into()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        island.hear(&gfx, vec![happening])?;
+        settle(Duration::from_millis(700));
+        shoot_area(area, &format!("n{}", index + 1))?;
+    }
+    island.hear(&gfx, vec![Happening::Downloading(true)])?;
+    island.rest(&gfx)?;
+    settle(Duration::from_millis(700));
+    shoot_area(area, "n6-yuklanmoqda")?;
+    island.hear(&gfx, vec![Happening::Downloading(false)])?;
     // The bar puts itself on top; the island comes back right in front of it.
     let cover = Overlay::new(&gfx, w!("Veluna Bar"))?;
     // Whichever of the two comes first from the top of all windows.
@@ -112,10 +133,23 @@ fn tour() -> Result<()> {
     assert_eq!(island.offered(), None);
     island.rest(&gfx)?;
     settle(Duration::from_millis(500));
-    island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;
+    // The day's first word comes down and goes back by itself.
+    island.say(&gfx, super::hello::Hello::now())?;
+    settle(Duration::from_millis(1_400));
+    shoot_area(area, "o12-salom")?;
+    island.handle(&gfx, Event::Timer(BACK))?;
+    settle(Duration::from_millis(500));
+    // A click asks; the right button opens the card.
+    let outcome = island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;
+    assert_eq!(outcome, Outcome::Ask);
+    island.handle(&gfx, Event::Menu(CANVAS * scale / 2.0, 10.0))?;
     settle(Duration::from_millis(700));
     shoot_area(area, "p1-karta")?;
-    let (_, (left, top, width, height)) = island.hits[2];
+    let (_, (left, top, width, height)) = *island
+        .hits
+        .iter()
+        .find(|(hit, _)| *hit == Hit::Start(15))
+        .ok_or_else(|| anyhow::anyhow!("no minutes"))?;
     let from = ((CANVAS - CARD.0) * scale / 2.0).round();
     island.handle(&gfx, Event::Click(from + left + width / 2.0, TOP * scale + top + height / 2.0))?;
     settle(Duration::from_millis(1100));
@@ -138,7 +172,7 @@ fn tour() -> Result<()> {
         Ok(())
     };
     press(&mut island, Quick::Awake)?;
-    assert!(island.awake);
+    assert!(veluna_shell::arrange::awake());
     settle(Duration::from_millis(300));
     shoot_area(area, "p4-uyqusiz")?;
     island.ends = None;
@@ -146,7 +180,7 @@ fn tour() -> Result<()> {
     settle(Duration::from_millis(900));
     shoot_area(area, "p5-uyqusiz-kichik")?;
     press(&mut island, Quick::Awake)?;
-    assert!(!island.awake);
+    assert!(!veluna_shell::arrange::awake());
     press(&mut island, Quick::Breath)?;
     assert_eq!(island.scene, Scene::Breath);
     settle(Duration::from_millis(700));

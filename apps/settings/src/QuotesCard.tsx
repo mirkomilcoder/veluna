@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Config, QuoteChange } from "./config";
-import { Card, Row, Segmented, SubRow, Toggle } from "./controls";
+import { Fold, Row, Segmented, SubRow, Toggle } from "./controls";
 import type { Texts } from "./i18n";
 
 /** The dock keeps as many phrases, and as much of each (`MAX_QUOTES`). */
@@ -30,7 +30,7 @@ const turnOn = (t: Texts, config: Config, patch: Partial<Config>): Partial<Confi
 export function QuotesCard({ t, config, update }: QuotesProps) {
   const on = config.menuBarQuote ?? false;
   return (
-    <Card title={t.quotes}>
+    <Fold title={t.quotes} about={[t.quotesShow, t.quotesList]}>
       <Row label={t.quotesShow} hint={t.quotesShowHint}>
         <Toggle
           label={t.quotesShow}
@@ -39,7 +39,7 @@ export function QuotesCard({ t, config, update }: QuotesProps) {
         />
       </Row>
       <QuoteOptions t={t} config={config} update={update} on={on} />
-    </Card>
+    </Fold>
   );
 }
 

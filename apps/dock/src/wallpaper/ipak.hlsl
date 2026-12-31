@@ -134,16 +134,12 @@ float3 grain(float3 c, float2 at) {
 
 float4 plain(float4 at : SV_Position) : SV_Target { return float4(grain(behind(at.xy, 0), at.xy), 1); }
 
-float4 glass(float4 at : SV_Position) : SV_Target {
-    float2 p = at.xy, q = (p - mark.xy) / mark.z;
+// The V at one point of the screen: its colour, and how much of it is there.
+// `slant` is how far its face turns away: 1 at an edge.
+float4 mark3d(float2 p, out float slant) {
+    float2 q = (p - mark.xy) / mark.z;
     q.y = -q.y;
-    float3 under = behind(p, 0);
-    float2 shade = halves(q - float2(.10, -.20));
-    float close = min(shade.x, shade.y), shown = pointer.z, unit = pointer.w;
-    float2 rim = saturate((float2(1.75, 1.45) - abs(q)) / .2);
-    float fade = rim.x * rim.y;
-    under *= 1 - .42 * shown * fade * (1 - smoothstep(-.12, .42, close));
-    under += blurred(p, 40 * unit) * shown * fade * .22 * exp(-pow((close - .02) / .16, 2));
+    float unit = pointer.w;
     float3x3 m = float3x3(turn[0].xyz, turn[1].xyz, turn[2].xyz);
     float3 from = mul(float3(q * 1.16, 3.4), m), way = mul(normalize(float3(-q * .055, -1)), m);
     float t = 2.6, least = 9, best = t, pixel = 1.2 / mark.z;
@@ -157,6 +153,8 @@ float4 glass(float4 at : SV_Position) : SV_Target {
         if (t > 4.6) break;
     }
     float covered = hit ? 1 : 1 - smoothstep(0, pixel * 1.6, least);
+    slant = hit || least < pixel * 3 ? 1 : 0;
+    float3 c = 0;
     [branch] if (covered > .001) {
         float3 h = from + way * (hit ? t : best);
         d = solid(h);
@@ -164,6 +162,7 @@ float4 glass(float4 at : SV_Position) : SV_Target {
         float3 n = mul(m, normalize(e.xyy * solid(h + e.xyy).x + e.yyx * solid(h + e.yyx).x
             + e.yxy * solid(h + e.yxy).x + e.xxx * solid(h + e.xxx).x));
         float facing = saturate(n.z);
+        slant = hit ? 1 - facing : 1;
         float3 r = reflect(float3(0, 0, -1), n);
         float2 bend = float2(-n.x, n.y) * (.30 + .55 * pow(1 - facing, .7)) * mark.z;
         float3 through = float3(blurred(p + bend * .94, 5 * unit).r, blurred(p + bend, 5 * unit).g, blurred(p + bend * 1.07, 5 * unit).b);
@@ -171,14 +170,153 @@ float4 glass(float4 at : SV_Position) : SV_Target {
         float light = saturate(dot(n, normalize(float3(-.45, .7, .6))));
         float3 pearl = lerp(float3(.60, .66, .80), 1, front) * (.40 + .80 * light)
             + warm.rgb * warm.rgb * .35 * saturate(dot(n, normalize(float3(.9, -.25, .35))));
-        float3 c = lerp(through * 1.30 + .05, pearl, lerp(.34, .66, front));
+        c = lerp(through * 1.30 + .05, pearl, lerp(.34, .66, front));
         if (d.y > .5) c *= lerp(.34, 1, smoothstep(-.02, .26, halves(h.xy + float2(-.05, .03)).x));
-        c = lerp(c, studio(r), mirror * .85) + studio(r) * .13;
+        // At the very edge a mirror would show the dark behind the studio as a
+        // black line round the V: there it takes the light of the silk instead.
+        float3 seen = lerp(studio(r), max(studio(r), through * 1.15 + .16), smoothstep(.62, .12, facing));
+        c = lerp(c, seen, mirror * .85) + studio(r) * .13;
         c += pow(saturate(dot(r, normalize(float3(-.5, .75, .55)))), 60);
         float2 own = halves(h.xy);
         float edge = 1 - smoothstep(0, .05, abs((d.y < .5 ? own.x : own.y) + .028));
         c += edge * (.10 + .34 * saturate(dot(n.xy, float2(-.5, .85))));
-        under = lerp(under, c, covered * shown);
     }
-    return float4(grain(under, p), 1);
+    return float4(saturate(c), covered);
+}
+
+float4 glass(float4 at : SV_Position) : SV_Target {
+    float2 p = at.xy, q = (p - mark.xy) / mark.z;
+    q.y = -q.y;
+    float3 under = behind(p, 0);
+    float2 shade = halves(q - float2(.10, -.20));
+    float close = min(shade.x, shade.y), shown = pointer.z, unit = pointer.w;
+    float2 rim = saturate((float2(1.75, 1.45) - abs(q)) / .2);
+    float fade = rim.x * rim.y;
+    under *= 1 - .42 * shown * fade * (1 - smoothstep(-.12, .42, close));
+    under += blurred(p, 40 * unit) * shown * fade * .22 * exp(-pow((close - .02) / .16, 2));
+    float slant;
+    float4 v = mark3d(p, slant);
+    float3 c = lerp(under, v.rgb, v.a);
+    // Where it turns away the light on it changes within a pixel: one look per
+    // pixel would show steps and dark dots there. Six more smooth them, and
+    // only there, so the flat parts cost what they did.
+    [branch] if (slant > .42) {
+        [loop] for (int i = 0; i < 6; i++) {
+            // Evenly on a ring, turned so that no two share a row or a column.
+            float a = i * 1.0472 + .26;
+            float2 off = float2(cos(a), sin(a)) * .46;
+            float other;
+            v = mark3d(p + off, other);
+            c += lerp(under, v.rgb, v.a);
+        }
+        c /= 7;
+    }
+    return float4(grain(lerp(under, c, shown), p), 1);
+}
+
+// The glass of the menu bar, the island and the Dock. It is drawn here, by the
+// picture that lies behind it, so the silk truly bends in its edges, the
+// island's light falls on the silk, and drops that come close flow together.
+// Lengths are in the design's pixels: `state.x` screen pixels make one.
+cbuffer Panes : register(b1) {
+    float4 box[8];   // middle and half size
+    float4 look[8];  // roundness, frost, blackness, how much of it shows
+    float4 glow;     // the island's light, and how strong it is
+    float4 state;    // unit, seconds, how far drops reach for each other, how many
+    float4 lamp;     // the pointer, which draws the rims' light a little; see `below`
+};
+// How far `p` is from a box, below zero inside, and which way is out.
+float3 away(float2 p, float4 b, float round) {
+    float2 k = p - b.xy, a = abs(k) - b.zw + round, g = float2(k.x < 0 ? -1 : 1, k.y < 0 ? -1 : 1);
+    float d = length(max(a, 0)) + min(max(a.x, a.y), 0) - round;
+    float2 n = a.x > 0 && a.y > 0 ? normalize(a) * g : a.x > a.y ? float2(g.x, 0) : float2(0, g.y);
+    return float3(d, n);
+}
+// What the glass lies on: the silk, or the whole finished picture where the V
+// is under it. `lamp.z`: how many of its pixels make one of the screen.
+float3 below(float2 p, float level) {
+    float2 size;
+    cloth.GetDimensions(size.x, size.y);
+    return cloth.SampleLevel(even, p * lamp.z / size, level).rgb;
+}
+float3 frosted(float2 p, float reach) {
+    float level = max(0, log2(reach * lamp.z * .62));
+    float3 c = below(p, level) * 2;
+    for (int i = 0; i < 10; i++) {
+        float a = i * 2.39996;
+        c += below(p + float2(cos(a), sin(a)) * sqrt((i + .7) / 10) * reach, level);
+    }
+    return c / 12;
+}
+float4 panes(float4 at : SV_Position) : SV_Target {
+    float unit = state.x;
+    float2 p = at.xy / unit;
+    float d = 1e4, fall = 1e4, lit = 1e4, wide = 1, middle = 0, tall = 1;
+    float2 n = float2(0, 1);
+    float3 kind = 0;
+    float veil = 1e4, seen = 0;
+    [loop] for (int i = 0; i < (int)state.w; i++) {
+        [branch] if (look[i].w > .004) {
+            float4 b = box[i];
+            float3 one = away(p, b, look[i].x);
+            // What chooses icons is no glass: a sheet of light on the silk.
+            [branch] if (look[i].z < -.95) { veil = one.x; seen = look[i].w; continue; }
+            float reach = max(state.z, .01);
+            float h = d > 1e3 ? 1 : saturate(.5 + .5 * (d - one.x) / reach);
+            d = lerp(d, one.x, h) - reach * h * (1 - h);
+            n = lerp(n, one.yz, h);
+            kind = lerp(kind, look[i].yzw, h);
+            wide = lerp(wide, min(b.z, b.w), h);
+            middle = lerp(middle, b.y, h);
+            tall = lerp(tall, b.w, h);
+            if (i < 2) lit = min(lit, one.x);
+            fall = min(fall, away(p - float2(0, 6), b, look[i].x).x + (1 - look[i].w) * 40);
+        }
+    }
+    float3 c = below(at.xy, 0);
+    c *= 1 - .30 * max(exp(-max(fall, 0) / 21) - .03, 0);
+    float far = max(lit, 0);
+    c += glow.rgb * glow.w * max(exp(-far / 46) * .26 + exp(-far / 9) * .20 - .016, 0);
+    [branch] if (veil < 26) {
+        // It has no edge and no line: it swells inwards from nothing, and is
+        // brightest at the hand that spreads it.
+        float inside = smoothstep(20, -34, veil);
+        float2 hand = p - lamp.xy;
+        float far = dot(hand, hand), near = exp(-far / 7000), wide = exp(-far / 90000);
+        float3 tint = lerp(float3(.52, .60, 1), max(c, .02) / max(max(c.r, max(c.g, c.b)), .02), .45);
+        float light = inside * (.085 + .115 * wide + .20 * near) * seen;
+        c = 1 - (1 - c) * (1 - tint * light * 1.25);
+        c += tint * light * .35;
+    }
+    [branch] if (d < 1.5) {
+        n = normalize(n + 1e-5);
+        // Black glass for the island; the sheet that chooses icons has light in it.
+        float dark = saturate(kind.y), light = saturate(-kind.y);
+        // Thick and round at the edge, flat inside: it bends most where it ends.
+        float edge = min(18, wide * .96), m = pow(1 - saturate(-d / edge), 2.6);
+        float2 from = (p - n * m * lerp(24, 12, light)) * unit, apart = n * m * 4 * unit;
+        float frost = max(kind.x, 1);
+        float3 r = frosted(from, frost * unit);
+        r.r = lerp(r.r, frosted(from - apart, frost * .6 * unit).r, m);
+        r.b = lerp(r.b, frosted(from + apart, frost * .6 * unit).b, m);
+        float bright = dot(r, float3(.3, .6, .1));
+        r = max(lerp(bright.xxx, r, 1.34), 0);
+        // Bright silk is held down, so that white text reads over any of it.
+        // Lit a little from above, as a drop of water is.
+        float above = saturate(.5 - (p.y - middle) / max(tall, 1) * .5);
+        r = lerp(r * (1 - .44 * smoothstep(.22, .80, bright)) * .80 + float3(.040, .042, .056) * (.55 + .75 * above),
+            r * 1.02 + float3(.052, .060, .086), light);
+        r = lerp(r, float3(.006, .007, .011) + glow.rgb * glow.w * .05 * m, dark * .985 * smoothstep(-.5, 5, -d));
+        float2 to = normalize(lerp(float2(-.45, -.89), normalize(lamp.xy - p + .01), .30));
+        // No drawn line: light gathers where the edge turns to it and to the far
+        // side, and fades between, softer than a pixel on both sides.
+        float f = dot(n, to), high = pow(max(f, 0), 2.2), low = pow(max(-f, 0), 3);
+        float rim = exp(-pow((d + .85) / .62, 2)), bloom = exp(-max(-d - .8, 0) / 2.6);
+        float3 rimmed = lerp(1, 1 + glow.rgb * glow.w * .6, dark);
+        float shine = (rim * .46 + bloom * .15) * high + (rim * .26 + bloom * .08) * low + rim * .055;
+        r += rimmed * shine * lerp(1, .55, dark) + rimmed * rim * light * .13 + glow.rgb * glow.w * m * dark * .18;
+        c = lerp(c, r, saturate(.5 - d * unit) * kind.z);
+    }
+    // The finished picture has its grain already.
+    return float4(lamp.w > .5 ? c : grain(c, at.xy), 1);
 }

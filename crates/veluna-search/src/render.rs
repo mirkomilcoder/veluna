@@ -45,6 +45,7 @@ use crate::strings::Strings;
 use crate::surface::Surface;
 use crate::textfield::TextField;
 use veluna_shell::icons::IconImage;
+use veluna_shell::living_icons::{Sheet, Sign, shared};
 use veluna_shell::tiles;
 
 /// All sizes are in device independent pixels.
@@ -344,6 +345,8 @@ pub struct Renderer {
     /// Icons uploaded to `surface`'s device.
     bitmaps: HashMap<String, ID2D1Bitmap>,
     icons: HashMap<String, Icon>,
+    /// The living wallpaper's glass, as the Dock last wrote it, and when.
+    sheet: Option<(std::time::SystemTime, Sheet)>,
     /// The laid out text of the current definition.
     blocks: Vec<Block>,
     /// Cached chip rectangles keyed by their static label slices.
@@ -410,6 +413,7 @@ impl Renderer {
                 surface: None,
                 bitmaps: HashMap::new(),
                 icons: HashMap::new(),
+                sheet: None,
                 blocks: Vec::new(),
                 chip_cache: (Vec::new(), Vec::new()),
                 page: None,
@@ -564,6 +568,19 @@ impl Renderer {
         self.icons.retain(|key, _| stays(key));
     }
 
+    /// The glass of the icons follows the living wallpaper's: read again when
+    /// the Dock wrote another, let go of when the wallpaper does not live.
+    pub fn follow_glass(&mut self, living: bool) {
+        let written = shared()
+            .filter(|_| living)
+            .and_then(|path| Some((std::fs::metadata(&path).ok()?.modified().ok()?, path)));
+        if self.sheet.as_ref().map(|(at, _)| at) == written.as_ref().map(|(at, _)| at) {
+            return;
+        }
+        self.sheet = written.and_then(|(at, path)| Some((at, Sheet::read(&std::fs::read(path).ok()?)?)));
+        self.bitmaps.retain(|key, _| !key.starts_with("Glass|"));
+    }
+
     pub fn clear_icons(&mut self) {
         self.icons.clear();
         self.bitmaps.clear();
@@ -626,6 +643,7 @@ impl Renderer {
             dwrite: &self.dwrite,
             formats: &self.formats,
             icons: &self.icons,
+            sheet: self.sheet.as_ref().map(|(_, sheet)| sheet),
             blocks: &self.blocks,
             look: view.look,
         };
@@ -706,6 +724,7 @@ struct Paints<'a> {
     dwrite: &'a IDWriteFactory,
     formats: &'a Formats,
     icons: &'a HashMap<String, Icon>,
+    sheet: Option<&'a Sheet>,
     blocks: &'a [Block],
     look: Look,
 }
@@ -729,6 +748,7 @@ impl Paints<'_> {
             dwrite: self.dwrite,
             formats: self.formats,
             icons: self.icons,
+            sheet: self.sheet,
             blocks: self.blocks,
             palette: Palette::new(&self.look),
             look: self.look,
@@ -859,6 +879,7 @@ struct Painter<'a> {
     dwrite: &'a IDWriteFactory,
     formats: &'a Formats,
     icons: &'a HashMap<String, Icon>,
+    sheet: Option<&'a Sheet>,
     blocks: &'a [Block],
     palette: Palette,
     look: Look,
@@ -1201,7 +1222,13 @@ impl Painter<'_> {
                     bgra: icon.pixels.clone(),
                 };
                 let glyph = tiles::Glyph::measure(&image)?;
-                Some(tiles::compose(&image, &glyph, side, None, style))
+                Some(match self.sheet.filter(|_| style == tiles::Style::Glass) {
+                    Some(sheet) => match Sign::of(key) {
+                        Some(sign) => sheet.sign(sign, side, 100),
+                        None => sheet.logo(key, &image, &glyph, side, 100),
+                    },
+                    None => tiles::compose(&image, &glyph, side, None, style),
+                })
             });
             let (width, height, pixels) = match &composed {
                 Some(image) => (image.width, image.height, &image.bgra),

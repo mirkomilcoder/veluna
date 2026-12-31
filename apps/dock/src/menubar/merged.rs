@@ -71,6 +71,15 @@ fn predominant(image: &IconImage) -> Option<[f32; 3]> {
     (total > 0.0).then(|| sum.map(|channel| channel / total))
 }
 
+/// The artwork's colour as a light: as bright as it can be, from 0 to 1.
+pub(super) fn vivid(artwork: Option<&IconImage>, fallback: Option<[f32; 3]>) -> [f32; 3] {
+    let color = artwork.and_then(predominant).or(fallback).unwrap_or([255.0, 102.0, 43.0]);
+    let most = color.into_iter().fold(1.0_f32, f32::max);
+    let least = color.into_iter().fold(255.0_f32, f32::min);
+    // Purer than the cover: a grey light would only wash the silk out.
+    color.map(|channel| ((channel - least * 0.6) / (most - least * 0.6).max(1.0)).clamp(0.0, 1.0))
+}
+
 /// The popup's colour: the artwork's (or generated gradient cover's) colour,
 /// dark enough for light text, or pale enough for dark text in the light theme.
 pub(super) fn tint_of(

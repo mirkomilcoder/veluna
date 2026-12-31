@@ -254,7 +254,8 @@ impl App {
         let appearance_changed = config.appearance != self.config.appearance
             || config.menu_bar_appearance != self.config.menu_bar_appearance;
         self.stop_mascot();
-        if config.language != self.config.language {
+        let language_changed = config.language != self.config.language;
+        if language_changed {
             strings::set_language(config.language);
             // Labels are drawn text: redraw them in the new language.
             self.assets_for = None;
@@ -288,7 +289,17 @@ impl App {
             && config.mascot_always_visible
             && !(self.config.mascot && self.config.mascot_always_visible);
         self.config = config;
-        self.sync_dock_shimmer()?;
+        // One part that fails (a display just unplugged, a graphics device
+        // lost) must not keep the rest of the settings from taking effect:
+        // each is tried, and what went wrong is told at the end.
+        let mut failed = Ok(());
+        let mut tried = |part: &str, done: Result<()>| {
+            if let Err(error) = done {
+                veluna_shell::log::line(&format!("settings, {part}: {error:#}"));
+                failed = Err(error);
+            }
+        };
+        tried("shimmer", self.sync_dock_shimmer());
         if search_changed {
             crate::search_worker::sync(self.config.search.enabled);
         }
@@ -304,31 +315,37 @@ impl App {
         self.sync_break_timer();
         self.sync_taskband();
         if workspaces_changed {
-            self.sync()?;
+            tried("windows", self.sync());
         }
         self.apply_menu_bar_setting();
         self.watch_win_key();
+        self.watch_peek_keys();
         self.watch_switch_keys();
-        self.update_menu_bar_app()?;
+        tried("app name", self.update_menu_bar_app());
         self.calm_windows();
+        if language_changed && let Some(live) = &mut self.live {
+            tried("island", live.redraw(&self.gfx));
+        }
         if appearance_changed {
-            self.recover_dock_backdrops()?;
+            tried("backdrops", self.recover_dock_backdrops());
         } else {
-            self.refresh()?;
+            tried("dock", self.refresh());
         }
         self.sync_thumbnails();
         if follow_changed || self.config.menu_bar_dim_inactive {
             // Turned on: dims the other displays' bars at once. Turned off:
             // brightens them.
             self.follow_focus();
-            self.update_fullscreen()?;
+            tried("full screen", self.update_fullscreen());
         }
         if hiding_changed {
             // refresh has recomputed overlap for the new policy and geometry.
-            self.hide_if_unused()?;
+            tried("hiding", self.hide_if_unused());
         }
-        self.sync_badge_visuals()?;
-        self.render()
+        tried("badges", self.sync_badge_visuals());
+        tried("picture", self.render());
+        self.schedule_bar_tint();
+        failed
     }
 
     /// Migrates any legacy `shell:AppsFolder\Microsoft.Windows.Explorer` pin
@@ -381,6 +398,7 @@ impl App {
             island_hover_expand: self.config.menu_bar_island_hover_expand,
             music_visualizer: self.config.menu_bar_music_visualizer,
             notifications: self.config.menu_bar_notifications,
+            extras: self.config.menu_bar_extras,
             system_monitor: self.config.menu_bar_system_monitor,
             circle: self.config.menu_bar_circle,
             circle_menu: self.config.menu_bar_circle_menu,

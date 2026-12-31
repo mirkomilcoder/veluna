@@ -9,10 +9,39 @@ use crate::{
     overlay::Event,
 };
 
+/// There is something to `happenings::take`.
+pub(super) const HAPPENED: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 59;
+
 impl App {
+    pub(super) fn on_happenings(&mut self) -> Result<()> {
+        let happenings = veluna_shell::happenings::take();
+        let gfx = self.gfx.clone();
+        match &mut self.live {
+            Some(live) => live.hear(&gfx, happenings),
+            None => Ok(()),
+        }
+    }
+
     /// After every event: compares the bar's last readings, asks nothing.
     pub(super) fn sync_live(&mut self) -> Result<()> {
+        if self.config.live_wallpaper {
+            crate::glass_board::listen(super::lifecycle::main_window());
+        }
         self.wallpaper.keep(self.config.live_wallpaper);
+        // The wallpaper began or ended, or its light turned into another: the
+        // bar, the Dock and the icons go with it.
+        static SEEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+        let seen = usize::from(crate::glass_board::draws())
+            | crate::living_tiles::look(&self.config).map_or(0, |look| look + 1) << 1;
+        // Costs nothing while the look is the same.
+        veluna_shell::folder_look::keep(crate::living_tiles::folder(&self.config));
+        if SEEN.swap(seen, std::sync::atomic::Ordering::Relaxed) != seen {
+            let gfx = self.gfx.clone();
+            if let Some(bar) = &mut self.menubar {
+                bar.wall_read(&gfx)?;
+            }
+            self.glass_changed()?;
+        }
         crate::desktop_menu::set_enabled(self.config.desktop_menu, super::lifecycle::main_window());
         let seen = self
             .menubar
@@ -21,6 +50,11 @@ impl App {
             .and_then(crate::menubar::MenuBar::live_reading);
         // Windows' own volume flyout stands in while ours cannot be seen.
         veluna_shell::osd::take_over(seen.as_ref().is_some_and(|(place, _)| place.visible));
+        veluna_shell::happenings::listen(
+            super::lifecycle::main_window().0 as isize,
+            HAPPENED,
+            seen.is_some() && self.config.menu_bar_island_news,
+        );
         let Some((place, reading)) = seen else {
             self.live = None;
             return Ok(());
@@ -59,6 +93,8 @@ impl App {
             Outcome::Stay => {}
             Outcome::Gone => self.live = None,
             Outcome::Install => crate::update::install(),
+            Outcome::Ask => crate::search_worker::open(),
+            Outcome::Open(target) => crate::live::news::open(target),
         }
         Ok(true)
     }

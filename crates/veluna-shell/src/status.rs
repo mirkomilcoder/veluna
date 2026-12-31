@@ -22,7 +22,7 @@ use windows::{
                 IAudioEndpointVolumeCallback_Impl,
             },
             IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl,
-            MMDeviceEnumerator, eConsole, eRender,
+            MMDeviceEnumerator, eConsole, eCapture, eRender,
         },
         System::{
             Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
@@ -223,6 +223,36 @@ impl IMMNotificationClient_Impl for DeviceChanged_Impl {
     fn OnPropertyValueChanged(&self, _id: &PCWSTR, _key: &PROPERTYKEY) -> Result<()> {
         Ok(())
     }
+}
+
+/// The volume control of the default microphone.
+fn microphone_volume() -> Option<IAudioEndpointVolume> {
+    // SAFETY: COM is initialized on the calling thread; both are released here.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        enumerator
+            .GetDefaultAudioEndpoint(eCapture, eConsole)
+            .ok()?
+            .Activate(CLSCTX_ALL, None)
+            .ok()
+    }
+}
+
+/// Whether the microphone hears, or `None` without one.
+#[must_use]
+pub fn microphone() -> Option<bool> {
+    // SAFETY: A plain query on a live COM object.
+    unsafe { microphone_volume()?.GetMute() }
+        .ok()
+        .map(|muted| !muted.as_bool())
+}
+
+/// Lets every program hear the microphone, or none.
+#[must_use]
+pub fn set_microphone(on: bool) -> bool {
+    // SAFETY: The event context is optional.
+    microphone_volume().is_some_and(|volume| unsafe { volume.SetMute(!on, std::ptr::null()) }.is_ok())
 }
 
 /// The default speakers' volume, followed across device changes.
@@ -623,7 +653,8 @@ pub fn privacy() -> Privacy {
 
 /// File names, in lower case, of the desktop programs that use the microphone
 /// or camera now.
-pub(crate) fn listening() -> Vec<String> {
+#[must_use]
+pub fn listening() -> Vec<String> {
     let mut names = programs_using("microphone");
     names.extend(programs_using("webcam"));
     names

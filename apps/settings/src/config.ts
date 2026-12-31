@@ -221,8 +221,12 @@ export interface Config {
   desktopMenu?: boolean;
   /** Expand the music or AI usage island automatically on pointer hover. */
   menuBarIslandHoverExpand?: boolean;
+  menuBarIslandNews?: boolean;
   /** A bell at the right end of the menu bar that opens the notification center. */
   menuBarNotifications: boolean;
+  menuBarExtras?: boolean;
+  glassFolders?: boolean;
+  quickLook?: boolean;
   /** What the clock opens (an app, shortcut or URI); null for the notification center. */
   menuBarClockTarget: string | null;
   accessoryBattery: boolean;

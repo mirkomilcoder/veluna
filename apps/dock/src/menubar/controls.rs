@@ -239,7 +239,10 @@ impl MenuBar {
             && self
                 .zones
                 .iter()
-                .any(|(left, right, action)| *action == Action::Sound && x >= *left && x < *right);
+                .any(|(left, right, action)| {
+                    // The calm bar's sound is part of the control center's button.
+                    matches!(action, Action::Sound | Action::QuickSettings) && x >= *left && x < *right
+                });
         let on_panel = self.panel == Some(Island::Volume)
             && y >= bar
             && x >= self.panel_span.left

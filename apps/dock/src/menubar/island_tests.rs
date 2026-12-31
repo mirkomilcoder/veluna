@@ -2010,8 +2010,8 @@ fn bubble_layout_aligns_to_right_status_edge_and_stays_compact() {
         left: long_music.left,
         right: long_usage.right,
     };
-    let short_panel = bubble_panel_span(short_bubble, 1920.0, 360.0);
-    let long_panel = bubble_panel_span(long_bubble, 1920.0, 360.0);
+    let short_panel = bubble_panel_span(short_bubble, 1920.0, 400.0);
+    let long_panel = bubble_panel_span(long_bubble, 1920.0, 400.0);
     assert_eq!(short_panel.left, long_panel.left);
     assert_eq!(short_panel.right, long_panel.right);
 }

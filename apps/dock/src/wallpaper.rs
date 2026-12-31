@@ -51,10 +51,14 @@ use windows::{
     core::{BOOL, Interface, Owned, PCSTR, s, w},
 };
 
+mod panes;
 mod scene;
 pub mod still;
 
+use panes::Panes;
 use scene::{Palette, Scene};
+
+use crate::glass_board::{Board, Glass, SLOTS};
 
 pub const FLAG: &str = "--wallpaper";
 const SHADER: &[u8] = include_bytes!("wallpaper/ipak.hlsl");
@@ -100,9 +104,14 @@ struct Painter {
     silk: ID3D11PixelShader,
     plain: ID3D11PixelShader,
     glass: ID3D11PixelShader,
+    panes: ID3D11PixelShader,
+    pieces: ID3D11Buffer,
     outline: ID3D11ShaderResourceView,
     even: ID3D11SamplerState,
     cloth: Cloth,
+    /// The finished picture, for glass that lies over the V. Made when the
+    /// first such glass comes.
+    finished: std::cell::OnceCell<(ID3D11Texture2D, ID3D11ShaderResourceView)>,
     /// Asks the card how long a frame took: whether the clock held, and its
     /// readings before and after. Asked again once it has answered.
     clock: [ID3D11Query; 3],
@@ -205,17 +214,20 @@ impl Painter {
             let mut view = None;
             let buffer: ID3D11Texture2D = swap.GetBuffer(0)?;
             device.CreateRenderTargetView(&buffer, None, Some(&mut view))?;
-            let mut constants = None;
-            device.CreateBuffer(
-                &D3D11_BUFFER_DESC {
-                    ByteWidth: size_of::<scene::Constants>() as u32,
-                    Usage: D3D11_USAGE_DEFAULT,
-                    BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
-                    ..Default::default()
-                },
-                None,
-                Some(&mut constants),
-            )?;
+            let numbers = |size: usize| -> Result<ID3D11Buffer> {
+                let mut buffer = None;
+                device.CreateBuffer(
+                    &D3D11_BUFFER_DESC {
+                        ByteWidth: size as u32,
+                        Usage: D3D11_USAGE_DEFAULT,
+                        BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
+                        ..Default::default()
+                    },
+                    None,
+                    Some(&mut buffer),
+                )?;
+                buffer.context("no constants")
+            };
             let vertex = |entry| -> Result<ID3D11VertexShader> {
                 let mut shader = None;
                 device.CreateVertexShader(
@@ -280,11 +292,14 @@ impl Painter {
                 silk: pixel(s!("silk"))?,
                 plain: pixel(s!("plain"))?,
                 glass: pixel(s!("glass"))?,
+                panes: pixel(s!("panes"))?,
+                pieces: numbers(size_of::<panes::Constants>())?,
                 outline: Self::outline(&device)?,
                 cloth: Self::cloth(&device, size, fineness)?,
+                finished: std::cell::OnceCell::new(),
                 even: even.context("no sampler")?,
                 view: view.context("no view")?,
-                constants: constants.context("no constants")?,
+                constants: numbers(size_of::<scene::Constants>())?,
                 context,
                 swap,
                 device,
@@ -369,13 +384,48 @@ impl Painter {
         }
     }
 
+    /// A copy of the screen's picture with smaller ones for the blur.
+    fn finished(&self) -> Result<&(ID3D11Texture2D, ID3D11ShaderResourceView)> {
+        if let Some(made) = self.finished.get() {
+            return Ok(made);
+        }
+        // SAFETY: Resources of this device, described by values that live here.
+        let made = unsafe {
+            let (mut picture, mut seen) = (None, None);
+            self.device.CreateTexture2D(
+                &D3D11_TEXTURE2D_DESC {
+                    Width: self.size.0,
+                    Height: self.size.1,
+                    // Down to a sixteenth: no frost here asks for less.
+                    MipLevels: 5,
+                    ArraySize: 1,
+                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+                    MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+                    ..Default::default()
+                },
+                None,
+                Some(&mut picture),
+            )?;
+            let picture = picture.context("no copy")?;
+            self.device.CreateShaderResourceView(&picture, None, Some(&mut seen))?;
+            (picture, seen.context("no copy")?)
+        };
+        Ok(self.finished.get_or_init(|| made))
+    }
+
     /// Draws the silk finer or coarser from now on.
     fn weave(&mut self, fineness: f32) -> Result<()> {
         self.cloth = Self::cloth(&self.device, self.size, fineness)?;
         Ok(())
     }
 
-    fn draw(&self, scene: &Scene) -> Result<()> {
+    fn draw(&self, scene: &Scene, panes: &Panes, pointer: [f32; 2]) -> Result<()> {
         let real = |(width, height): (u32, u32)| [width as f32, height as f32];
         let (screen, cloth) = (real(self.size), real(self.cloth.size));
         let constants = scene.constants(screen, cloth);
@@ -438,27 +488,78 @@ impl Painter {
             context.RSSetScissorRects(Some(&[reach]));
             context.PSSetShader(&self.glass, None);
             context.Draw(3, 0);
+            // Veluna's own glass, only where there is some. Over the V, and the
+            // shade it throws, the glass has to bend them too.
+            let marked = |[left, top, right, bottom]: &[i32; 4]| {
+                constants.pointer[2] > 0.0
+                    && *left < reach.right
+                    && *right > reach.left
+                    && *top < reach.bottom
+                    && *bottom > reach.top
+            };
+            let (over, beside): (Vec<_>, Vec<_>) =
+                panes.regions(self.size).into_iter().partition(marked);
+            if over.is_empty() && beside.is_empty() {
+                return Ok(());
+            }
+            let pointer = [pointer[0] * screen[0], pointer[1] * screen[1]];
+            context.PSSetConstantBuffers(1, Some(&[Some(self.pieces.clone())]));
+            let lay = |regions: Vec<[i32; 4]>, picture: (f32, bool)| {
+                let pieces = panes.constants(pointer, picture);
+                context.UpdateSubresource(
+                    &self.pieces,
+                    0,
+                    None,
+                    (&raw const pieces).cast(),
+                    0,
+                    0,
+                );
+                for [left, top, right, bottom] in regions {
+                    context.RSSetScissorRects(Some(&[RECT { left, top, right, bottom }]));
+                    context.Draw(3, 0);
+                }
+            };
+            context.PSSetShader(&self.panes, None);
+            if !over.is_empty() {
+                // Copied before any glass is laid.
+                let (picture, seen) = self.finished()?;
+                let shown: ID3D11Resource = self.view.GetResource()?;
+                context.PSSetShaderResources(0, Some(&[None]));
+                context.CopySubresourceRegion(picture, 0, 0, 0, 0, &shown, 0, None);
+                context.GenerateMips(seen);
+                context.PSSetShaderResources(0, Some(&[Some(seen.clone())]));
+                lay(over, (1.0, true));
+                context.PSSetShaderResources(0, Some(&[Some(self.cloth.seen.clone())]));
+            }
+            if !beside.is_empty() {
+                lay(beside, (constants.mark[3], false));
+            }
         }
         Ok(())
     }
 
     /// Draws a frame and says how long an earlier one kept the card busy, in
     /// seconds, when it has just learned that.
-    fn draw_timed(&self, scene: &Scene) -> Result<Option<f32>> {
+    fn draw_timed(
+        &self,
+        scene: &Scene,
+        panes: &Panes,
+        pointer: [f32; 2],
+    ) -> Result<Option<f32>> {
         let [held, before, after] = &self.clock;
         if !self.asking.get() {
             // SAFETY: Queries of this device, begun and ended in order.
             unsafe {
                 self.context.Begin(held);
                 self.context.End(before);
-                self.draw(scene)?;
+                self.draw(scene, panes, pointer)?;
                 self.context.End(after);
                 self.context.End(held);
             }
             self.asking.set(true);
             return Ok(None);
         }
-        self.draw(scene)?;
+        self.draw(scene, panes, pointer)?;
         let mut held_for = D3D11_QUERY_DATA_TIMESTAMP_DISJOINT::default();
         let (mut from, mut to) = (0u64, 0u64);
         // SAFETY: Each answer is as large as its query says; asking does not
@@ -528,6 +629,7 @@ impl Runner {
                 return;
             }
             self.child = None;
+            crate::glass_board::alone();
             let lasted = self.started.map_or(Duration::ZERO, |at| at.elapsed());
             self.failed = if lasted < SETTLED { self.failed + 1 } else { 0 };
         }
@@ -537,6 +639,7 @@ impl Runner {
             return;
         }
         self.started = Some(Instant::now());
+        crate::glass_board::ready();
         let child = std::env::current_exe().and_then(|exe| {
             Command::new(exe)
                 .args([FLAG, &std::process::id().to_string()])
@@ -556,6 +659,7 @@ impl Runner {
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
+            crate::glass_board::alone();
             self.started = None;
         }
     }
@@ -624,7 +728,9 @@ fn covered(work: RECT) -> bool {
             let mut class = [0u16; 32];
             let length = GetClassNameW(window, &mut class) as usize;
             let class = String::from_utf16_lossy(&class[..length]);
-            if matches!(class.as_str(), "Progman" | "WorkerW") {
+            // The desktop itself, and Veluna's own sheets of glass over it: the
+            // frame around chosen icons spans every screen and hides nothing.
+            if matches!(class.as_str(), "Progman" | "WorkerW" | "VelunaOverlay") {
                 return true.into();
             }
             let mut cloaked = 0u32;
@@ -741,6 +847,9 @@ pub fn run(dock: u32) -> Result<()> {
     }
     power::set_thread_efficiency(true);
     // SAFETY: Only waited on; closed with this function.
+    let board = Board::open(dock);
+    let owner = dock;
+    // SAFETY: Only waited on; closed with this function.
     let dock = unsafe { Owned::new(OpenProcess(PROCESS_SYNCHRONIZE, false, dock)?) };
     let monitor = system::primary_monitor().context("no screen")?;
     let screen = monitor.screen;
@@ -789,7 +898,8 @@ pub fn run(dock: u32) -> Result<()> {
     let mut wish = Wish::read(None);
     let mut colors = Palette::of(wish.world, hour());
     let mut scene = Scene::new(colors);
-    painter.draw(&scene)?;
+    let mut panes = Panes::default();
+    painter.draw(&scene, &panes, [0.5; 2])?;
     painter.present(0)?;
     // SAFETY: Shown only now that its first frame is there.
     unsafe {
@@ -806,7 +916,21 @@ pub fn run(dock: u32) -> Result<()> {
     // before any window covers the desktop. New colours get theirs as well.
     let mut moved = false;
     let mut still_at = Some(Instant::now() + ARRIVED);
+    // The glass as last written, and by which writing.
+    let mut glass = Glass::default();
+    let mut turn = None;
+    let mut drawn = None;
+    let mut covered_pieces = [false; SLOTS];
     loop {
+        if let Some((now, wanted)) = board.as_ref().and_then(Board::read) {
+            glass = wanted;
+            if turn.replace(now).is_none()
+                && let Some(board) = &board
+            {
+                covered_pieces = over(&glass, screen, owner);
+                board.answer(true, covered_pieces);
+            }
+        }
         let mut message = MSG::default();
         // SAFETY: This thread's own messages.
         unsafe {
@@ -820,6 +944,10 @@ pub fn run(dock: u32) -> Result<()> {
         if looked.elapsed() >= LOOK {
             looked = Instant::now();
             pace_now = pace(refresh).filter(|_| !covered(work));
+            if let Some(board) = &board {
+                covered_pieces = over(&glass, screen, owner);
+                board.answer(true, covered_pieces);
+            }
             // SAFETY: A live handle, not waited on.
             if unsafe { windows::Win32::System::Threading::WaitForSingleObject(*dock, 0) }
                 == WAIT_OBJECT_0
@@ -836,13 +964,24 @@ pub fn run(dock: u32) -> Result<()> {
         }
         let Some(every) = pace_now else {
             if std::mem::take(&mut moved) {
-                painter.draw(&scene)?;
+                // The still is the bare picture: no glass is frozen in it.
+                painter.draw(&scene, &Panes::default(), pointer)?;
                 if let Err(error) = painter.leave_still() {
                     log::line(&format!("jonli fon surati saqlanmadi: {error:#}"));
                 }
             }
-            std::thread::sleep(LOOK);
+            // The silk stands still, the glass over it may not: the Dock
+            // grows under the pointer while a window covers all the rest.
+            let step = last.elapsed().as_secs_f32().min(0.05);
             last = Instant::now();
+            if panes.go(step, &glass.seen(covered_pieces)) || drawn != turn {
+                drawn = turn;
+                painter.draw(&scene, &panes, pointer)?;
+                if !painter.present(1)? {
+                    continue;
+                }
+            }
+            wait(board.as_ref(), LOOK);
             continue;
         };
         // Time stands still with the picture, so it goes on without a jump.
@@ -866,16 +1005,20 @@ pub fn run(dock: u32) -> Result<()> {
         }
         scene.go(step, &colors, pointer);
         moved = true;
-        if let Some(busy) = painter.draw_timed(&scene)?
+        panes.go(step, &glass.seen(covered_pieces));
+        drawn = turn;
+        if let Some(busy) = painter.draw_timed(&scene, &panes, pointer)?
             && let Some(fineness) = weaver.heard(busy, every as f32 / refresh as f32)
         {
             painter.weave(fineness)?;
         }
         if still_at.is_some_and(|at| Instant::now() >= at) {
             still_at = None;
+            painter.draw(&scene, &Panes::default(), pointer)?;
             if let Err(error) = painter.leave_still() {
                 log::line(&format!("jonli fon surati saqlanmadi: {error:#}"));
             }
+            painter.draw(&scene, &panes, pointer)?;
         }
         if painter.present(every)? {
             // Locked, or the screen is off: nobody sees it.
@@ -883,6 +1026,110 @@ pub fn run(dock: u32) -> Result<()> {
             last = Instant::now();
         }
     }
+}
+
+/// Rests until the glass changes, or as long as `most`.
+fn wait(board: Option<&Board>, most: Duration) {
+    match board {
+        // SAFETY: A live event of the board's.
+        Some(board) => unsafe {
+            windows::Win32::System::Threading::WaitForSingleObject(
+                board.wake(),
+                most.as_millis() as u32,
+            );
+        },
+        None => std::thread::sleep(most),
+    }
+}
+
+/// Over which pieces of glass a window lies, other than the dock's own.
+fn over(glass: &Glass, screen: RECT, dock: u32) -> [bool; SLOTS] {
+    struct Search {
+        pieces: [RECT; SLOTS],
+        over: [bool; SLOTS],
+        dock: u32,
+    }
+    unsafe extern "system" fn visit(window: HWND, search: LPARAM) -> BOOL {
+        // SAFETY: `search` points to the caller's variable during the call;
+        // the rest are read-only queries.
+        unsafe {
+            let search = &mut *(search.0 as *mut Search);
+            if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+                return true.into();
+            }
+            let mut area = RECT::default();
+            if GetWindowRect(window, &mut area).is_err() {
+                return true.into();
+            }
+            let meets = |piece: &RECT| {
+                piece.left < piece.right
+                    && area.left < piece.right
+                    && piece.left < area.right
+                    && area.top < piece.bottom
+                    && piece.top < area.bottom
+            };
+            if !search.pieces.iter().any(meets) {
+                return true.into();
+            }
+            // The rest is asked only of the few that are there.
+            let mut process = 0;
+            GetWindowThreadProcessId(window, Some(&mut process));
+            let mut class = [0u16; 32];
+            let length = GetClassNameW(window, &mut class) as usize;
+            let class = String::from_utf16_lossy(&class[..length]);
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(
+                window,
+                DWMWA_CLOAKED,
+                (&raw mut cloaked).cast(),
+                size_of::<u32>() as u32,
+            );
+            let style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
+            if process == search.dock
+                || process == std::process::id()
+                || cloaked != 0
+                || style & WS_EX_TRANSPARENT.0 != 0
+                || matches!(
+                    class.as_str(),
+                    "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+                )
+            {
+                return true.into();
+            }
+            // Without the invisible borders of a window next to it.
+            let _ = DwmGetWindowAttribute(
+                window,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                (&raw mut area).cast(),
+                size_of::<RECT>() as u32,
+            );
+            for (piece, over) in search.pieces.iter().zip(&mut search.over) {
+                *over |= piece.left < piece.right
+                    && area.left < piece.right
+                    && piece.left < area.right
+                    && area.top < piece.bottom
+                    && piece.top < area.bottom;
+            }
+            true.into()
+        }
+    }
+    let mut search = Search {
+        pieces: glass.shapes.map(|shape| RECT {
+            left: screen.left + shape.left as i32,
+            top: screen.top + shape.top as i32,
+            right: screen.left + (shape.left + shape.width) as i32,
+            bottom: screen.top + (shape.top + shape.height) as i32,
+        }),
+        over: [false; SLOTS],
+        dock,
+    };
+    // SAFETY: The callback only uses `search` until the call returns.
+    unsafe {
+        let _ = EnumWindows(Some(visit), LPARAM(&raw mut search as isize));
+    }
+    // It lies on the desktop, under every window it passes.
+    search.over[crate::glass_board::Slot::Choice as usize] = false;
+    search.over
 }
 
 /// What the settings ask of the wallpaper, read again when they are written.

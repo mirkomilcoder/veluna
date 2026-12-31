@@ -118,6 +118,8 @@ pub struct Config {
     /// Veluna's own menu for a right-click on the empty desktop. Off, it is
     /// Windows' menu.
     pub desktop_menu: bool,
+    /// Space on a file in Explorer or on the desktop shows what is in it.
+    pub quick_look: bool,
     pub show_trash: bool,
     pub show_downloads: bool,
     /// Keep Explorer pinned; otherwise it appears only while its windows are open.
@@ -180,6 +182,16 @@ pub struct Config {
     /// it always did; the clock opens notifications either way unless
     /// `menu_bar_clock_target` says otherwise.
     pub menu_bar_notifications: bool,
+    /// Every sign on the right, each on its own: hidden icons, Bluetooth, the
+    /// mouse's battery, the switches. Off, only what is looked at every day
+    /// shows: language, search, sound, network, battery.
+    pub menu_bar_extras: bool,
+    /// The island tells what just happened: something copied, a finished
+    /// download, a screenshot, a drive, a message.
+    pub menu_bar_island_news: bool,
+    /// Folders on the desktop wear a glass icon in the living wallpaper's
+    /// colours. Written into the folders themselves, so only when asked for.
+    pub glass_folders: bool,
     /// What clicking the clock opens: an app, a shortcut, a document or a URI
     /// (e.g. the Clock app or a calendar). `None` keeps the notification
     /// center and calendar, as on the Windows taskbar.
@@ -676,6 +688,7 @@ impl Default for Config {
             start_on_pointer_display: false,
             window_switcher: true,
             desktop_menu: true,
+            quick_look: true,
             show_trash: true,
             show_downloads: true,
             pin_explorer: true,
@@ -700,6 +713,9 @@ impl Default for Config {
             menu_bar_island_style: IslandStyle::Notch,
             menu_bar_island_hover_expand: false,
             menu_bar_notifications: false,
+            menu_bar_extras: false,
+            menu_bar_island_news: true,
+            glass_folders: false,
             menu_bar_system_monitor: false,
             menu_bar_all_displays: true,
             menu_bar_dim_inactive: false,

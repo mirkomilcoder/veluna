@@ -89,6 +89,9 @@ fn battery_act(before: Option<(u8, bool)>, (percent, charging): (u8, bool)) -> O
 pub struct Memory {
     /// The day of the last greeting, `YYYY-MM-DD`.
     pub greeted: Option<String>,
+    /// The day the island last greeted on, counted from 1970.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hello: Option<i64>,
     /// The version that last ran.
     pub version: Option<String>,
 }
@@ -201,6 +204,7 @@ mod tests {
         let seen = Memory {
             greeted: Some("2026-11-25".into()),
             version: Some("0.1.23".into()),
+            ..Memory::default()
         };
         assert_eq!(welcome(&seen, "2026-11-25", "0.1.23"), None);
         assert_eq!(welcome(&seen, "2026-11-26", "0.1.23"), Some(Act::Greeting));
@@ -213,6 +217,7 @@ mod tests {
         let memory = Memory {
             greeted: Some("2026-11-25".into()),
             version: Some("0.1.23".into()),
+            hello: Some(20_000),
         };
         let text = serde_json::to_string(&memory)?;
         assert_eq!(serde_json::from_str::<Memory>(&text)?, memory);

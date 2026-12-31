@@ -401,6 +401,8 @@ pub fn run() -> Result<()> {
             switcher: None,
             overview: None,
             desktop_frame: None,
+            peek: None,
+            peek_keys: None,
             live: None,
             wallpaper: crate::wallpaper::Runner::default(),
             recent: Vec::new(),
@@ -761,6 +763,7 @@ impl App {
         let started = Instant::now();
         self.apply_menu_bar_setting();
         self.watch_win_key();
+        self.watch_peek_keys();
         self.watch_switch_keys();
         // A dock that ended without exiting may have left Start's window on
         // another display.

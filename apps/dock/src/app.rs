@@ -40,6 +40,7 @@ mod input;
 mod lifecycle;
 mod live;
 mod menus;
+mod peek;
 mod mirror_cards;
 mod mirrors;
 mod pin_sync;
@@ -299,6 +300,8 @@ const WEATHER_TIMER: usize = 21;
 const CLOCK_TIMER: usize = 23;
 const BACKDROP_STARTUP_TIMER: usize = 22;
 const TINT_TIMER: usize = 24;
+/// Asks again for settings that came while the dock was busy.
+const CONFIG_TIMER: usize = 38;
 const EDGE_TIMER: usize = 15;
 /// The charger act at most this often, however many times it is plugged.
 const CHARGING_AGAIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
@@ -641,6 +644,8 @@ type IconTiles = (
     crate::tiles::Style,
     u32,
     std::collections::BTreeMap<String, String>,
+    // The living wallpaper's look, while the tiles are of its glass.
+    Option<usize>,
 );
 
 pub(crate) struct MenuRequest {
@@ -1098,6 +1103,8 @@ pub(crate) struct App {
     overview: Option<crate::overview::Overview>,
     /// While icons are chosen by dragging over the desktop.
     desktop_frame: Option<crate::desktop_frame::Frame>,
+    peek: Option<crate::peek::Sheet>,
+    peek_keys: Option<veluna_shell::peek::Keys>,
     live: Option<crate::live::LiveIsland>,
     wallpaper: crate::wallpaper::Runner,
     /// Windows from the last used on (see `note_use`).
