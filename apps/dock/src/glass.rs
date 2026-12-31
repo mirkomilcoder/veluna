@@ -324,11 +324,29 @@ impl Backdrop {
     /// The picture of `tiles`, with their shadows, over nothing.
     pub fn render(&self, tiles: &[Tile], scale: f32) -> IconImage {
         let mut bgra = vec![0u8; self.width * self.height * 4];
-        for tile in tiles {
-            self.shade(tile, scale, &mut bgra);
-        }
-        for tile in tiles {
-            self.fill(tile, scale, &mut bgra);
+        let draw = |first: usize, band: &mut [u8]| {
+            for tile in tiles {
+                self.shade(tile, scale, first, band);
+            }
+            for tile in tiles {
+                self.fill(tile, scale, first, band);
+            }
+        };
+        // Rows do not know of each other: a panel opens as soon as all cores
+        // can make it, a small label on the one that asks.
+        let hands = std::thread::available_parallelism().map_or(1, |count| count.get().min(6));
+        if hands == 1 || self.width * self.height < 60_000 {
+            draw(0, &mut bgra);
+        } else {
+            // Before the work is shared: the tables are made once.
+            let _ = (srgb_table(), lens());
+            let rows = self.height.div_ceil(hands);
+            std::thread::scope(|scope| {
+                for (at, band) in bgra.chunks_mut(rows * self.width * 4).enumerate() {
+                    let draw = &draw;
+                    scope.spawn(move || draw(at * rows, band));
+                }
+            });
         }
         IconImage {
             width: self.width as u32,
@@ -342,7 +360,7 @@ impl Backdrop {
     pub fn raise(&self, tiles: &[Tile], scale: f32, image: &mut IconImage) {
         let glow = if self.light { 0.34 } else { 0.10 };
         for tile in tiles {
-            self.fill(tile, scale, &mut image.bgra);
+            self.fill(tile, scale, 0, &mut image.bgra);
             let (columns, rows) = self.rows(tile, 0.0);
             for y in rows {
                 for x in columns.clone() {
@@ -375,8 +393,14 @@ impl Backdrop {
         )
     }
 
+    /// The part of `rows` that lies in a band of the picture from `first` on.
+    fn within(&self, rows: std::ops::Range<usize>, first: usize, band: &[u8]) -> std::ops::Range<usize> {
+        let end = first + band.len() / (self.width * 4);
+        rows.start.max(first)..rows.end.min(end).max(rows.start.max(first))
+    }
+
     /// A soft shadow that lifts the tile off a light window.
-    fn shade(&self, tile: &Tile, scale: f32, bgra: &mut [u8]) {
+    fn shade(&self, tile: &Tile, scale: f32, first: usize, bgra: &mut [u8]) {
         let reach = 18.0 * scale;
         let strength = if self.light { 0.20 } else { 0.30 };
         let dropped = Tile {
@@ -384,18 +408,18 @@ impl Backdrop {
             ..*tile
         };
         let (columns, rows) = self.rows(&dropped, reach);
-        for y in rows {
+        for y in self.within(rows, first, bgra) {
             for x in columns.clone() {
                 let (distance, ..) = dropped.edge(x as f32 + 0.5, y as f32 + 0.5);
                 let near = (1.0 + distance / reach).clamp(0.0, 1.0);
                 let alpha = (near * near * strength * 255.0) as u8;
-                let shadow = &mut bgra[(y * self.width + x) * 4 + 3];
+                let shadow = &mut bgra[((y - first) * self.width + x) * 4 + 3];
                 *shadow = (*shadow).max(alpha);
             }
         }
     }
 
-    fn fill(&self, tile: &Tile, scale: f32, bgra: &mut [u8]) {
+    fn fill(&self, tile: &Tile, scale: f32, first: usize, bgra: &mut [u8]) {
         let half = tile.width.min(tile.height) / 2.0;
         // The curved part of the glass, and how far it can throw a ray.
         let bevel = (17.0 * scale).min(half * 0.8);
@@ -404,7 +428,7 @@ impl Backdrop {
         let srgb = srgb_table();
         let lens = lens();
         let (columns, rows) = self.rows(tile, 1.0);
-        for y in rows {
+        for y in self.within(rows, first, bgra) {
             // Brighter towards the top, as if lit from above.
             let fall = ((y as f32 - tile.top) / tile.height).clamp(0.0, 1.0);
             let sheen = (1.0 - fall) * (1.0 - fall) * if self.light { 0.16 } else { 0.055 };
@@ -453,7 +477,7 @@ impl Backdrop {
                 for value in &mut color {
                     *value += (1.0 - *value) * light.min(1.0);
                 }
-                let place = (y * self.width + x) * 4;
+                let place = ((y - first) * self.width + x) * 4;
                 let under = f32::from(bgra[place + 3]) / 255.0;
                 for (offset, channel) in [2usize, 1, 0].into_iter().enumerate() {
                     // Over nothing, or over the glass it stands in.
@@ -692,5 +716,27 @@ mod tests {
         let (inside, nx, ny) = TILE.edge(20.0, 45.0);
         assert!(inside.abs() < 0.01 && nx == -1.0 && ny.abs() < 0.01);
         assert!(TILE.edge(20.0, 15.0).0 < -5.0);
+    }
+
+    #[test]
+    fn many_hands_make_the_same_glass() {
+        let (width, height) = (420, 300);
+        let bgrx: Vec<u8> = (0..width * height)
+            .flat_map(|at| [(at % 251) as u8, (at / width) as u8, 90, 255])
+            .collect();
+        let glass = Backdrop::new(&bgrx, width, height, 1.0);
+        let tiles = [
+            Tile { left: 20.0, top: 20.0, width: 180.0, height: 250.0, radius: 32.0 },
+            Tile { left: 210.0, top: 60.0, width: 190.0, height: 76.0, radius: 38.0 },
+        ];
+        let shared = glass.render(&tiles, 1.0).bgra;
+        let mut alone = vec![0; width * height * 4];
+        for tile in &tiles {
+            glass.shade(tile, 1.0, 0, &mut alone);
+        }
+        for tile in &tiles {
+            glass.fill(tile, 1.0, 0, &mut alone);
+        }
+        assert!(shared == alone);
     }
 }
