@@ -328,6 +328,7 @@ export interface Config {
   buddyApiFormat?: ApiFormat;
   buddyApiUrl?: string;
   buddyApiModel?: string;
+  buddyApiHands?: boolean;
   checkUpdates: boolean;
   /** Veluna's silk and glass mark move behind the desktop icons. */
   liveWallpaper?: boolean;

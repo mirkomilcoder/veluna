@@ -7,12 +7,12 @@ use veluna_shell::system::icon_font;
 use windows::System::DispatcherQueueController;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
+    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D1_GRADIENT_STOP,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_PROPERTIES, D2D1_DRAW_TEXT_OPTIONS_CLIP,
     D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_ROUNDED_RECT, ID2D1Bitmap, ID2D1DeviceContext,
-    ID2D1RenderTarget, ID2D1SolidColorBrush,
+    ID2D1RenderTarget, ID2D1SolidColorBrush, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC,
@@ -49,7 +49,7 @@ use veluna_shell::living_icons::{Sheet, Sign, shared};
 use veluna_shell::tiles;
 
 /// All sizes are in device independent pixels.
-pub(crate) const BAR_HEIGHT: f32 = 56.0;
+pub(crate) const BAR_HEIGHT: f32 = 60.0;
 /// The row of category chips under the search bar.
 const CHIPS_HEIGHT: f32 = 36.0;
 const CHIP_HEIGHT: f32 = 22.0;
@@ -57,9 +57,9 @@ const CHIP_LEFT: f32 = 14.0;
 const CHIP_GAP: f32 = 6.0;
 const CHIP_PADDING: f32 = 11.0;
 const HEADER_HEIGHT: f32 = 26.0;
-const ROW_HEIGHT: f32 = 46.0;
+const ROW_HEIGHT: f32 = 48.0;
 const COMPACT_ROW_HEIGHT: f32 = 34.0;
-const BOTTOM_PADDING: f32 = 8.0;
+const BOTTOM_PADDING: f32 = 10.0;
 /// Space under the search bar when there are no section headings.
 const TOP_PADDING: f32 = 2.0;
 pub(crate) const TEXT_LEFT: f32 = 58.0;
@@ -248,7 +248,8 @@ fn tint(material: Material, dark: bool) -> ((u8, u8, u8), f32) {
         // Barely tinted, light content: still enough under the text.
         (Material::Clear, _) => ((22, 22, 26), 0.52),
         (Material::LiquidGlass, false) => ((245, 249, 255), 0.5),
-        (Material::LiquidGlass, true) => ((24, 30, 40), 0.56),
+        // The island's black, with the desktop still behind it.
+        (Material::LiquidGlass, true) => ((12, 14, 26), 0.66),
     }
 }
 
@@ -273,7 +274,8 @@ impl Palette {
             Self {
                 background,
                 rim: color(255, 255, 255, if translucent { 0.2 } else { 0.12 }),
-                highlight: color(r, g, b, 0.36),
+                // Light, not the accent: it only says where one is.
+                highlight: color(255, 255, 255, 0.13),
                 text: color(242, 242, 245, 1.0),
                 // Bright enough over a light wallpaper seen through the glass.
                 muted: color(188, 188, 196, 1.0),
@@ -292,7 +294,7 @@ impl Palette {
                 } else {
                     color(0, 0, 0, 0.12)
                 },
-                highlight: color(r, g, b, 0.18),
+                highlight: color(20, 30, 70, 0.08),
                 text: color(28, 28, 30, 1.0),
                 muted: color(98, 98, 106, 1.0),
                 line: color(0, 0, 0, 0.12),
@@ -320,7 +322,6 @@ struct Formats {
     label: IDWriteTextFormat,
     /// The launcher's section titles.
     section: IDWriteTextFormat,
-    search_glyph: IDWriteTextFormat,
     word: IDWriteTextFormat,
     part: IDWriteTextFormat,
     sense: IDWriteTextFormat,
@@ -381,7 +382,6 @@ impl Renderer {
                 glyph: text(icon_font(), 20.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 label: text(veluna_shell::system::text_font(), 13.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 section: text(veluna_shell::system::text_font(), 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
-                search_glyph: text(icon_font(), 22.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 word: make_paragraph(&dwrite, 20.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?,
                 part: make_paragraph(&dwrite, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?,
                 similar: make_paragraph(&dwrite, 11.5, DWRITE_FONT_WEIGHT_NORMAL, false)?,
@@ -399,9 +399,6 @@ impl Renderer {
                 .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
             formats
                 .glyph
-                .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
-            formats
-                .search_glyph
                 .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
             formats
                 .label
@@ -834,7 +831,7 @@ fn completion(typed: &str, row: &Row, strings: &Strings) -> Option<String> {
         Kind::File => strings.documents,
         Kind::Calculator => strings.calculator,
         Kind::Definition => strings.definition,
-        Kind::Web | Kind::Notice | Kind::FullDefinition | Kind::Url => return None,
+        Kind::Web | Kind::Notice | Kind::FullDefinition | Kind::Url | Kind::Ask => return None,
     };
     let mut name = entry.name.chars();
     let starts = typed.chars().all(|c| {
@@ -870,6 +867,7 @@ fn glyph(kind: Kind) -> &'static str {
         Kind::Web => "\u{E721}",
         Kind::Definition | Kind::FullDefinition => "\u{E82D}",
         Kind::Notice => "\u{E946}",
+        Kind::Ask => "\u{E8BD}",
     }
 }
 
@@ -912,6 +910,87 @@ impl Painter<'_> {
             self.target
                 .surface
                 .FillRoundedRectangle(&rounded, &self.target.brush);
+        }
+    }
+
+    /// Light inside the dark glass, from above, as in the island: the two are
+    /// the same Veluna.
+    fn draw_light(&self) {
+        if !self.look.dark || !self.look.glass.is_translucent() {
+            return;
+        }
+        let width = self.look.width;
+        for (x, reach, (r, g, b), strength) in [
+            (0.10, 0.62, (116, 138, 255), 0.34),
+            (0.96, 0.50, (198, 140, 255), 0.20),
+        ] {
+            // Fading by its square, so that no edge is seen where it ends.
+            let stops = [0.0f32, 0.35, 0.7, 1.0].map(|at| D2D1_GRADIENT_STOP {
+                position: at,
+                color: color(r, g, b, strength * (1.0 - at) * (1.0 - at)),
+            });
+            // SAFETY: Drawing on the surface of the frame in progress; the
+            // stops live for the call that copies them.
+            unsafe {
+                let Ok(stops) = self.target.surface.CreateGradientStopCollection(
+                    &stops,
+                    D2D1_GAMMA_2_2,
+                    D2D1_EXTEND_MODE_CLAMP,
+                ) else {
+                    return;
+                };
+                let about = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    center: Vector2 { X: width * x, Y: -20.0 },
+                    gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+                    radiusX: width * reach,
+                    radiusY: 190.0,
+                };
+                if let Ok(light) = self.target.surface.CreateRadialGradientBrush(&about, None, &stops) {
+                    let area = rect(0.0, 0.0, width, 190.0);
+                    self.target.surface.FillRectangle(&area, &light);
+                }
+            }
+        }
+    }
+
+    /// Veluna's ball at the start of the field: here it is asked.
+    fn draw_ball(&self, x: f32, y: f32, radius: f32) {
+        for (dx, dy, reach, (r, g, b), alpha) in [
+            (0.0, 0.0, 1.0, (178, 160, 255), 1.0),
+            (0.35, -0.40, 0.95, (127, 180, 255), 1.0),
+            (0.50, 0.45, 0.85, (199, 155, 255), 1.0),
+            (-0.45, 0.50, 0.95, (255, 157, 122), 1.0),
+            (-0.55, -0.35, 0.80, (255, 217, 166), 0.9),
+            (-0.30, -0.45, 0.42, (255, 255, 255), 0.95),
+        ] {
+            let stops = [
+                D2D1_GRADIENT_STOP { position: 0.0, color: color(r, g, b, alpha) },
+                D2D1_GRADIENT_STOP { position: 1.0, color: color(r, g, b, if reach >= 1.0 { alpha } else { 0.0 }) },
+            ];
+            // SAFETY: As in `draw_light`.
+            unsafe {
+                let Ok(stops) = self.target.surface.CreateGradientStopCollection(
+                    &stops,
+                    D2D1_GAMMA_2_2,
+                    D2D1_EXTEND_MODE_CLAMP,
+                ) else {
+                    return;
+                };
+                let about = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    center: Vector2 { X: x + dx * radius, Y: y + dy * radius },
+                    gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+                    radiusX: radius * reach * 1.15,
+                    radiusY: radius * reach * 1.15,
+                };
+                if let Ok(light) = self.target.surface.CreateRadialGradientBrush(&about, None, &stops) {
+                    let round = D2D1_ELLIPSE {
+                        point: Vector2 { X: x, Y: y },
+                        radiusX: radius,
+                        radiusY: radius,
+                    };
+                    self.target.surface.FillEllipse(&round, &light);
+                }
+            }
         }
     }
 
@@ -961,6 +1040,7 @@ impl Painter<'_> {
         unsafe {
             self.target.surface.Clear(Some(&self.palette.background));
         }
+        self.draw_light();
         self.draw_rim();
         self.draw_contents(view, chip_areas)
     }
@@ -974,7 +1054,7 @@ impl Painter<'_> {
         }
         let width = self.look.width;
         self.fill(
-            rect(0.0, BAR_HEIGHT - 1.0, width, BAR_HEIGHT),
+            rect(18.0, BAR_HEIGHT - 1.0, width - 18.0, BAR_HEIGHT),
             0.0,
             self.palette.line,
         );
@@ -995,7 +1075,7 @@ impl Painter<'_> {
             if selected && row.entry.kind != Kind::Notice {
                 self.fill(
                     rect(8.0, top, width - 8.0, top + height),
-                    12.0,
+                    15.0,
                     self.palette.highlight,
                 );
             }
@@ -1102,12 +1182,7 @@ impl Painter<'_> {
     }
 
     fn draw_search_bar(&self, view: &View) -> Result<()> {
-        self.text(
-            "\u{E721}",
-            &self.formats.search_glyph,
-            rect(14.0, 0.0, 50.0, BAR_HEIGHT),
-            self.palette.muted,
-        );
+        self.draw_ball(33.0, BAR_HEIGHT / 2.0, 11.5);
         let mut right = self.look.text_right();
         if view.indexing {
             self.text(

@@ -101,6 +101,7 @@ jobs:
         run: |
           pip install pillow
           export PYTHONIOENCODING=utf-8
+          python tools/tugmalar.py target/release/veluna.exe || true
           python tools/sozlamalar.py target/release/veluna.exe natija || true
           python tools/sozlamalar.py target/release/veluna.exe natija-jonli --jonli || true
           cat "$APPDATA/Veluna/veluna.log" "$LOCALAPPDATA/Veluna/veluna.log" 2>/dev/null | tail -60 || true

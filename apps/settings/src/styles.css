@@ -97,7 +97,7 @@ summary:focus-visible {
   border: 1px solid var(--line);
   border-radius: 18px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 4px 16px rgba(0, 0, 0, 0.07);
-  padding: 46px 10px 12px;
+  padding: 14px 10px 12px;
 }
 
 .sidebar nav {
@@ -146,68 +146,38 @@ summary:focus-visible {
   color: var(--text-dim);
 }
 
-.traffic {
+/* Where a hand used to Windows looks for them: minimize, maximize, close. */
+.caption {
   position: absolute;
-  top: 21px;
-  left: 18px;
+  top: 12px;
+  inset-inline-end: 12px;
   z-index: 20;
-  flex-shrink: 0;
   display: flex;
-  gap: 8px;
-  padding: 2px 6px 18px;
+  gap: 2px;
 }
 
-.light {
-  position: relative;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 0.5px solid rgba(0, 0, 0, 0.12);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  cursor: pointer;
-  background-clip: padding-box;
+.caption button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 30px;
+  border-radius: 11px;
+  color: var(--text-dim);
+  transition: background 0.14s ease, color 0.14s ease, transform 0.2s var(--ease);
 }
 
-.light-close {
-  background: #ff5f57;
+.caption button:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
-.light-minimize {
-  background: #febc2e;
+.caption button[data-act="close"]:hover {
+  background: #e5484d;
+  color: #fff;
 }
 
-.light-zoom {
-  background: #28c840;
-}
-
-.light-close:active {
-  background: #d0433d;
-}
-
-.light-minimize:active {
-  background: #d69720;
-}
-
-.light-zoom:active {
-  background: #209e33;
-}
-
-.light-icon {
-  width: 12px;
-  height: 12px;
-  display: block;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-  pointer-events: none;
-}
-
-.traffic:hover .light-icon,
-.light:hover .light-icon,
-.light:focus-visible .light-icon {
-  opacity: 1;
+.caption button:active {
+  transform: scale(0.92);
 }
 
 .nav-item {
@@ -347,6 +317,8 @@ summary:focus-visible {
   align-items: center;
   gap: 12px;
   padding: 18px var(--gutter) 14px;
+  /* The window's own buttons. */
+  padding-inline-end: 144px;
   font-size: 22px;
   font-weight: 700;
   line-height: 1.25;
@@ -1393,8 +1365,7 @@ summary:focus-visible {
   }
 
   .content-title {
-    padding-left: 18px;
-    padding-right: 18px;
+    padding-inline-start: 18px;
   }
 
   .content-body {
@@ -3364,7 +3335,6 @@ summary:focus-visible {
   height: 14px;
 }
 
-.traffic,
 .toggle,
 .slider,
 .preview-screen,

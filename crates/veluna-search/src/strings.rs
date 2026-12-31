@@ -58,6 +58,8 @@ pub const PAGES: [&str; 26] = [
 pub struct Strings {
     /// Shown in the empty search field.
     pub placeholder: &'static str,
+    /// Over the row that asks instead of finding.
+    pub ask: &'static str,
     pub indexing: &'static str,
 
     pub top_hit: &'static str,

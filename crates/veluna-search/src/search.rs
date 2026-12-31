@@ -26,6 +26,8 @@ pub enum Kind {
     FullDefinition,
     /// A message that cannot be opened.
     Notice,
+    /// What was typed, asked of Veluna; its target is the question.
+    Ask,
 }
 
 /// Something that can be searched for and opened.
@@ -109,7 +111,7 @@ impl Entry {
             Kind::Calculator => strings.press_enter_to_copy.into(),
             Kind::Url => strings.open_in_browser.into(),
             Kind::Web => strings.search_the_web.into(),
-            Kind::Definition | Kind::FullDefinition | Kind::Notice => String::new(),
+            Kind::Definition | Kind::FullDefinition | Kind::Notice | Kind::Ask => String::new(),
         }
     }
 }
@@ -508,6 +510,8 @@ pub struct Extras<'a> {
     pub contents: &'a Contents,
     pub max_rows: usize,
     pub strings: &'static Strings,
+    /// Whether what is typed can also be asked of Veluna's AI.
+    pub ask: bool,
 }
 
 /// One line in the result list.
@@ -593,6 +597,25 @@ fn keyword_row(text: &str, keywords: &[SearchKeyword], strings: &Strings) -> Opt
     Some(found)
 }
 
+/// Whether it reads as something said to somebody rather than a name to find:
+/// a question mark, a word that asks or orders, or a whole sentence.
+fn asks(text: &str) -> bool {
+    const WORDS: [&str; 44] = [
+        "nima", "qanday", "qanaqa", "qachon", "qayer", "qayerda", "nega", "nimaga", "kim", "necha", "qancha",
+        "tushuntir", "yozib", "aytib", "maslahat", "tarjima", "как", "что", "почему", "зачем", "когда", "где",
+        "кто", "сколько", "объясни", "напиши", "переведи", "посоветуй", "what", "how", "why", "when", "where",
+        "who", "which", "explain", "write", "translate", "tell", "suggest", "nasıl", "neden", "cómo", "qué",
+    ];
+    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+    text.trim_end().ends_with('?')
+        || words.len() >= 5
+        || words.len() >= 2
+            && words.iter().any(|word| {
+                let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+                WORDS.contains(&word)
+            })
+}
+
 /// `only` narrows an ordinary search to one of the `categories`.
 pub fn search(
     input: &str,
@@ -607,11 +630,28 @@ pub fn search(
         Query::Define(word) => definition_results(word, config, extras),
         Query::Contents(text) => content_results(text, extras),
         Query::General(text) => {
+            let ask = extras.ask && only.is_none() && (asks(text) || text.chars().count() > 2);
+            // Its row takes the place of one other.
+            let extras = &Extras {
+                max_rows: extras.max_rows - usize::from(ask),
+                ..*extras
+            };
             let mut rows = match only {
                 Some(kind) => category_results(text, kind, entries, history, config, extras),
                 None => general_results(text, entries, history, config, extras),
             };
             let query = text.to_lowercase();
+            // A question goes first; anything else can still be asked, after
+            // what was found on this PC.
+            if ask {
+                let at = if asks(text) {
+                    0
+                } else {
+                    let web = rows.iter().rposition(|row| row.entry.kind == Kind::Web);
+                    web.unwrap_or(rows.len())
+                };
+                rows.insert(at, row(extras.strings.ask, Entry::new(Kind::Ask, text, text)));
+            }
             for row in &mut rows {
                 if row.badge.is_none() {
                     row.badge = badge(&query, &row.entry, history);
@@ -954,6 +994,7 @@ mod tests {
             contents,
             max_rows: ROWS,
             strings: &crate::strings::ENGLISH,
+            ask: false,
         };
         let (apps, files) = split(entries);
         let entries = Entries {
@@ -987,6 +1028,34 @@ mod tests {
                 }],
             }],
         }
+    }
+
+    #[test]
+    fn a_question_is_asked_first_and_a_name_is_found_first() {
+        for said in ["ertaga ob-havo qanday bo'ladi", "nima bu?", "how does it work", "переведи это слово", "menga bugungi ish rejasini tuzib ber"] {
+            assert!(asks(said), "{said}");
+        }
+        for name in ["chrome", "hisobot 2026", "visual studio code", "how", "milano kafe"] {
+            assert!(!asks(name), "{name}");
+        }
+        let (apps, files) = (vec![app("Chrome")], Vec::new());
+        let find = |input: &str| {
+            let extras = Extras {
+                definition: None,
+                has_dictionary: false,
+                contents: &Contents::Pending,
+                max_rows: 3,
+                strings: &crate::strings::ENGLISH,
+                ask: true,
+            };
+            let entries = Entries { apps: &apps, files: &files, narrowing: &mut Narrowing::default() };
+            super::search(input, entries, &History::default(), &SearchConfig::default(), &extras, None)
+        };
+        let named = find("chrome");
+        assert_eq!(named[0].entry.kind, Kind::App);
+        assert!(named.iter().any(|row| row.entry.kind == Kind::Ask) && named.len() <= 3);
+        let asked = find("chrome nima?");
+        assert_eq!((asked[0].entry.kind, asked[0].entry.target.as_str()), (Kind::Ask, "chrome nima?"));
     }
 
     #[test]
@@ -1226,6 +1295,7 @@ mod tests {
                 contents: &found,
                 max_rows: ROWS,
                 strings: &crate::strings::ENGLISH,
+                ask: false,
             };
             let (apps, files) = split(&entries);
             let entries = Entries {
@@ -1316,6 +1386,7 @@ mod tests {
             contents: &Contents::Pending,
             max_rows: ROWS,
             strings: &crate::strings::ENGLISH,
+            ask: false,
         };
         let mut narrowing = Narrowing::default();
         let names = |rows: Vec<Row>| -> Vec<String> {

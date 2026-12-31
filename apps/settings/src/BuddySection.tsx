@@ -164,6 +164,9 @@ function OwnApi({ config, t, onChange, flush }: {
         </span>
       </Row>
       {status.problem ? <p className="card-note row-hint" role="alert">{status.problem}</p> : null}
+      <Row label={t.buddyHands} hint={t.buddyHandsHint}>
+        <Toggle label={t.buddyHands} checked={config.buddyApiHands ?? false} onChange={(buddyApiHands) => onChange({ buddyApiHands })} />
+      </Row>
     </>
   );
 }

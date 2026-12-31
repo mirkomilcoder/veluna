@@ -1,10 +1,10 @@
 :root {
   color-scheme: light dark;
-  --clay: #da7756;
-  --clay-deep: #c4623f;
+  --clay: #7c95ff;
+  --clay-deep: #5a74ee;
   --text: rgba(20, 16, 14, 0.92);
   --dim: rgba(20, 16, 14, 0.56);
-  --glass: linear-gradient(rgba(255, 252, 249, 0.72), rgba(250, 243, 238, 0.82));
+  --glass: linear-gradient(rgba(249, 250, 255, 0.76), rgba(238, 241, 252, 0.86));
   --pane: rgba(255, 255, 255, 0.62);
   --well: rgba(60, 30, 16, 0.06);
   --line: rgba(60, 30, 16, 0.1);
@@ -18,7 +18,7 @@
   :root {
     --text: rgba(255, 250, 247, 0.94);
     --dim: rgba(255, 246, 240, 0.58);
-    --glass: linear-gradient(rgba(38, 33, 31, 0.68), rgba(24, 21, 20, 0.84));
+    --glass: radial-gradient(120% 40% at 10% 0%, rgba(116, 138, 255, 0.26), transparent 70%), radial-gradient(90% 34% at 100% 0%, rgba(198, 140, 255, 0.18), transparent 70%), linear-gradient(rgba(9, 10, 20, 0.80), rgba(5, 6, 13, 0.90));
     --pane: rgba(255, 255, 255, 0.075);
     --well: rgba(255, 255, 255, 0.06);
     --line: rgba(255, 255, 255, 0.1);
@@ -126,7 +126,7 @@ header { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 14
   border-radius: 18px 18px 5px 18px;
   white-space: pre-wrap;
   color: #fff;
-  background: linear-gradient(#df8061, var(--clay-deep));
+  background: linear-gradient(#8aa1ff, var(--clay-deep));
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.45), 0 2px 8px color-mix(in srgb, var(--clay-deep) 30%, transparent);
 }
 
@@ -145,13 +145,13 @@ header { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 14
 .theirs code { padding: 1px 5px; border-radius: 5px; background: var(--well); font: 12px "Cascadia Code", Consolas, monospace; }
 .link { color: var(--clay-deep); text-decoration: underline; text-underline-offset: 2px; }
 .link small { opacity: 0.7; }
-@media (prefers-color-scheme: dark) { .link { color: #f0a083; } }
+@media (prefers-color-scheme: dark) { .link { color: #aebfff; } }
 
 .table { overflow-x: auto; margin-bottom: 9px; }
 .table table { border-collapse: collapse; font-size: 12.5px; }
 .table th, .table td { padding: 4px 9px; border: 1px solid var(--line); text-align: start; }
 
-.code { margin: 0 0 10px; border-radius: 12px; overflow: hidden; background: #1c1816; color: #f5ece7; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); direction: ltr; }
+.code { margin: 0 0 10px; border-radius: 12px; overflow: hidden; background: #10121e; color: #e9ecf8; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); direction: ltr; }
 .code figcaption { display: flex; justify-content: space-between; padding: 5px 11px 0; font-size: 11px; color: rgba(255, 240, 232, 0.6); }
 .code figcaption button:hover { color: #fff; }
 .code pre { margin: 0; padding: 6px 12px 11px; overflow-x: auto; font: 12px/1.55 "Cascadia Code", Consolas, monospace; scrollbar-width: thin; }
@@ -177,6 +177,14 @@ header { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 14
 .typing i:nth-child(3) { animation-delay: 0.28s; }
 @keyframes type { 0%, 60%, 100% { transform: none; opacity: 0.45; } 30% { transform: translateY(-5px); opacity: 1; } }
 
+.into { display: flex; align-items: center; gap: 9px; margin-top: 7px; font-size: 12px; color: var(--dim); }
+.into button { flex-shrink: 0; display: flex; align-items: center; gap: 5px; padding: 4px 11px 4px 8px; border-radius: 9px; background: var(--well); font-weight: 550; }
+[dir="rtl"] .into button { padding: 4px 8px 4px 11px; }
+.into button:hover { background: var(--line); color: var(--text); }
+.into button:disabled { opacity: 0.5; }
+.into svg { width: 15px; height: 15px; }
+.into span { min-width: 0; }
+
 .failed { padding: 10px 13px; border-radius: 13px; background: color-mix(in srgb, #e5484d 13%, transparent); }
 .failed p { margin: 0; }
 .failed small { display: block; margin-top: 4px; color: var(--dim); overflow-wrap: anywhere; }
@@ -195,13 +203,14 @@ header { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 14
 
 .ask h2 { display: flex; justify-content: space-between; gap: 10px; margin: 0; font-size: 13.5px; font-weight: 650; }
 .ask h2 span { color: var(--clay-deep); font-weight: 550; }
-@media (prefers-color-scheme: dark) { .ask h2 span { color: #f0a083; } }
+@media (prefers-color-scheme: dark) { .ask h2 span { color: #aebfff; } }
 .ask p { margin: 3px 0 0; font-size: 12.5px; color: var(--dim); }
 .ask pre { margin: 9px 0 0; padding: 8px 11px; max-height: 116px; overflow: auto; border-radius: 10px; background: var(--well); font: 12px/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; direction: ltr; }
+.ask pre[data-words] { direction: inherit; font: inherit; font-size: 13px; }
 .ask div { display: flex; gap: 7px; margin-top: 10px; }
 .ask div button { flex: 1; min-height: 32px; padding: 5px 8px; border-radius: 11px; background: var(--well); font-weight: 600; }
 .ask div button:hover { background: var(--line); }
-.ask .allow { color: #fff; background: linear-gradient(#df8061, var(--clay-deep)); box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.45); }
+.ask .allow { color: #fff; background: linear-gradient(#8aa1ff, var(--clay-deep)); box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.45); }
 .ask div .allow:hover { background: linear-gradient(#e58b6d, var(--clay)); }
 
 /* ---- Write ---- */
@@ -212,15 +221,20 @@ footer { padding: 0 10px 9px; }
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding: 5px 5px 5px 14px;
+  padding: 5px;
   border-radius: 20px;
   background: var(--pane);
   box-shadow: inset 0 0.5px 0 var(--edge), 0 2px 10px var(--shade), 0 0 0 1px var(--line);
   transition: box-shadow 0.2s;
 }
 
-[dir="rtl"] .composer { padding: 5px 14px 5px 5px; }
 .composer:focus-within { box-shadow: inset 0 0.5px 0 var(--edge), 0 2px 10px var(--shade), 0 0 0 1.5px var(--clay); }
+
+.shot { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); }
+.shot:hover { background: var(--well); color: var(--text); }
+.shot:disabled { opacity: 0.4; }
+.shot svg { width: 19px; height: 19px; }
+.notice { margin: 0 8px 7px; font-size: 12px; color: var(--dim); }
 
 .composer textarea {
   flex: 1;
@@ -238,7 +252,7 @@ footer { padding: 0 10px 9px; }
 }
 
 .composer textarea::placeholder { color: var(--dim); }
-.go { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(#df8061, var(--clay-deep)); box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.45); }
+.go { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(#8aa1ff, var(--clay-deep)); box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.45); }
 .go:disabled { opacity: 0.35; }
 .go svg { width: 19px; height: 19px; stroke-width: 2.2; }
 .go rect { stroke: none; }
@@ -256,3 +270,44 @@ footer { padding: 0 10px 9px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- The ball: Veluna itself ---- */
+
+.orb {
+  --side: 26px;
+  flex: none;
+  display: block;
+  width: var(--side);
+  height: var(--side);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.95), transparent 30%),
+    radial-gradient(circle at 70% 24%, #7fb4ff, transparent 62%),
+    radial-gradient(circle at 80% 76%, #c79bff, transparent 60%),
+    radial-gradient(circle at 26% 82%, #ff9d7a, transparent 62%),
+    #ffd9a6;
+  box-shadow: 0 0 calc(var(--side) * 0.7) rgba(150, 165, 255, 0.6), inset 0 0 calc(var(--side) * 0.16) rgba(255, 255, 255, 0.6);
+  animation: breathe 4.2s ease-in-out infinite, turn 11s linear infinite;
+}
+
+.orb[data-mood="thinking"] { animation-duration: 1.4s, 1.6s; }
+.orb[data-mood="sorry"] { filter: saturate(0.4); }
+.hello .orb, .connect .orb { --side: 84px; margin: 0 auto 24px; }
+@keyframes breathe { 50% { scale: 1.07; } }
+@keyframes turn { to { rotate: 1turn; } }
+
+.connect { margin: auto; padding: 6px 4px; animation: rise 0.6s var(--spring) both; }
+.connect h1 { margin: 0 0 12px; text-align: center; font-size: 19px; font-weight: 650; letter-spacing: -0.015em; text-wrap: balance; }
+.connect blockquote { margin: 0 0 14px; padding: 9px 13px; border-radius: 13px; background: var(--well); color: var(--dim); }
+.connect ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.connect li { display: grid; gap: 9px; padding: 13px 14px; border-radius: 17px; background: var(--pane); counter-increment: step; }
+.connect li > span::before { content: counter(step) ". "; color: var(--clay); font-weight: 700; }
+.connect li button { justify-self: start; height: 34px; padding: 0 16px; border-radius: 17px; font-weight: 600; background: var(--line); }
+.connect form { display: flex; gap: 8px; }
+.connect input { flex: 1; min-width: 0; height: 34px; padding: 0 13px; border: 0; border-radius: 17px; outline: 0; background: var(--well); color: inherit; font: inherit; user-select: text; }
+.connect input:focus-visible { box-shadow: 0 0 0 2px var(--clay); }
+.connect form .go { width: auto; color: #fff; background: linear-gradient(#8aa1ff, var(--clay-deep)); }
+.connect .go:disabled { opacity: 0.45; }
+.connect .wrong { margin: 12px 0 0; color: #ff9c8f; text-align: center; }
+.connect small { display: block; margin-top: 13px; color: var(--dim); text-align: center; text-wrap: balance; }
+@media (prefers-reduced-motion: reduce) { .orb { animation: none; } }

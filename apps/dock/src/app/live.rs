@@ -24,6 +24,7 @@ impl App {
 
     /// After every event: compares the bar's last readings, asks nothing.
     pub(super) fn sync_live(&mut self) -> Result<()> {
+        crate::search_worker::keep();
         if self.config.live_wallpaper {
             crate::glass_board::listen(super::lifecycle::main_window());
         }

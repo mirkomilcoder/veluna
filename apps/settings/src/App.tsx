@@ -444,50 +444,16 @@ export function App() {
 
   return (
     <div className="window" style={{ "--wall": `url("${stageWallpaper}")` } as CSSProperties} lang={language} dir={language === "ar" || language === "fa" ? "rtl" : "ltr"}>
-      <div className="traffic">
-        <button
-          type="button"
-          className="light light-close"
-          aria-label={t.close}
-          onClick={() => appWindow.close()}
-        >
-          <svg viewBox="0 0 12 12" className="light-icon" aria-hidden="true">
-            <path
-              d="M 3.5 3.5 L 8.5 8.5 M 8.5 3.5 L 3.5 8.5"
-              stroke="#4c0002"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
-          </svg>
-        </button>
-        <button
-          type="button"
-          className="light light-minimize"
-          aria-label={t.minimize}
-          onClick={() => appWindow.minimize()}
-        >
-          <svg viewBox="0 0 12 12" className="light-icon" aria-hidden="true">
-            <path
-              d="M 2.5 6 L 9.5 6"
-              stroke="#995700"
-              strokeWidth="1.3"
-              strokeLinecap="round"
-            />
-          </svg>
-        </button>
-        <button
-          type="button"
-          className="light light-zoom"
-          aria-label={t.zoom}
-          onClick={() => appWindow.toggleMaximize()}
-        >
-          <svg viewBox="0 0 12 12" className="light-icon" aria-hidden="true">
-            <path
-              d="M 9.5 2.5 L 9.5 6.5 L 5.5 2.5 Z M 2.5 9.5 L 2.5 5.5 L 6.5 9.5 Z"
-              fill="#006500"
-            />
-          </svg>
-        </button>
+      <div className="caption">
+        {([
+          ["minimize", t.minimize, "M2.500 6h7", () => appWindow.minimize()],
+          ["zoom", t.zoom, "M4.200 2.500h3.600a1.700 1.700 0 0 1 1.700 1.700v3.600a1.700 1.700 0 0 1-1.700 1.700H4.200a1.700 1.700 0 0 1-1.700-1.700V4.200a1.700 1.700 0 0 1 1.700-1.700Z", () => appWindow.toggleMaximize()],
+          ["close", t.close, "m2.800 2.800 6.400 6.400m0-6.400L2.800 9.200", () => appWindow.close()],
+        ] as const).map(([name, label, path, act]) => (
+          <button type="button" key={name} data-act={name} aria-label={label} onClick={() => void act()}>
+            <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
+          </button>
+        ))}
       </div>
       <aside className="sidebar" data-tauri-drag-region>
         <div className="find">

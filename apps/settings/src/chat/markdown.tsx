@@ -91,6 +91,28 @@ export function inline(text: string): ReactNode[] {
   return parts;
 }
 
+/** The answer as it goes into another app: its words, without the marks. */
+export function plain(source: string): string {
+  const words = (text: string): string => {
+    const found = INLINE.exec(text);
+    if (!found) return text;
+    const [whole, , code, bold, bold2, italic, struck, label, link] = found;
+    const said = code !== undefined ? code.trim() || code
+      : label !== undefined ? (label === link ? label : `${words(label)} (${link})`)
+        : words(bold ?? bold2 ?? italic ?? struck ?? "");
+    return text.slice(0, found.index) + said + words(text.slice(found.index + whole.length));
+  };
+  return parse(source).map((block) => {
+    switch (block.kind) {
+      case "code": return block.text;
+      case "rule": return "";
+      case "table": return block.rows.map((row) => row.map(words).join("\t")).join("\n");
+      case "list": return block.items.map((item, at) => `${block.ordered ? `${block.start + at}.` : "•"} ${words(item)}`).join("\n");
+      default: return words(block.text);
+    }
+  }).filter(Boolean).join("\n\n");
+}
+
 function Code({ language, text, copy, copied }: { language: string; text: string; copy: string; copied: string }) {
   const [done, setDone] = useState(false);
   return (

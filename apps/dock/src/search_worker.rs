@@ -5,7 +5,11 @@
 use std::{
     env, process,
     process::Command,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 use veluna_shell::{launcher, search_link};
@@ -31,6 +35,23 @@ pub fn sync(enabled: bool) {
     } else if search_link::is_running() {
         search_link::reload();
     } else {
+        start();
+    }
+}
+
+/// Called now and then: a search that stopped by itself took the Windows key
+/// and Win+S with it, so it is started again.
+pub fn keep() {
+    static LOOKED: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut looked = LOOKED.lock().unwrap_or_else(PoisonError::into_inner);
+    // The first look is late enough for the one just started.
+    let at = *looked.get_or_insert_with(Instant::now);
+    if at.elapsed() < Duration::from_secs(20) {
+        return;
+    }
+    *looked = Some(Instant::now());
+    if ENABLED.load(Ordering::Relaxed) && !search_link::is_running() {
+        veluna_shell::log::line("search had stopped; started again");
         start();
     }
 }

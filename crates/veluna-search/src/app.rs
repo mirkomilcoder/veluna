@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use veluna_config::{
-    Appearance, Config, Glass, Hotkey, SearchConfig, SearchMonitor, SearchStyle, SearchTheme,
+    Appearance, Config, Glass, Hotkey, SearchConfig, SearchMonitor, SearchTheme,
 };
 use veluna_shell::power;
 use veluna_shell::search_link;
@@ -173,6 +173,8 @@ enum Action {
     RunAsAdmin(String),
     Uninstall(Removal),
     OpenSettings,
+    /// Asks Veluna, whose answer comes in its own window.
+    Ask(String),
 }
 
 struct App {
@@ -626,11 +628,16 @@ impl App {
         }
     }
 
+    /// Whether the search window's shortcut is to be ours.
+    fn wants_hotkey(&self) -> bool {
+        self.config.spotlight()
+    }
+
     /// Claims the shortcut, or releases it while Settings records a new one.
     fn sync_hotkey(&mut self) {
         let shortcut = self.config.shortcut();
         let search =
-            !self.hotkey_suspended && self.config.spotlight() && shortcut == Hotkey::WINDOWS_SEARCH;
+            !self.hotkey_suspended && self.config.enabled && shortcut == Hotkey::WINDOWS_SEARCH;
         self.watch_win_key(search);
         if self.hotkey_suspended {
             hotkey::unregister(self.window);
@@ -899,6 +906,7 @@ impl App {
             contents: &self.contents,
             max_rows: self.max_rows,
             strings: self.strings,
+            ask: true,
         };
         let unused = History::default();
         let history = if self.config.learn {
@@ -1163,6 +1171,10 @@ impl App {
                 return self.edited();
             }
             Kind::Notice => return Action::None,
+            Kind::Ask => {
+                self.field.clear();
+                return Action::Ask(entry.target);
+            }
             Kind::Setting if entry.target == index::OWN_SETTINGS => {
                 self.field.clear();
                 return Action::OpenSettings;
@@ -1600,7 +1612,7 @@ fn reload(window: HWND) {
             && config.appearance == app.appearance
             && chosen_tiles(&config) == app.tiles
             && std::ptr::eq(strings::for_language(config.language), app.strings)
-            && app.hotkey.is_some() == app.config.spotlight();
+            && app.hotkey.is_some() == app.wants_hotkey();
         if !same {
             app.apply(config);
         }
@@ -1674,6 +1686,31 @@ fn open_settings(window: HWND) {
     hide(window);
 }
 
+/// Hands a question to Veluna's chat, which comes down where the search was.
+fn ask(window: HWND, question: &str) {
+    hand_over_foreground();
+    let mut area = RECT::default();
+    // SAFETY: Reads the place of our own window.
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(window, &mut area) };
+    let (x, y) = ((area.left + area.right) / 2, area.top.max(0));
+    let settings = std::env::current_exe()
+        .ok()
+        .map(|exe| exe.with_file_name("veluna-settings.exe"))
+        .filter(|path| path.is_file());
+    let started = settings.is_some_and(|settings| {
+        std::process::Command::new(settings)
+            .args([format!("--chat={x},{y}"), "--below".into(), format!("--ask={question}")])
+            .spawn()
+            .inspect_err(|error| {
+                veluna_shell::log::line(&format!("search: could not ask: {error}"));
+            })
+            .is_ok()
+    });
+    if started {
+        hide(window);
+    }
+}
+
 fn perform(window: HWND, action: Action) {
     let visible = unsafe { IsWindowVisible(window).as_bool() };
     match action {
@@ -1744,6 +1781,7 @@ fn perform(window: HWND, action: Action) {
             hide(window);
         }
         Action::OpenSettings => open_settings(window),
+        Action::Ask(question) => ask(window, &question),
     }
 }
 
@@ -1765,25 +1803,16 @@ fn wakes(message: u32) -> bool {
     )
 }
 
-/// What the menu bar's button opens: the search window, or the launcher
-/// when it is alone. The shortcut is claimed only for the search window.
-fn opening() -> Action {
-    match with_app(|app| app.config.style) {
-        Some(SearchStyle::Launchpad) => Action::Launch,
-        _ => Action::Show,
-    }
-}
-
 /// Handles a message, returning `None` to fall back to the default handling.
 fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     let action = match message {
         WM_HOTKEY | search_link::HOTKEY => {
             let open =
                 unsafe { IsWindowVisible(window).as_bool() && GetForegroundWindow() == window };
-            if open { Action::Hide } else { opening() }
+            if open { Action::Hide } else { Action::Show }
         }
         // Requests from the dock and from Settings.
-        search_link::SHOW => opening(),
+        search_link::SHOW => Action::Show,
         search_link::SHOW_LAUNCHPAD => {
             // SAFETY: A query on our own window.
             let visible = unsafe { IsWindowVisible(window).as_bool() };

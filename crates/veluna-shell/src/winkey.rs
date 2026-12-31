@@ -19,13 +19,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, PM_NOREMOVE,
     PeekMessageW, PostMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
-    WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
+    WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN, SetTimer, KillTimer, WM_TIMER,
 };
 
 /// A key no keyboard has. Windows opens Start only for a Windows key released
 /// with nothing pressed in between, so this is pressed in between.
 const MASK: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 const SEARCH_KEY: u16 = b'S' as u16;
+
+/// How often the hook is set anew.
+const RENEW_MS: u32 = 20_000;
 
 /// Whether the Windows key held down is still on its own, or consumed by `Win+S`.
 #[derive(Default)]
@@ -284,11 +287,24 @@ impl WinKey {
             // and the hook is removed by the thread that set it.
             unsafe {
                 let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
-                let Ok(set) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) else {
+                let Ok(mut set) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) else {
                     return;
                 };
                 let _ = ready.send(GetCurrentThreadId());
-                while GetMessageW(&mut message, None, 0, 0).0 > 0 {}
+                // Windows drops a hook that was once too slow to answer, on a
+                // busy PC or after sleep, and says nothing: the keys would be
+                // dead until Veluna is started again. It is set anew.
+                let renew = SetTimer(None, 0, RENEW_MS, None);
+                while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+                    if message.message == WM_TIMER
+                        && message.wParam.0 == renew
+                        && ![VK_LWIN, VK_RWIN].into_iter().any(down)
+                        && let Ok(fresh) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0)
+                    {
+                        let _ = UnhookWindowsHookEx(std::mem::replace(&mut set, fresh));
+                    }
+                }
+                let _ = KillTimer(None, renew);
                 let _ = UnhookWindowsHookEx(set);
             }
         });

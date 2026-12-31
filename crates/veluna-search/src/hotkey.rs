@@ -15,8 +15,7 @@ pub fn unregister(window: HWND) {
     }
 }
 
-/// The search window's shortcut, while the search window is on: with
-/// Launchpad alone, the key is left to other programs.
+/// The search window's shortcut, while search is on.
 pub fn claim(window: HWND, config: &SearchConfig) -> Option<Hotkey> {
     if config.spotlight() {
         let wanted = config.shortcut();

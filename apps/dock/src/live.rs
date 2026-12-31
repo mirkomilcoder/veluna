@@ -321,6 +321,8 @@ pub struct LiveIsland {
     lasts: Option<Duration>,
     /// The card's light, made once.
     wash: Option<CompositionDrawingSurface>,
+    /// What shows that light now: it lets go of it before it is closed.
+    lit: Option<SpriteVisual>,
     /// What rises under the pointer, and what is under it now.
     buttons: Vec<(Hit, ContainerVisual)>,
     over: Option<Hit>,
@@ -381,6 +383,7 @@ impl LiveIsland {
             greeted: None,
             lasts: None,
             wash: None,
+            lit: None,
             buttons: Vec::new(),
             over: None,
             downloading: false,
@@ -603,7 +606,23 @@ impl LiveIsland {
         if !same {
             self.spring(after)?;
         }
-        self.draw(gfx, !same)
+        if let Err(error) = self.draw(gfx, !same) {
+            // Never an empty black shape over the user's windows.
+            veluna_shell::log::line(&format!("island: could not draw {:?}: {error}", self.scene));
+            self.wash = None;
+            self.scene = if self.place.visible && !self.place.taken {
+                Scene::Idle { hovered: false }
+            } else {
+                Scene::Hidden
+            };
+            let small = self.size();
+            self.spring(small)?;
+            self.light(small);
+            self.shed(false)?;
+            self.fit();
+            self.draw(gfx, false)?;
+        }
+        Ok(())
     }
 
     /// The language changed: what it says now is said in the new one.
@@ -753,6 +772,12 @@ impl LiveIsland {
     fn clear(&mut self, _gfx: &Gfx) -> Result<()> {
         self.hits.clear();
         self.buttons.clear();
+        // Closing the scene closes its pictures with it; the card's light is
+        // made once and used again, and without this the card opened black
+        // from the second time on.
+        if let Some(lit) = self.lit.take() {
+            lit.SetBrush(None::<&windows::UI::Composition::CompositionBrush>)?;
+        }
         if let Some(content) = self.content.take() {
             self.stage.Children()?.Remove(&content)?;
             crate::weather::close_tree(&content);
