@@ -83,6 +83,11 @@ impl Gate {
         Passed::Sound(samples)
     }
 
+    /// How much it has let through since it opened.
+    pub fn length(&self) -> usize {
+        self.whole.len()
+    }
+
     /// What it has let through since it opened.
     pub fn take(&mut self) -> Vec<i16> {
         std::mem::take(&mut self.whole)

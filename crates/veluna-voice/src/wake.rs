@@ -54,14 +54,19 @@ pub const LESSONS: [Lesson; 5] = [
 ];
 
 impl Lesson {
-    /// Whether this is what was said before the name and after it.
+    /// Whether this is what was said before the name and after it. Said a
+    /// second time (`again`), about as much is enough: some voices are written
+    /// down badly every time, and it is the voice that is learned.
     #[must_use]
-    pub fn fits(&self, before: &str, after: &str) -> bool {
+    pub fn fits(&self, before: &str, after: &str, again: bool) -> bool {
         let near = |heard: &str, wanted: &str| {
             let heard = joined(heard);
             if wanted.is_empty() {
                 // A word heard into the room's noise is no other sentence.
                 return heard.chars().count() < 9 && !is_greeting(&heard);
+            }
+            if again && (wanted.len()..wanted.len() * 2).contains(&(heard.chars().count() * 5 / 3)) {
+                return true;
             }
             // Somewhere in it: a breath and the end of the name are around it.
             let letters: Vec<char> = heard.chars().collect();
@@ -69,7 +74,8 @@ impl Lesson {
             (0..=letters.len() - width)
                 .map(|at| apart(&letters[at..at + width].iter().collect::<String>(), wanted))
                 .min()
-                .is_some_and(|slips| slips * 5 <= wanted.chars().count() * 3)
+                // Longer ones are heard worse, and are less like anything else.
+                .is_some_and(|slips| slips * 10 <= wanted.chars().count() * if wanted.len() > 6 { 7 } else { 6 })
         };
         near(before, self.before) && near(after, self.after)
     }
@@ -102,17 +108,19 @@ mod tests {
     #[test]
     fn a_lesson_is_told_from_another_sentence() {
         let [name, salom, time, first, last] = LESSONS;
-        assert!(name.fits("", "") && name.fits("hey", "na"));
-        assert!(!name.fits("salom", ""), "another greeting");
-        assert!(!name.fits("", "telegramni och"), "more than was asked for");
-        assert!(salom.fits("salom", "") && salom.fits("assalom", "") && salom.fits("salon", ""));
-        assert!(!salom.fits("hey", "") && !salom.fits("", ""));
-        assert!(time.fits("", "soat necha") && time.fits("", "na soat nechi"));
-        assert!(!time.fits("", "") && !time.fits("", "yutubni och"));
-        assert!(first.fits("xebey", "yutuqni och") && first.fits("", "na yutub ni och"));
-        assert!(!first.fits("", "") && !first.fits("", "bugun havo qanday"));
-        assert!(last.fits("yutuqning ochish", "") && last.fits("yutubni och", "la"));
-        assert!(!last.fits("ertaga boraman", "") && !last.fits("", ""));
+        assert!(name.fits("", "", false) && name.fits("hey", "na", false));
+        assert!(!name.fits("salom", "", false), "another greeting");
+        assert!(!name.fits("", "telegramni och", false), "more than was asked for");
+        assert!(salom.fits("salom", "", false) && salom.fits("assalom", "", false) && salom.fits("salon", "", false));
+        assert!(!salom.fits("hey", "", false) && !salom.fits("", "", false));
+        assert!(time.fits("", "soat necha", false) && time.fits("", "na soat nechi", false));
+        assert!(!time.fits("", "", false) && !time.fits("", "yutubni och", false));
+        assert!(first.fits("xebey", "yutuqni och", false) && first.fits("", "na yutub ni och", false));
+        assert!(!first.fits("", "", false) && !first.fits("", "bugun havo qanday", false));
+        assert!(!first.fits("", "to'pni rivoj", false) && first.fits("", "to'pni rivoj", true), "heard badly");
+        assert!(!first.fits("", "", true) && !salom.fits("", "", true));
+        assert!(last.fits("yutuqning ochish", "", false) && last.fits("yutubni och", "la", false));
+        assert!(!last.fits("ertaga boraman", "", false) && !last.fits("", "", false));
     }
 
     #[test]

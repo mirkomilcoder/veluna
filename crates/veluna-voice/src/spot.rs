@@ -39,6 +39,11 @@ static WEIGHTS: &[u8] = include_bytes!("veluna.f32");
 
 /// This sure, it was called.
 pub const SURE: f32 = 0.62;
+/// So sure it has to be in the middle of a sentence, where nobody calls.
+pub const CERTAIN: f32 = 0.96;
+/// Called first, the name has ended by then, with a greeting before it and the
+/// quiet that is kept from before the voice.
+pub const SOON: usize = 35_000;
 /// In a lesson, where it is known that the name is said, less will do.
 pub const LIKELY: f32 = 0.20;
 /// The name is found this long after it ended, about, in samples.
