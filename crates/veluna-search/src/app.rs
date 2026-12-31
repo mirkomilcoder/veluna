@@ -182,6 +182,8 @@ struct App {
     appearance: Appearance,
     /// The icons' tiles, which the dock's settings choose for both.
     tiles: Option<tiles::Style>,
+    /// The Dock's icons are of the living wallpaper's glass, and so are these.
+    living: bool,
     strings: &'static Strings,
     config_path: PathBuf,
     /// When the settings file was last changed, as of reading it.
@@ -389,6 +391,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
     veluna_shell::performance::set(config.performance);
     let appearance = config.appearance;
     let tiles = chosen_tiles(&config);
+    let living = config.live_wallpaper;
     let dock_pins = config.pinned;
     let config = config.search;
     let look = look(&config, appearance, tiles);
@@ -401,6 +404,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         config,
         appearance,
         tiles,
+        living,
         strings,
         hidden: Hidden::load(config_path.with_file_name("launchpad-hidden.txt")),
         config_path,
@@ -659,6 +663,7 @@ impl App {
         veluna_shell::performance::set(config.performance);
         self.appearance = config.appearance;
         self.tiles = chosen_tiles(&config);
+        self.living = config.live_wallpaper;
         self.dock_pins = config.pinned;
         self.config = config.search;
         self.sync_hotkey();
@@ -1357,6 +1362,7 @@ fn show(window: HWND, launcher: bool) {
     let Some(area) = with_app(|app| app.prepare_show(launcher)) else {
         return;
     };
+    with_app(|app| app.renderer.follow_glass(app.living));
     drop(with_app(|app| app.mirror.take()));
     if let Some((look, host_backdrop, auto_theme)) = with_app(|app| {
         (

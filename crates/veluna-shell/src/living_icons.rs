@@ -83,16 +83,18 @@ impl Sign {
         let id = id.to_lowercase();
         let program = id.rsplit(['\\', '/']).next().unwrap_or_default();
         let exact = match program {
-            "explorer.exe" => Some(Self::Files),
+            "explorer.exe" | "file explorer.lnk" => Some(Self::Files),
             "downloads" => Some(Self::Downloads),
-            "veluna-settings.exe" | "systemsettings.exe" | "control.exe" => Some(Self::Settings),
-            "cmd.exe" | "powershell.exe" | "pwsh.exe" | "wt.exe" | "windowsterminal.exe" => {
+            "veluna-settings.exe" | "systemsettings.exe" | "control.exe" | "control panel.lnk"
+            | "veluna settings.lnk" => Some(Self::Settings),
+            "cmd.exe" | "powershell.exe" | "pwsh.exe" | "wt.exe" | "windowsterminal.exe"
+            | "command prompt.lnk" | "windows powershell.lnk" => {
                 Some(Self::Terminal)
             }
-            "notepad.exe" => Some(Self::Notes),
+            "notepad.exe" | "notepad.lnk" => Some(Self::Notes),
             "calc.exe" | "calculatorapp.exe" => Some(Self::Calculator),
             "mspaint.exe" => Some(Self::Paint),
-            "taskmgr.exe" => Some(Self::Tasks),
+            "taskmgr.exe" | "task manager.lnk" => Some(Self::Tasks),
             "photos.exe" => Some(Self::Photos),
             _ => None,
         };
