@@ -4710,6 +4710,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "veluna-voice"
+version = "0.4.5"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "veluna-weather"
 version = "0.4.5"
 dependencies = [
