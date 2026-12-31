@@ -585,6 +585,7 @@ pub fn run() -> Result<()> {
         app.sync_break_timer();
         app.recall_open();
         app.recall_promises();
+        app.sync_voice();
         app.sync_care();
         app.sync_taskband();
         app.sync_desktop_corner();

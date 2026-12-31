@@ -7,9 +7,14 @@
 //! lines of JSON on its output. Nothing it hears is written to a file or
 //! leaves the PC. It goes when it has had nothing to hear for a while, or
 //! when the dock goes.
+//!
+//! With "Hey Veluna" on it stays. A quiet room costs next to nothing then:
+//! the recognizer is only given what is louder than the room.
 
+mod gate;
 mod mic;
 pub mod pack;
+mod strong;
 mod vosk;
 
 use std::{
@@ -21,7 +26,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result};
@@ -30,6 +35,8 @@ use windows::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
     UI::WindowsAndMessaging::PostMessageW,
 };
+
+use gate::{Gate, Passed};
 
 pub const FLAG: &str = "--ear";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -49,6 +56,14 @@ const STEADY: usize = RATE * 11 / 10;
 pub enum Heard {
     /// The microphone is open: one can speak.
     Open,
+    /// Its name was called; what follows is for it.
+    Called,
+    /// The whole sentence is here and is being written down better.
+    Weighing,
+    /// Its name was heard for the `n`th time while it learns.
+    Taught { n: u8 },
+    /// It knows how it is called.
+    Learned,
     /// How loud it is now, 0 to 1.
     Level { v: f32 },
     /// The words so far.
@@ -58,9 +73,9 @@ pub enum Heard {
     /// Nobody said anything.
     Silent,
     /// How much of the language is here, 0 to 1.
-    Fetched { v: f32 },
+    Fetched { v: f32, strong: bool },
     /// The language is here.
-    Ready,
+    Ready { strong: bool },
     Failed { why: Why },
     /// The process has ended.
     Gone,
@@ -79,6 +94,8 @@ pub enum Why {
     Broken,
     /// No room on the disk, or it cannot be written.
     Disk,
+    /// Its name sounded different every time.
+    Unlike,
 }
 
 // ---- In the dock ----
@@ -147,8 +164,19 @@ impl Ear {
         self.tell("stop")
     }
 
-    pub fn fetch(&mut self) -> bool {
-        self.tell("fetch")
+    pub fn fetch(&mut self, strong: bool) -> bool {
+        self.tell(if strong { "fetch strong" } else { "fetch" })
+    }
+
+    /// Learns how its owner calls it.
+    pub fn teach(&mut self) -> bool {
+        self.tell("teach")
+    }
+
+    /// Whether it listens for its name, and writes with the large recognizer.
+    pub fn settle(&mut self, wake: bool, strong: bool) -> bool {
+        self.tell(if wake { "wake on" } else { "wake off" })
+            && self.tell(if strong { "strong on" } else { "strong off" })
     }
 }
 
@@ -171,45 +199,79 @@ fn say(one: &Heard) {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Order {
     Listen,
     Stop,
-    Fetch,
+    Teach,
+    Fetch { strong: bool },
+    Wake(bool),
+    Strong(bool),
     Quit,
 }
+
+fn order(line: &str) -> Option<Order> {
+    Some(match line {
+        "listen" => Order::Listen,
+        "stop" => Order::Stop,
+        "teach" => Order::Teach,
+        "fetch" => Order::Fetch { strong: false },
+        "fetch strong" => Order::Fetch { strong: true },
+        "wake on" => Order::Wake(true),
+        "wake off" => Order::Wake(false),
+        "strong on" => Order::Strong(true),
+        "strong off" => Order::Strong(false),
+        "quit" => Order::Quit,
+        _ => return None,
+    })
+}
+
+/// How often its name is said to be learned.
+pub const TIMES: u8 = 4;
+/// Its name is said by now, or this is talk that is not for it.
+const NAMED: usize = RATE * 16 / 5;
+/// After the microphone could not be opened, it is tried again this much
+/// later: it may have been unplugged.
+const AGAIN: Duration = Duration::from_secs(30);
 
 pub fn run() -> Result<()> {
     let (sender, orders) = mpsc::channel();
     std::thread::Builder::new().name("veluna-orders".into()).spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            let order = match line.trim() {
-                "listen" => Order::Listen,
-                "stop" => Order::Stop,
-                "fetch" => Order::Fetch,
-                "quit" => break,
-                _ => continue,
-            };
-            if sender.send(order).is_err() {
+            if let Some(order) = order(line.trim())
+                && (sender.send(order).is_err() || order == Order::Quit)
+            {
                 return;
             }
         }
-        // The dock is gone, or wants this one to go.
+        // The dock is gone.
         let _ = sender.send(Order::Quit);
     })?;
-    let mut model = None;
+    let mut mind = Mind::default();
+    let mut failed: Option<Instant> = None;
     loop {
-        match orders.recv_timeout(RESTS) {
-            Ok(Order::Listen) => {
-                if !listen(&mut model, &orders) {
-                    return Ok(());
-                }
+        let watches = mind.wakes && pack::is_here() && failed.is_none_or(|at| at.elapsed() > AGAIN);
+        let next = if watches {
+            Ok(None)
+        } else {
+            orders.recv_timeout(if mind.wakes { Duration::from_secs(5) } else { RESTS }).map(Some)
+        };
+        let mode = match next {
+            Ok(None) => Mode::Waits,
+            Ok(Some(Order::Listen)) => Mode::Hears(Sentence::default()),
+            Ok(Some(Order::Teach)) => Mode::Learns(Vec::new()),
+            Ok(Some(Order::Quit)) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            Ok(Some(other)) => {
+                mind.take(other);
+                continue;
             }
-            Ok(Order::Fetch) => match pack::fetch(&|share| say(&Heard::Fetched { v: share })) {
-                Ok(()) => say(&Heard::Ready),
-                Err(why) => say(&Heard::Failed { why }),
-            },
-            Ok(Order::Stop) => {}
-            Ok(Order::Quit) | Err(_) => return Ok(()),
+            Err(RecvTimeoutError::Timeout) if mind.wakes || mind.fetching.load(Ordering::Acquire) => continue,
+            Err(RecvTimeoutError::Timeout) => return Ok(()),
+        };
+        match mind.listen(mode, &orders) {
+            Ends::Over => failed = None,
+            Ends::Failed => failed = Some(Instant::now()),
+            Ends::Quit => return Ok(()),
         }
     }
 }
@@ -224,107 +286,413 @@ fn loudness(samples: &[i16]) -> f32 {
     ((20.0 * level.max(1e-6).log10() + 52.0) / 40.0).clamp(0.0, 1.0) as f32
 }
 
-/// One sentence. `false` when the process has to end.
-fn listen(model: &mut Option<vosk::Model>, orders: &Receiver<Order>) -> bool {
-    let open = Arc::new(AtomicBool::new(true));
-    let (sender, sound) = mpsc::channel::<Result<Vec<i16>, Why>>();
-    let going = open.clone();
-    // The microphone opens first: what is said while the language is still
-    // being read waits, and is not lost.
-    let mic = std::thread::spawn(move || {
-        if let Err(why) = mic::capture(&going, &sender) {
-            let _ = sender.send(Err(why));
-        }
-    });
-    let stays = hear(model, orders, &sound);
-    open.store(false, Ordering::Release);
-    drop(sound);
-    let _ = mic.join();
-    stays
+enum Ends {
+    Over,
+    Failed,
+    Quit,
 }
 
-fn hear(
-    model: &mut Option<vosk::Model>,
-    orders: &Receiver<Order>,
-    sound: &Receiver<Result<Vec<i16>, Why>>,
-) -> bool {
-    // Tells it is open as soon as the first sound comes.
-    let first = match sound.recv_timeout(Duration::from_secs(4)) {
-        Ok(Ok(first)) => first,
-        Ok(Err(why)) => {
-            say(&Heard::Failed { why });
-            return true;
+/// What is being said to it.
+#[derive(Default)]
+struct Sentence {
+    sound: Vec<i16>,
+    heard: usize,
+    /// Where the words last changed.
+    moved: usize,
+    words: String,
+    /// It begins with its name.
+    called: bool,
+}
+
+enum Mode {
+    /// For its name.
+    Waits,
+    Hears(Sentence),
+    /// Its name, as its owner says it.
+    Learns(Vec<String>),
+}
+
+#[derive(Default)]
+struct Mind {
+    model: Option<vosk::Model>,
+    strong: Option<strong::Strong>,
+    call: veluna_voice::wake::Call,
+    wakes: bool,
+    writes_strong: bool,
+    fetching: Arc<AtomicBool>,
+}
+
+impl Mind {
+    /// What changes how it works, and nothing it has to do now.
+    fn take(&mut self, order: Order) {
+        match order {
+            Order::Wake(on) => {
+                self.wakes = on;
+                self.call = pack::call().unwrap_or_default();
+            }
+            Order::Strong(on) => {
+                self.writes_strong = on;
+                if !on {
+                    self.strong = None;
+                }
+            }
+            Order::Fetch { strong } if !self.fetching.swap(true, Ordering::AcqRel) => {
+                let fetching = self.fetching.clone();
+                std::thread::spawn(move || {
+                    let done = pack::fetch(strong, &|share| say(&Heard::Fetched { v: share, strong }));
+                    fetching.store(false, Ordering::Release);
+                    match done {
+                        Ok(()) => say(&Heard::Ready { strong }),
+                        Err(why) => say(&Heard::Failed { why }),
+                    }
+                });
+            }
+            _ => {}
         }
-        Err(_) => {
-            say(&Heard::Failed { why: Why::NoMicrophone });
-            return true;
+    }
+
+    /// Starts the large recognizer if it is wanted: it has time to open while
+    /// one speaks.
+    fn ready_strong(&mut self) {
+        if !self.writes_strong || !pack::is_strong_here() {
+            self.strong = None;
+        } else if !self.strong.as_mut().is_some_and(strong::Strong::is_alive) {
+            self.strong = strong::Strong::start()
+                .inspect_err(|error| veluna_shell::log::line(&format!("ear: {error:#}")))
+                .ok();
         }
-    };
-    say(&Heard::Open);
-    if model.is_none() {
-        match vosk::Model::load() {
-            Ok(loaded) => *model = Some(loaded),
-            Err(error) => {
-                veluna_shell::log::line(&format!("ear: {error:#}"));
-                say(&Heard::Failed { why: Why::Broken });
-                return true;
+    }
+
+    fn listen(&mut self, mode: Mode, orders: &Receiver<Order>) -> Ends {
+        let open = Arc::new(AtomicBool::new(true));
+        let (sender, sound) = mpsc::channel::<Result<Vec<i16>, Why>>();
+        let going = open.clone();
+        // The microphone opens first: what is said while the language is
+        // still being read waits, and is not lost.
+        let mic = std::thread::spawn(move || {
+            if let Err(why) = mic::capture(&going, &sender) {
+                let _ = sender.send(Err(why));
+            }
+        });
+        let ends = self.hear(mode, orders, &sound);
+        open.store(false, Ordering::Release);
+        drop(sound);
+        let _ = mic.join();
+        ends
+    }
+
+    fn hear(&mut self, mut mode: Mode, orders: &Receiver<Order>, sound: &Receiver<Result<Vec<i16>, Why>>) -> Ends {
+        // Nobody asked for anything while it waits: no word of its troubles.
+        let quiet = matches!(mode, Mode::Waits);
+        let failed = |why| {
+            if !quiet {
+                say(&Heard::Failed { why });
+            }
+            Ends::Failed
+        };
+        let first = match sound.recv_timeout(Duration::from_secs(4)) {
+            Ok(Ok(first)) => first,
+            Ok(Err(why)) => return failed(why),
+            Err(_) => return failed(Why::NoMicrophone),
+        };
+        if !quiet {
+            say(&Heard::Open);
+        }
+        if self.model.is_none() {
+            match vosk::Model::load() {
+                Ok(loaded) => self.model = Some(loaded),
+                Err(error) => {
+                    veluna_shell::log::line(&format!("ear: {error:#}"));
+                    return failed(Why::Broken);
+                }
+            }
+        }
+        // Taken out for as long as it listens: the rest of the mind is still
+        // told things meanwhile.
+        let Some(model) = self.model.take() else {
+            return failed(Why::Broken);
+        };
+        let ends = match model.listener() {
+            Some(mut listener) => self.follow(&mut mode, &mut listener, first, orders, sound),
+            None => failed(Why::Broken),
+        };
+        self.model = Some(model);
+        ends
+    }
+
+    fn follow(
+        &mut self,
+        mode: &mut Mode,
+        listener: &mut vosk::Listener<'_>,
+        first: Vec<i16>,
+        orders: &Receiver<Order>,
+        sound: &Receiver<Result<Vec<i16>, Why>>,
+    ) -> Ends {
+        let mut gate = Gate::default();
+        let mut next = Some(first);
+        let mut silence = 0usize;
+        // What came so far of what the gate let in.
+        let mut said = String::new();
+        // Talk that did not begin with its name: not listened to until it ends.
+        let mut others = false;
+        let mut spoken = 0usize;
+        if matches!(mode, Mode::Hears(_)) {
+            self.ready_strong();
+        }
+        loop {
+            let samples = match next.take() {
+                Some(samples) => samples,
+                None => match sound.recv_timeout(Duration::from_millis(400)) {
+                    Ok(Ok(samples)) => samples,
+                    Ok(Err(why)) => {
+                        if !matches!(mode, Mode::Waits) {
+                            say(&Heard::Failed { why });
+                        }
+                        return Ends::Failed;
+                    }
+                    Err(RecvTimeoutError::Timeout) => Vec::new(),
+                    // Unplugged, or the recording is over.
+                    Err(RecvTimeoutError::Disconnected) => {
+                        if let Mode::Hears(sentence) = mode {
+                            let last = listener.last();
+                            self.told(std::mem::take(sentence), &last);
+                        }
+                        return Ends::Failed;
+                    }
+                },
+            };
+            match orders.try_recv() {
+                Ok(Order::Listen) => {
+                    listener.reset();
+                    self.ready_strong();
+                    say(&Heard::Open);
+                    *mode = Mode::Hears(Sentence::default());
+                }
+                Ok(Order::Teach) => {
+                    listener.reset();
+                    gate = Gate::default();
+                    silence = 0;
+                    said.clear();
+                    say(&Heard::Open);
+                    *mode = Mode::Learns(Vec::new());
+                }
+                Ok(Order::Stop) if !matches!(mode, Mode::Waits) => {
+                    if !self.wakes {
+                        return Ends::Over;
+                    }
+                    listener.reset();
+                    gate = Gate::default();
+                    *mode = Mode::Waits;
+                }
+                Ok(Order::Stop) => {}
+                Ok(Order::Quit) | Err(mpsc::TryRecvError::Disconnected) => return Ends::Quit,
+                Ok(order) => {
+                    self.take(order);
+                    if !self.wakes && matches!(mode, Mode::Waits) {
+                        return Ends::Over;
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            if samples.is_empty() {
+                continue;
+            }
+            let level = loudness(&samples);
+            match mode {
+                Mode::Waits | Mode::Learns(_) => {
+                    if matches!(mode, Mode::Learns(_)) {
+                        say(&Heard::Level { v: level });
+                    }
+                    let (fed, over) = match gate.pass(samples, level) {
+                        Passed::Nothing => {
+                            silence += RATE / 16;
+                            if matches!(mode, Mode::Learns(_)) && silence > SILENT * 2 {
+                                say(&Heard::Silent);
+                                *mode = Mode::Waits;
+                                if !self.wakes {
+                                    return Ends::Over;
+                                }
+                            }
+                            continue;
+                        }
+                        Passed::Sound(fed) => (fed, false),
+                        Passed::End => (Vec::new(), true),
+                    };
+                    silence = 0;
+                    if !over && !others {
+                        spoken += fed.len();
+                        if listener.accept(&fed) {
+                            let part = listener.result();
+                            join(&mut said, &part);
+                        }
+                    }
+                    let now = if over {
+                        let last = listener.last();
+                        join(&mut said, &last);
+                        said.clone()
+                    } else {
+                        let mut now = said.clone();
+                        join(&mut now, &listener.partial());
+                        now
+                    };
+                    match mode {
+                        Mode::Waits if !others && self.call.hear(&now).is_some() => {
+                            say(&Heard::Called);
+                            self.ready_strong();
+                            let mut sentence = Sentence { called: true, words: String::new(), ..Sentence::default() };
+                            sentence.sound = gate.take();
+                            // Said in one breath with what it is for: the
+                            // recognizer goes on where it is.
+                            if over || !said.is_empty() {
+                                listener.reset();
+                                sentence.called = false;
+                                sentence.sound.clear();
+                            }
+                            *mode = Mode::Hears(sentence);
+                            said.clear();
+                            spoken = 0;
+                            gate = Gate::default();
+                            continue;
+                        }
+                        Mode::Waits if spoken > NAMED && !others => {
+                            others = true;
+                            gate.forget();
+                        }
+                        Mode::Learns(heard) if over && now.chars().filter(|c| c.is_alphabetic()).count() > 4 => {
+                            heard.push(now);
+                            say(&Heard::Taught { n: heard.len() as u8 });
+                            if heard.len() >= usize::from(TIMES) {
+                                let learned = veluna_voice::wake::Call::learn(heard);
+                                match learned {
+                                    Some(call) if pack::keep_call(&call).is_ok() => {
+                                        self.call = call;
+                                        say(&Heard::Learned);
+                                    }
+                                    Some(_) => say(&Heard::Failed { why: Why::Disk }),
+                                    None => {
+                                        veluna_shell::log::line(&format!("ear: its name was heard as {heard:?}"));
+                                        say(&Heard::Failed { why: Why::Unlike });
+                                    }
+                                }
+                                if !self.wakes {
+                                    return Ends::Over;
+                                }
+                                *mode = Mode::Waits;
+                            }
+                        }
+                        _ => {}
+                    }
+                    if over {
+                        listener.reset();
+                        said.clear();
+                        spoken = 0;
+                        others = false;
+                    }
+                }
+                Mode::Hears(sentence) => {
+                    say(&Heard::Level { v: level });
+                    sentence.heard += samples.len();
+                    sentence.sound.extend_from_slice(&samples);
+                    let ended = listener.accept(&samples);
+                    let now = if ended { listener.result() } else { listener.partial() };
+                    let now = self.after_name(sentence.called, &now);
+                    let last = if ended && !now.is_empty() {
+                        now
+                    } else if ended {
+                        // Only its name so far, or a cough.
+                        sentence.called = false;
+                        sentence.words.clear();
+                        sentence.sound.clear();
+                        continue;
+                    } else {
+                        if now != sentence.words {
+                            sentence.words = now;
+                            sentence.moved = sentence.heard;
+                            say(&Heard::Part { t: sentence.words.clone() });
+                        }
+                        let still = sentence.heard - sentence.moved;
+                        if !sentence.words.is_empty() && still > STEADY || sentence.heard > LONGEST {
+                            let last = listener.last();
+                            self.after_name(sentence.called, &last)
+                        } else if sentence.words.is_empty() && still > SILENT {
+                            String::new()
+                        } else {
+                            continue;
+                        }
+                    };
+                    let sentence = std::mem::take(sentence);
+                    self.told(sentence, &last);
+                    if !self.wakes {
+                        return Ends::Over;
+                    }
+                    // What was said while it thought was not for it.
+                    while sound.try_recv().is_ok() {}
+                    listener.reset();
+                    gate = Gate::default();
+                    *mode = Mode::Waits;
+                }
             }
         }
     }
-    let Some(mut listener) = model.as_ref().and_then(vosk::Model::listener) else {
-        say(&Heard::Failed { why: Why::Broken });
-        return true;
-    };
-    let (mut heard, mut moved) = (0usize, 0usize);
-    let mut words = String::new();
-    let mut next = Some(first);
-    let last = loop {
-        let samples = match next.take() {
-            Some(samples) => samples,
-            None => match sound.recv_timeout(Duration::from_millis(400)) {
-                Ok(Ok(samples)) => samples,
-                Ok(Err(why)) => {
-                    say(&Heard::Failed { why });
-                    return true;
+
+    /// The words without its name, if it was called in the same breath.
+    fn after_name(&self, called: bool, words: &str) -> String {
+        if called { self.call.hear(words).unwrap_or(words) } else { words }.to_owned()
+    }
+
+    /// Says what was said, written again by the large recognizer when the
+    /// small one's words are not surely a command.
+    fn told(&mut self, sentence: Sentence, last: &str) {
+        if last.is_empty() {
+            say(&Heard::Silent);
+            return;
+        }
+        let mut words = last.to_owned();
+        if sentence.sound.len() > RATE / 2
+            && needs_care(last)
+            && let Some(strong) = &mut self.strong
+        {
+            say(&Heard::Weighing);
+            match strong.hear(&sentence.sound) {
+                Ok(better) if !better.is_empty() => words = self.after_name(true, &better),
+                Ok(_) => {}
+                Err(error) => {
+                    veluna_shell::log::line(&format!("ear: the large recognizer: {error:#}"));
+                    self.strong = None;
                 }
-                Err(RecvTimeoutError::Timeout) => Vec::new(),
-                // Unplugged: what was heard until then counts.
-                Err(RecvTimeoutError::Disconnected) => break listener.last(),
-            },
-        };
-        match orders.try_recv() {
-            Ok(Order::Stop) => return true,
-            Ok(Order::Quit) | Err(mpsc::TryRecvError::Disconnected) => return false,
-            _ => {}
-        }
-        if samples.is_empty() {
-            continue;
-        }
-        say(&Heard::Level { v: loudness(&samples) });
-        heard += samples.len();
-        if listener.accept(&samples) {
-            let whole = listener.result();
-            if !whole.is_empty() {
-                break whole;
-            }
-            words.clear();
-        } else {
-            let now = listener.partial();
-            if now != words {
-                words = now;
-                moved = heard;
-                say(&Heard::Part { t: words.clone() });
             }
         }
-        if !words.is_empty() && heard - moved > STEADY || heard > LONGEST {
-            break listener.last();
-        }
-        if words.is_empty() && heard - moved > SILENT {
-            break String::new();
-        }
+        say(&if words.is_empty() { Heard::Silent } else { Heard::Said { t: words } });
+    }
+}
+
+fn join(all: &mut String, more: &str) {
+    if !all.is_empty() && !more.is_empty() {
+        all.push(' ');
+    }
+    all.push_str(more);
+}
+
+/// A plain command is done at once. What carries somebody's own words, or is
+/// not understood, is worth the seconds the large recognizer takes.
+fn needs_care(words: &str) -> bool {
+    use veluna_voice::{
+        mind::{Intent, understand},
+        when::Now,
     };
-    say(&if last.is_empty() { Heard::Silent } else { Heard::Said { t: last } });
-    true
+    let now = Now { hour: 12, minute: 0, weekday: 0 };
+    match understand(words, now) {
+        Intent::Unknown
+        | Intent::Find { .. }
+        | Intent::Note { .. }
+        | Intent::Message { .. }
+        | Intent::Remind { .. }
+        | Intent::AskWhen { .. }
+        | Intent::Close { .. }
+        | Intent::Open { .. } => true,
+        Intent::Play { query } => !query.is_empty(),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -338,10 +706,33 @@ mod tests {
             Heard::Level { v: 0.5 },
             Heard::Said { t: "telegramni och".into() },
             Heard::Failed { why: Why::NoMicrophone },
+            Heard::Fetched { v: 0.5, strong: true },
         ] {
             assert_eq!(serde_json::from_str::<Heard>(&serde_json::to_string(&one)?)?, one);
         }
         Ok(())
+    }
+
+    #[test]
+    fn a_plain_command_does_not_wait() {
+        for words in ["ovozni pasaytir", "soat necha bo'ldi", "keyingi qo'shiq", "ha"] {
+            assert!(!needs_care(words), "{words}");
+        }
+        for words in ["yulduz usmonova qo'shig'ini qo'y", "eng baland tog' qaysi", "azizga salom deb yoz"] {
+            assert!(needs_care(words), "{words}");
+        }
+    }
+
+    #[test]
+    fn every_order_is_understood() {
+        for (line, meant) in [
+            ("fetch strong", Order::Fetch { strong: true }),
+            ("wake off", Order::Wake(false)),
+            ("teach", Order::Teach),
+        ] {
+            assert_eq!(order(line), Some(meant));
+        }
+        assert_eq!(order("rm"), None);
     }
 
     #[test]

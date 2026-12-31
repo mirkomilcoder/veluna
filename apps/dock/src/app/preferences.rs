@@ -314,6 +314,7 @@ impl App {
         self.schedule_update(super::UPDATE_AFTER_WAKE);
         self.sync_break_timer();
         self.sync_care();
+        self.sync_voice();
         self.sync_taskband();
         if workspaces_changed {
             tried("windows", self.sync());

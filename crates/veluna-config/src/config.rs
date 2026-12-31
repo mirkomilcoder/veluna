@@ -371,6 +371,11 @@ pub struct Config {
     /// Once a day, look on GitHub for a newer version and offer it. Nothing
     /// is installed until the user says so.
     pub check_updates: bool,
+    /// It listens all the time for "Hey Veluna", on this PC. Off until its
+    /// owner has taught it their voice.
+    pub voice_wake: bool,
+    /// What is said is written down by the large recognizer, once it is here.
+    pub voice_strong: bool,
     /// Veluna's silk and its glass V move behind the desktop's icons, over
     /// the still wallpaper of Windows.
     pub live_wallpaper: bool,
@@ -783,6 +788,8 @@ impl Default for Config {
             buddy_api_hands: false,
             mascot_break_reminder: false,
             check_updates: true,
+            voice_wake: false,
+            voice_strong: false,
             live_wallpaper: false,
             live_wallpaper_world: WallpaperWorld::default(),
             language: Language::Auto,

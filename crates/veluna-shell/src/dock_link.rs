@@ -23,6 +23,12 @@ pub const UPDATE_INSTALL: usize = 2;
 pub const UPDATE_READY: usize = 3;
 /// Settings wants to see what the guardian says and how.
 pub const CARE_TRY: usize = 4;
+/// Settings asks for the ear: its small language, its large one, to learn how
+/// its owner calls it, or to listen now.
+pub const VOICE_FETCH: usize = 5;
+pub const VOICE_FETCH_STRONG: usize = 6;
+pub const VOICE_TEACH: usize = 7;
+pub const VOICE_LISTEN: usize = 8;
 /// A direct selection in Settings requests a finite preview after reloading.
 pub const PREVIEW_MASCOT: usize = 1;
 /// `true` if a dock is running in this session.

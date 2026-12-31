@@ -7,6 +7,7 @@ mod chat;
 mod diagnostics;
 mod navigation;
 mod search;
+mod voice;
 mod wallpapers;
 mod weather;
 mod weather_cities;
@@ -466,6 +467,8 @@ fn main() {
             chat::set_chat_key,
             chat::chat_free_key,
             care_try,
+            voice::voice_state,
+            voice::voice_do,
             chat::chat_connect,
             chat::has_chat_key,
             chat::chat_models,

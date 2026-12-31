@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { type ApiFormat, chatConnect, chatFreeKey, chatModels, type Config, hasChatKey, logError, setChatKey } from "./config";
 import { Card, Fold, Row, Segmented, Select, Toggle } from "./controls";
 import type { Texts } from "./i18n";
+import { VoiceCard } from "./VoiceCard";
 
 /** Services by their public addresses; any other can be typed. */
 const SERVICES: readonly { name: string; url: string; format: ApiFormat }[] = [
@@ -66,6 +67,7 @@ export function AiSection({ config, t, onChat, onChange, flush, reload }: {
           <p className="card-note row-hint">{t.chatConnectNote}</p>
         </Card>
       )}
+      <VoiceCard config={config} t={t} onChange={onChange} reload={reload} />
       <Card title={t.aiMay}>
         <Row label={t.buddyHands} hint={t.buddyHandsHint}>
           <Toggle label={t.buddyHands} checked={config.buddyApiHands ?? false} onChange={(buddyApiHands) => onChange({ buddyApiHands })} />

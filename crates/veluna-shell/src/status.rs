@@ -690,13 +690,20 @@ fn boot_time() -> u64 {
 fn capability_in_use(capability: &str) -> bool {
     let base = format!(r"{CONSENT}\{capability}");
     !keys_in_use(&base, false).is_empty()
-        || !keys_in_use(&format!(r"{base}\NonPackaged"), true).is_empty()
+        || keys_in_use(&format!(r"{base}\NonPackaged"), true).iter().any(|key| !is_ours(key))
+}
+
+/// Veluna's own ear is no news to its user, and no conversation to be quiet
+/// for.
+fn is_ours(key: &str) -> bool {
+    key.rsplit('#').next().is_some_and(|name| name.eq_ignore_ascii_case("veluna.exe"))
 }
 
 /// File names, in lower case, of the desktop programs using `capability`.
 fn programs_using(capability: &str) -> Vec<String> {
     keys_in_use(&format!(r"{CONSENT}\{capability}\NonPackaged"), true)
         .iter()
+        .filter(|key| !is_ours(key))
         .filter_map(|key| key.rsplit('#').next().map(str::to_lowercase))
         .collect()
 }

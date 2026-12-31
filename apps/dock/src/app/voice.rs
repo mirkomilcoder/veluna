@@ -76,6 +76,13 @@ pub(super) struct State {
     after_fetch: bool,
     list: List,
     ringing: Option<Due>,
+    /// A question with buttons is on the island, and heard as well.
+    asks: bool,
+    /// The screen is locked: it does not listen.
+    locked: bool,
+    /// When the ear was started last; one that ends at once is not started
+    /// again and again.
+    started: Option<Instant>,
 }
 
 fn file(name: &str) -> Option<PathBuf> {
@@ -196,6 +203,16 @@ fn ring(on: bool) {
     }
 }
 
+/// Windows' own small sound for "I am listening".
+fn chime() {
+    let system = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    // SAFETY: The name is read before the call returns.
+    unsafe {
+        let sound = HSTRING::from(format!("{system}\\Media\\Speech On.wav"));
+        let _ = PlaySoundW(&sound, None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+    }
+}
+
 fn hush() {
     // SAFETY: Stops what this process plays that way.
     unsafe {
@@ -258,12 +275,13 @@ impl App {
             }
             Act::Fetch => {
                 self.voice.after_fetch = true;
-                if self.with_ear(Ear::fetch) {
+                if self.with_ear(|ear| ear.fetch(false)) {
                     self.voice_say(fetching(0.0), None)
                 } else {
                     self.voice_failed(Why::Disk)
                 }
             }
+            Act::Teach => self.voice_teach(),
             Act::Yes => self.voice_said("ha"),
             Act::No => self.voice_said("yoʻq"),
         }
@@ -274,8 +292,10 @@ impl App {
         if self.voice.ear.as_mut().is_some_and(&told) {
             return true;
         }
+        self.voice.started = Some(Instant::now());
         match Ear::start(super::lifecycle::main_window(), HEARD) {
             Ok(mut ear) => {
+                ear.settle(self.voice_wakes(), self.config.voice_strong);
                 let heard = told(&mut ear);
                 self.voice.ear = Some(ear);
                 heard
@@ -287,8 +307,61 @@ impl App {
         }
     }
 
-    pub(super) fn voice_start(&mut self) -> Result<()> {
+    /// Whether it should listen for its name now.
+    fn voice_wakes(&self) -> bool {
+        self.config.voice_wake && !self.voice.locked && ear::pack::is_here()
+    }
+
+    /// As the settings and the lock are now.
+    pub(super) fn sync_voice(&mut self) {
+        let (wakes, strong) = (self.voice_wakes(), self.config.voice_strong);
+        match &mut self.voice.ear {
+            Some(ear) => {
+                ear.settle(wakes, strong);
+            }
+            None if wakes => {
+                self.with_ear(|_| true);
+            }
+            None => {}
+        }
+    }
+
+    pub(super) fn voice_locked(&mut self, locked: bool) {
+        self.voice.locked = locked;
+        if locked {
+            let _ = self.voice_act(Act::Stop);
+        }
+        self.sync_voice();
+    }
+
+    /// From the settings: `strong` for the large recognizer.
+    pub(super) fn voice_fetch(&mut self, strong: bool) -> Result<()> {
+        if self.with_ear(|ear| ear.fetch(strong)) { Ok(()) } else { self.voice_failed(Why::Disk) }
+    }
+
+    pub(super) fn voice_teach(&mut self) -> Result<()> {
+        if !ear::pack::is_here() {
+            return self.voice_start();
+        }
         self.voice.pending = None;
+        if !self.with_ear(Ear::teach) {
+            return self.voice_failed(Why::Broken);
+        }
+        self.voice_say(teaching(0), None)
+    }
+
+    /// It is spoken to: whatever it asked or rang for gives way.
+    fn voice_takes_over(&mut self) {
+        self.voice.pending = None;
+        self.voice.asks = false;
+        if self.voice.ringing.is_some() {
+            self.reminder_answered(Answer::Yes);
+        }
+        self.voice_apps();
+    }
+
+    pub(super) fn voice_start(&mut self) -> Result<()> {
+        self.voice_takes_over();
         if !ear::pack::is_here() {
             let offer = Voice::new(Stage::Telling, "Meni ovoz bilan chaqirsangiz bo‘ladi")
                 .line("O‘zbekcha tinglash bir marta yuklanadi (65 MB), keyin internetsiz ishlaydi. Ovozingiz kompyuterdan chiqmaydi.")
@@ -296,15 +369,23 @@ impl App {
                 .button(Act::Type, "Yozib so‘rash");
             return self.voice_say(offer, Some(40.0));
         }
-        self.voice_apps();
         self.voice_listen(Line::Listening.text(), "")
     }
 
     fn voice_listen(&mut self, title: &str, heard: &str) -> Result<()> {
+        self.voice.asks = false;
         if !self.with_ear(Ear::listen) {
             return self.voice_failed(Why::Broken);
         }
         self.voice_say(Voice::new(Stage::Listening, title).heard(heard), None)
+    }
+
+    /// Keeps a choice made by voice, as the settings would.
+    fn voice_keep(&self, name: &str, on: bool) -> Result<()> {
+        let patch = serde_json::Map::from_iter([(name.to_owned(), on.into())]);
+        veluna_config::update_preferences(&veluna_config::default_path(), patch)?;
+        veluna_shell::dock_link::notify_config_changed();
+        Ok(())
     }
 
     /// The list of apps, read again each time: one may have been installed.
@@ -324,6 +405,8 @@ impl App {
     }
 
     fn voice_failed(&mut self, why: Why) -> Result<()> {
+        self.voice.after_fetch = false;
+        self.voice.asks = false;
         self.voice.pending = None;
         let (title, line) = match why {
             Why::Denied => (
@@ -334,11 +417,19 @@ impl App {
             Why::Network => ("Yuklab bo‘lmadi", "Internetni tekshirib, qayta urinib ko‘ring."),
             Why::Broken => ("Tinglash ishga tushmadi", "Qayta yuklab ko‘ring."),
             Why::Disk => ("Diskka yozib bo‘lmadi", "Joy borligini tekshiring."),
+            Why::Unlike => (
+                "Har safar boshqacha eshitildi",
+                "Jimroq joyda, mikrofonga yaqinroq turib, qayta urinib ko‘ring.",
+            ),
         };
         if why == Why::Broken {
             // The next press fetches it again instead of failing again.
             self.voice.ear = None;
-            let _ = ear::pack::remove();
+            ear::pack::remove_light();
+        }
+        if why == Why::Unlike {
+            let again = Voice::new(Stage::Telling, title).line(line).button(Act::Teach, "Qayta").button(Act::Over, "Keyin");
+            return self.voice_say(again, Some(20.0));
         }
         self.voice_say(Voice::new(Stage::Telling, title).line(line), Some(6.0))
     }
@@ -361,18 +452,65 @@ impl App {
                 Heard::Gone => {
                     self.voice.ear = None;
                     self.voice.controls = None;
-                }
-                Heard::Fetched { v } => self.voice_say(fetching(v), None)?,
-                Heard::Ready => {
-                    if std::mem::take(&mut self.voice.after_fetch) {
-                        self.voice_apps();
-                        self.voice_listen("Tayyor! Gapiring, eshityapman", "")?;
+                    if listens {
+                        self.voice_rest()?;
                     }
+                    if self.voice_wakes() {
+                        if self.voice.started.is_some_and(|at| at.elapsed() > Duration::from_secs(60)) {
+                            self.sync_voice();
+                        } else {
+                            veluna_shell::log::line("voice: the ear ended at once; not started again");
+                        }
+                    }
+                }
+                // The first time it is what the user waits for. Later it is
+                // seen in the settings, and the island is not kept by it.
+                Heard::Fetched { v, .. } => {
+                    if self.voice.after_fetch {
+                        self.voice_say(fetching(v), None)?;
+                    }
+                }
+                Heard::Ready { strong: true } => {
+                    self.voice_keep("voiceStrong", true)?;
+                    self.voice_say(
+                        Voice::new(Stage::Telling, "Kuchli tinglash tayyor").line("Endi gaplaringizni aniqroq tushunaman."),
+                        Some(5.0),
+                    )?;
+                }
+                Heard::Ready { strong: false } => {
+                    self.voice.after_fetch = false;
+                    let offer = Voice::new(Stage::Telling, "Tayyor! Meni ismim bilan ham chaqirasizmi?")
+                        .line("“Hey Veluna” deysiz, 4 marta eshitib, ovozingizni eslab qolaman. Hammasi shu kompyuterda qoladi.")
+                        .button(Act::Teach, "O‘rgatish")
+                        .button(Act::Start, "Keyinroq");
+                    self.voice_say(offer, Some(40.0))?;
+                }
+                Heard::Taught { n } if listens => {
+                    ring(false);
+                    self.voice_say(teaching(n), None)?;
+                }
+                Heard::Learned => {
+                    self.voice_keep("voiceWake", true)?;
+                    self.voice_say(
+                        Voice::new(Stage::Telling, "Eslab qoldim!").line("Endi istalgan payt “Hey Veluna” deb chaqiring."),
+                        Some(6.0),
+                    )?;
+                }
+                Heard::Called if !self.voice.locked => {
+                    // Whatever it was asking is not what was called for.
+                    self.voice_takes_over();
+                    chime();
+                    self.voice_say(Voice::new(Stage::Listening, Line::Listening.text()), None)?;
+                }
+                Heard::Weighing if listens && !self.voice.asks => {
+                    self.voice_say(Voice::new(Stage::Thinking, "Tushunyapman…"), None)?;
                 }
                 Heard::Failed { why } => self.voice_failed(why)?,
                 // Whatever is still said after the island was closed.
                 _ if !listens => {}
-                Heard::Open => {}
+                Heard::Open | Heard::Called | Heard::Weighing | Heard::Taught { .. } => {}
+                // A question keeps its buttons while its answer is spoken.
+                Heard::Part { .. } | Heard::Silent if self.voice.asks => {}
                 Heard::Level { v } => {
                     if let Some(live) = &mut self.live {
                         live.voice_level(v)?;
@@ -391,6 +529,7 @@ impl App {
 
     fn voice_said(&mut self, words: &str) -> Result<()> {
         self.voice.turn += 1;
+        self.voice.asks = false;
         if let Some(ear) = &mut self.voice.ear {
             ear.stop();
         }
@@ -428,8 +567,14 @@ impl App {
             // It is answered in words.
             return self.voice_listen(&question.text, words);
         }
+        self.voice_ask(&question.text)
+    }
+
+    /// Answered by a click or by a word, whichever comes first.
+    fn voice_ask(&mut self, question: &str) -> Result<()> {
+        self.voice.asks = self.with_ear(Ear::listen);
         self.voice_say(
-            Voice::new(Stage::Telling, question.text)
+            Voice::new(Stage::Telling, question)
                 .button(Act::Yes, "Ha")
                 .button(Act::No, "Yo‘q"),
             Some(PATIENCE),
@@ -474,11 +619,9 @@ impl App {
             // A guess of an AI closes nothing without a yes.
             Wisdom::Wants(intent @ Intent::Close { .. }) => {
                 let Intent::Close { what } = &intent else { return Ok(()) };
-                let question = Voice::new(Stage::Telling, format!("{what} yopilsinmi?"))
-                    .button(Act::Yes, "Ha")
-                    .button(Act::No, "Yo‘q");
+                let question = format!("{what} yopilsinmi?");
                 self.voice.pending = Some(intent);
-                self.voice_say(question, Some(PATIENCE))
+                self.voice_ask(&question)
             }
             Wisdom::Wants(intent) => self.voice_intent(words, intent),
             Wisdom::Offline => self.voice_tell(words, Line::Offline.text()),
@@ -821,6 +964,14 @@ fn fetching(share: f32) -> Voice {
     Voice::new(Stage::Fetching, "O‘zbekcha tinglash yuklanyapti")
         .line("65 MB, bir marta. Tayyor bo‘lsa, o‘zim aytaman.")
         .share(share)
+}
+
+fn teaching(done: u8) -> Voice {
+    let line = match done {
+        0 => "Odatdagi ovozingizda, bir marta.".to_owned(),
+        done => format!("{done} / {}. Yana bir marta.", ear::TIMES),
+    };
+    Voice::new(Stage::Listening, "“Hey Veluna” deng").line(line)
 }
 
 fn tell(late: &Mutex<Vec<Late>>, window: isize, one: Late) {

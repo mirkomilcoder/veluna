@@ -52,6 +52,8 @@ pub enum Act {
     Fetch,
     /// Write instead.
     Type,
+    /// Learn how it is called.
+    Teach,
     Yes,
     No,
     /// What it said has been there long enough.

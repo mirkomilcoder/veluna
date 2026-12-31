@@ -138,7 +138,7 @@ fn hex(text: &str) -> Option<Vec<u8>> {
         .flatten()
 }
 
-pub fn sha256(bytes: &[u8]) -> Result<[u8; 32]> {
+pub(crate) fn sha256(bytes: &[u8]) -> Result<[u8; 32]> {
     let mut hash = [0; 32];
     // SAFETY: A pseudo handle and buffers that outlive the call.
     unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut hash) }.ok()?;

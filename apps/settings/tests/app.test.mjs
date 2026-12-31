@@ -105,6 +105,7 @@ function fixture(section = "menubar", config = {}, save = async () => { }, galle
           case "open_weather_attribution": weatherCalls.push("source"); return;
           case "get_config": return { ...loaded };
           case "settings_target": { const target = settingsTarget; settingsTarget = null; return target; }
+          case "voice_state": return galleryNative.voice ?? { light: true, strong: false, taught: false, lightPart: 1, strongPart: 0 };
           case "get_autostart": return false;
           case "windows_preferences": return {
             animations: true,

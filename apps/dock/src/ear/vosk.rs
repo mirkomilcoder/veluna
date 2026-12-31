@@ -24,6 +24,7 @@ struct Calls {
     result: unsafe extern "C" fn(Pointer) -> *const c_char,
     partial: unsafe extern "C" fn(Pointer) -> *const c_char,
     last: unsafe extern "C" fn(Pointer) -> *const c_char,
+    reset: unsafe extern "C" fn(Pointer),
     model_free: unsafe extern "C" fn(Pointer),
 }
 
@@ -65,6 +66,7 @@ impl Model {
                 result: call!("vosk_recognizer_result"),
                 partial: call!("vosk_recognizer_partial_result"),
                 last: call!("vosk_recognizer_final_result"),
+                reset: call!("vosk_recognizer_reset"),
                 model_free: call!("vosk_model_free"),
             };
             let model_new: unsafe extern "C" fn(*const c_char) -> Pointer = call!("vosk_model_new");
@@ -112,6 +114,12 @@ impl Listener<'_> {
     pub fn partial(&mut self) -> String {
         // SAFETY: As above.
         unsafe { words((self.model.calls.partial)(self.listener), "partial") }
+    }
+
+    /// Forgets what it has heard.
+    pub fn reset(&mut self) {
+        // SAFETY: Made by the same library, not freed yet.
+        unsafe { (self.model.calls.reset)(self.listener) };
     }
 
     /// What there is, though the sentence may not be over.

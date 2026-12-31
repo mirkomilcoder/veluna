@@ -3520,6 +3520,8 @@ input.tint-swatch::-webkit-color-swatch {
   }
 }
 
+.row .value { flex: none; font-size: 13px; font-weight: 550; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
 .ai-field {
   display: flex;
   gap: 7px;

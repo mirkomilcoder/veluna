@@ -80,31 +80,103 @@ print("chiqdi:", ear.wait(timeout=10))
 fetch(FLEURS + "test.tsv", "test.tsv")
 fetch(FLEURS + "audio/test.tar.gz", "test.tar.gz")
 texts = {row[1]: row[2] for row in csv.reader(open("test.tsv", encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE)}
-done = 0
+gaplar = []
 with tarfile.open("test.tar.gz") as pack:
     for item in pack:
         name = Path(item.name).name
         if name not in texts:
             continue
         sound, rate = soundfile.read(pack.extractfile(item), dtype="float32")
-        if rate != 16000 or len(sound) > rate * 9:
+        if rate == 16000 and len(sound) < rate * 9 and len(gaplar) < 6:
+            gaplar.append(((sound * 32767).astype(numpy.int16), texts[name]))
+
+
+def yoz(nom, tovush):
+    soundfile.write(nom, tovush, 16000, subtype="PCM_16")
+    return str(Path(nom).resolve())
+
+
+def eshit(tovush, *buyruqlar):
+    """Bitta gapni eshitadi, qancha kutganini aytadi."""
+    ear, heard = start(yoz("gap.wav", tovush))
+    for buyruq in buyruqlar:
+        tell(ear, buyruq)
+    began = time.time()
+    tell(ear, "listen")
+    until(heard, {"open"}, 20)
+    one, seen = until(heard, {"said", "silent", "failed"}, 90)
+    after = time.time() - began - len(tovush) / 16000
+    tell(ear, "quit")
+    ear.wait(timeout=10)
+    return one, seen, after
+
+
+for tovush, matn in gaplar:
+    one, seen, after = eshit(tovush)
+    parts = sum(each["e"] == "part" for each in seen)
+    print(f"- aytilgan: {matn}\n  eshitgan: {one}  ({parts} ta oraliq, gapdan keyin {after:.1f} s)")
+    assert one["e"] == "said" and parts > 1
+
+# Chaqiruv: "ism" o'rnida bitta odamning gap boshi, to'rt marta.
+ovozli = numpy.flatnonzero(numpy.abs(gaplar[0][0]) > 1500)[0]
+ism = gaplar[0][0][max(0, ovozli - 1600): ovozli + 19000]
+jim = lambda soniya: numpy.random.default_rng(1).integers(-12, 12, int(16000 * soniya)).astype(numpy.int16)
+xona = numpy.random.default_rng(2)
+marta = [numpy.clip(ism * kuch, -32000, 32000).astype(numpy.int16) for kuch in (1.0, 0.8, 1.15, 0.9)]
+ear, heard = start(yoz("orgat.wav", numpy.concatenate([jim(1.0), *[bolak for bir in marta for bolak in (bir, jim(1.4))]])))
+tell(ear, "teach")
+one, seen = until(heard, {"learned", "failed", "silent"}, 60)
+print("o'rgatish:", [each for each in seen if each["e"] != "level"])
+assert one["e"] == "learned"
+tell(ear, "quit")
+ear.wait(timeout=10)
+print("eslab qolgani:", (Path(os.environ["LOCALAPPDATA"]) / "Veluna/voice/call.json").read_text(encoding="utf-8"))
+
+for nom, tovush, chaqiradi in [
+    ("bir nafasda", numpy.concatenate([jim(1.5), ism, jim(0.15), gaplar[4][0]]), True),
+    ("chaqirib, kutib", numpy.concatenate([jim(1.5), ism, jim(1.6), gaplar[4][0]]), True),
+    ("begona gap", numpy.concatenate([jim(1.5), gaplar[3][0], jim(1.5), gaplar[5][0]]), False),
+]:
+    ear, heard = start(yoz("chaqir.wav", tovush))
+    tell(ear, "wake on")
+    seen, by = [], time.time() + len(tovush) / 16000 + 9
+    while time.time() < by:
+        try:
+            one = heard.get(timeout=0.5)
+        except queue.Empty:
             continue
-        soundfile.write("gap.wav", (sound * 32767).astype(numpy.int16), rate, subtype="PCM_16")
-        ear, heard = start(str(Path("gap.wav").resolve()))
-        began = time.time()
-        tell(ear, "listen")
-        until(heard, {"open"}, 20)
-        opened = time.time() - began
-        one, seen = until(heard, {"said", "silent", "failed"}, 60)
-        parts = sum(each["e"] == "part" for each in seen)
-        levels = [each["v"] for each in seen if each["e"] == "level"]
-        after = time.time() - began - len(sound) / rate
-        print(f"- aytilgan: {texts[name]}\n  eshitgan: {one}\n  {parts} ta oraliq, balandlik {min(levels):.2f}-{max(levels):.2f}, "
-              f"mikrofon {opened * 1000:.0f} ms, gapdan keyin {after:.1f} s")
-        assert one["e"] == "said" and parts > 1
-        tell(ear, "quit")
-        ear.wait(timeout=10)
-        done += 1
-        if done == 6:
-            break
+        if one is None:
+            raise SystemExit(f"quloq to'xtab qoldi: {seen[-3:]}")
+        if one["e"] != "level":
+            seen.append(one)
+    kinds = [each["e"] for each in seen]
+    print(f"{nom}: {[each for each in seen if each['e'] in ('called', 'said', 'silent')]}")
+    assert ("called" in kinds) == chaqiradi, nom
+    assert not chaqiradi or "said" in kinds, nom
+    tell(ear, "quit")
+    ear.wait(timeout=10)
+
+# Kuchli tinglash: yuklanadi, bo'lingan joyidan davom etadi, shubhali gapni qayta yozadi.
+ear, heard = start()
+began = time.time()
+tell(ear, "fetch strong")
+until(heard, {"fetched"}, 120)
+time.sleep(4)
+tell(ear, "quit")
+ear.wait(timeout=10)
+qismi = [(f.name, f.stat().st_size) for f in (Path(os.environ["LOCALAPPDATA"]) / "Veluna/voice").glob("*.part")]
+print("yarmida to'xtadi:", qismi)
+ear, heard = start()
+tell(ear, "fetch strong")
+one, seen = until(heard, {"ready", "failed"}, 1200)
+print(f"kuchlisi: {one}, {time.time() - began:.0f} soniya, davomi {[each['v'] for each in seen if each['e'] == 'fetched'][:1]} dan")
+assert one["e"] == "ready" and one["strong"]
+tell(ear, "quit")
+ear.wait(timeout=10)
+for tovush, matn in gaplar[:3]:
+    for uzun in (len(tovush), 16000 * 3):
+        one, seen, after = eshit(tovush[:uzun], "strong on")
+        print(f"- kuchli, {uzun / 16000:.1f} s gap: {one}  (keyin {after:.1f} s, qayta yozdi: {any(each['e'] == 'weighing' for each in seen)})")
+        assert one["e"] == "said"
+print("jarayon qolmadi:", "whisper-server" not in subprocess.run(["tasklist"], capture_output=True, text=True).stdout)
 print("Quloq ishladi")

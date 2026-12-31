@@ -1292,6 +1292,7 @@ pub(super) unsafe extern "system" fn wndproc(
             with_app("pause mascot", |app| {
                 app.companion_locked(true);
                 app.care_locked(true);
+                app.voice_locked(true);
                 app.weather_locked(true);
                 app.pause_local_music();
                 Ok(())
@@ -1304,6 +1305,7 @@ pub(super) unsafe extern "system" fn wndproc(
                 app.invalidate_appbars();
                 app.companion_locked(false);
                 app.care_locked(false);
+                app.voice_locked(false);
                 app.weather_locked(false);
                 app.weather_resumed()?;
                 app.arm_welcome();
@@ -1421,6 +1423,10 @@ pub(super) unsafe extern "system" fn wndproc(
             veluna_shell::dock_link::UPDATE_READY => with_app("update", |_| Ok(())),
             veluna_shell::dock_link::UPDATE_INSTALL => crate::update::install(),
             veluna_shell::dock_link::CARE_TRY => with_app("guardian", App::care_try),
+            veluna_shell::dock_link::VOICE_FETCH => with_app("voice", |app| app.voice_fetch(false)),
+            veluna_shell::dock_link::VOICE_FETCH_STRONG => with_app("voice", |app| app.voice_fetch(true)),
+            veluna_shell::dock_link::VOICE_TEACH => with_app("voice", App::voice_teach),
+            veluna_shell::dock_link::VOICE_LISTEN => with_app("voice", App::voice_start),
             _ => {}
         },
         _ if CONFIG_CHANGED.get() == Some(&msg) => {

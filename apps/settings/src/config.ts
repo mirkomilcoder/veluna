@@ -329,6 +329,9 @@ export interface Config {
   buddyApiModel?: string;
   buddyApiHands?: boolean;
   checkUpdates: boolean;
+  /** It listens for "Hey Veluna". */
+  voiceWake?: boolean;
+  voiceStrong?: boolean;
   /** Veluna's silk and glass mark move behind the desktop icons. */
   liveWallpaper?: boolean;
   liveWallpaperWorld?: WallpaperWorld;
@@ -410,6 +413,19 @@ export const chatFreeKey = () => invoke<void>("chat_free_key");
 export const chatConnect = (key: string) => invoke<void>("chat_connect", { key });
 /** The island says a kind word now, to see what it is like. */
 export const careTry = () => invoke<void>("care_try");
+/** Mirrors `VoiceState` of src-tauri/src/voice.rs. */
+export interface VoiceState {
+  light: boolean;
+  strong: boolean;
+  /** It knows how its owner calls it. */
+  taught: boolean;
+  /** How much of each is here, 0 to 1, while it is not whole. */
+  lightPart: number;
+  strongPart: number;
+}
+export const voiceState = () => invoke<VoiceState>("voice_state");
+/** Asks the island to do it. */
+export const voiceDo = (what: "fetch" | "fetchStrong" | "teach" | "listen") => invoke<void>("voice_do", { what });
 
 /** Mirrors `Day` of crates/veluna-shell/src/activity.rs. */
 export interface ActivityDay {
