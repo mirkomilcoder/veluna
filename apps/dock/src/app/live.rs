@@ -21,6 +21,8 @@ impl App {
         static SEEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
         let seen = usize::from(crate::glass_board::draws())
             | crate::living_tiles::look(&self.config).map_or(0, |look| look + 1) << 1;
+        // Costs nothing while the look is the same.
+        veluna_shell::folder_look::keep(crate::living_tiles::folder(&self.config));
         if SEEN.swap(seen, std::sync::atomic::Ordering::Relaxed) != seen {
             let gfx = self.gfx.clone();
             if let Some(bar) = &mut self.menubar {

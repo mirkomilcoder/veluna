@@ -1,6 +1,8 @@
 //! What Windows has no single button for: keeping a window above the others,
 //! putting the two in front side by side, and keeping the computer awake.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, RECT},
@@ -203,9 +205,18 @@ pub fn side_by_side() -> usize {
     }
 }
 
+static AWAKE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the computer was told to stay awake.
+#[must_use]
+pub fn awake() -> bool {
+    AWAKE.load(Ordering::Relaxed)
+}
+
 /// Neither the computer nor the screen goes to sleep by itself, until told
 /// otherwise or until the calling thread ends.
 pub fn stay_awake(awake: bool) -> bool {
+    AWAKE.store(awake, Ordering::Relaxed);
     let wish = if awake {
         ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
     } else {
@@ -254,7 +265,7 @@ mod tests {
 
     #[test]
     fn staying_awake_can_be_asked_for_and_taken_back() {
-        assert!(stay_awake(true));
-        assert!(stay_awake(false));
+        assert!(stay_awake(true) && awake());
+        assert!(stay_awake(false) && !awake());
     }
 }

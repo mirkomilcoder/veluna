@@ -184,6 +184,9 @@ pub struct Config {
     /// mouse's battery, the switches. Off, only what is looked at every day
     /// shows: language, search, sound, network, battery.
     pub menu_bar_extras: bool,
+    /// Folders on the desktop wear a glass icon in the living wallpaper's
+    /// colours. Written into the folders themselves, so only when asked for.
+    pub glass_folders: bool,
     /// What clicking the clock opens: an app, a shortcut, a document or a URI
     /// (e.g. the Clock app or a calendar). `None` keeps the notification
     /// center and calendar, as on the Windows taskbar.
@@ -705,6 +708,7 @@ impl Default for Config {
             menu_bar_island_hover_expand: false,
             menu_bar_notifications: false,
             menu_bar_extras: false,
+            glass_folders: false,
             menu_bar_system_monitor: false,
             menu_bar_all_displays: true,
             menu_bar_dim_inactive: false,

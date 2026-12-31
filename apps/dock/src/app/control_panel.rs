@@ -45,7 +45,7 @@ impl App {
             self.close_control_panel();
         }
         let tray = match page {
-            Page::Tray => veluna_shell::tray_icons::hidden().unwrap_or_default(),
+            Page::Tray | Page::Main => veluna_shell::tray_icons::hidden().unwrap_or_default(),
             _ => Vec::new(),
         };
         self.close_card_popups();

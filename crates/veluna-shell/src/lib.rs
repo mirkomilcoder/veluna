@@ -54,5 +54,6 @@ pub mod toasts;
 pub mod tracker;
 pub mod tray_icons;
 pub mod updates;
+pub mod warmth;
 pub mod watch;
 pub mod winkey;

@@ -26,7 +26,8 @@ use veluna_shell::{
 };
 use windows::{
     UI::Composition::{
-        CompositionRoundedRectangleGeometry, ContainerVisual, Desktop::DesktopWindowTarget,
+        AnimationDelayBehavior, CompositionRoundedRectangleGeometry,
+        CompositionSpriteShape, CompositionStrokeCap, KeyFrameAnimation, ContainerVisual, Desktop::DesktopWindowTarget,
         ShapeVisual, SpriteVisual, Visual, VisualCollection,
     },
     Win32::{
@@ -96,9 +97,15 @@ mod text {
         CONNECTING: "Ulanmoqda…", "Подключение…", "Connecting…";
         NO_ADAPTER: "Qurilma topilmadi", "Нет адаптера", "No adapter";
         AIRPLANE: "Samolyot", "В самолёте", "Airplane";
-        QUIET: "Jim rejim", "Не беспокоить", "Do not disturb";
+        QUIET: "Jim rejim", "Тихо", "Quiet";
         SAVER: "Tejash", "Экономия", "Saver";
-        CAST: "Uzatish", "Трансляция", "Cast";
+        CAST: "Uzatish", "Показ", "Cast";
+        MICROPHONE: "Mikrofon", "Микрофон", "Microphone";
+        EYES: "Ko‘z", "Глаза", "Eyes";
+        AWAKE: "Uyg‘oq", "Не спать", "Awake";
+        CHARGING: "zaryadda", "заряжается", "charging";
+        ON_BATTERY: "batareyada", "от батареи", "on battery";
+        HIDDEN_ICONS: "Yashirin ikonkalar", "Скрытые значки", "Hidden icons";
         CONNECTED_SAFE: "Ulangan", "Подключено", "Connected";
         CONNECTED_OPEN: "Ulangan, parolsiz", "Подключено, без пароля", "Connected, open";
         DISCONNECT: "Uzish", "Отключить", "Disconnect";
@@ -110,13 +117,11 @@ mod text {
         FAILED_PASSWORD: "Ulanmadi. Parolni tekshiring", "Не удалось. Проверьте пароль", "Could not connect. Check the password";
         FAILED: "Ulanmadi. Qayta urinib ko‘ring", "Не удалось. Попробуйте снова", "Could not connect. Try again";
         DENIED: "Windows ruxsat bermadi", "Windows не разрешила", "Windows did not allow it";
-        DISPLAY: "Ekran", "Экран", "Display";
+        DISPLAY: "Yorug‘lik", "Яркость", "Brightness";
         SOUND: "Ovoz", "Звук", "Sound";
         NO_MUSIC: "Musiqa yo‘q", "Нет музыки", "Not playing";
         SETTINGS: "Sozlamalar", "Параметры", "Settings";
-        SCREENSHOT: "Rasmga olish", "Снимок", "Screenshot";
-        CALCULATOR: "Kalkulyator", "Калькулятор", "Calculator";
-        CAMERA: "Kamera", "Камера", "Camera";
+        SCREENSHOT: "Skrinshot", "Снимок", "Screenshot";
         WIFI_SETTINGS: "Wi-Fi sozlamalari…", "Параметры Wi-Fi…", "Wi-Fi settings…";
         NOTICES: "Bildirishnomalar", "Уведомления", "Notifications";
         NO_NOTICES: "Yangi bildirishnoma yo‘q", "Новых уведомлений нет", "No new notifications";
@@ -126,18 +131,25 @@ mod text {
     }
 }
 
-/// One cell of the grid; every tile spans whole cells.
-const CELL: f32 = 68.0;
-const SPACE: f32 = 12.0;
+/// The grid of the design: four columns, one gap everywhere.
+const WIDTH: f32 = 368.0;
+const SPACE: f32 = 10.0;
+const CELL: f32 = (WIDTH - SPACE * 3.0) / 4.0;
 const STEP: f32 = CELL + SPACE;
 const DOUBLE: f32 = CELL * 2.0 + SPACE;
-const WIDTH: f32 = CELL * 4.0 + SPACE * 3.0;
-const HEIGHT: f32 = CELL * 6.0 + SPACE * 5.0;
+/// A tile with a disc; the slab of a slider; the slim row.
+const TALL: f32 = 76.0;
+const SLAB: f32 = 58.0;
+const SLIM: f32 = 44.0;
+const BIG: f32 = TALL * 2.0 + SPACE;
+const HEIGHT: f32 = BIG + (SPACE + SLAB) * 2.0 + SPACE + SLIM + (SPACE + TALL) * 2.0;
+/// The fill of a slider inside its slab.
+const FILL_INSET: f32 = 6.0;
 const PAD: f32 = 16.0;
-const GAP: f32 = 8.0;
-const DISC: f32 = 40.0;
-/// The corner of a tile of one cell.
-const TILE: f32 = 23.0;
+const GAP: f32 = 9.0;
+const DISC: f32 = 46.0;
+const SMALL_DISC: f32 = 36.0;
+const TILE: f32 = 32.0;
 const ROW: f32 = 42.0;
 const FORM: f32 = 50.0;
 const FORM_ERROR: f32 = 22.0;
@@ -155,7 +167,10 @@ const LOCK: char = '\u{E72E}';
 const EYE: char = '\u{E7B3}';
 const NOTE: char = '\u{E8D6}';
 const CROP: char = '\u{E7A8}';
-const CALCULATOR: char = '\u{E8EF}';
+const MICROPHONE: char = '\u{E720}';
+const NO_MICROPHONE: char = '\u{F781}';
+const CUP: char = '\u{EC32}';
+const MORE: char = '\u{E76C}';
 
 const STATE_CHANGED: u32 = WM_APP + 150;
 const AUDIO_CHANGED: u32 = WM_APP + 151;
@@ -267,8 +282,11 @@ enum Act {
     Slide(Slider),
     Settings,
     Screenshot,
-    Calculator,
-    Camera,
+    Microphone,
+    Eyes,
+    Awake,
+    Power,
+    HiddenIcons,
     Mute,
     Media(media::Control),
     WifiSettings,
@@ -296,6 +314,8 @@ struct Hit {
     bottom: f32,
     /// Moves with the list and is cut by it.
     listed: bool,
+    /// The piece of glass it is on, which gives way under a press.
+    piece: usize,
     glow: Option<ShapeVisual>,
     /// What an icon without a caption is, shown under the pointer.
     name: Option<std::borrow::Cow<'static, str>>,
@@ -304,9 +324,47 @@ struct Hit {
 struct Level {
     slider: Slider,
     fill: CompositionRoundedRectangleGeometry,
+    /// The line at the end of the fill, and the words that tell the level.
+    grip: ShapeVisual,
+    words: ContainerVisual,
+    name: &'static str,
     left: f32,
     width: f32,
     height: f32,
+}
+
+impl Level {
+    /// Shows `percent` at once, without drawing the panel again.
+    fn show(&self, gfx: &Gfx, percent: u8, scale: f32) -> Result<()> {
+        let wide = fill_width(percent, self.width, self.height);
+        self.fill.SetSize(Vector2::new(wide, self.height))?;
+        let at = self.grip.Offset()?;
+        self.grip.SetOffset(Vector3::new(
+            (wide - (13.0 * scale).round()).round(),
+            at.Y,
+            0.0,
+        ))?;
+        let layers = self.words.Children()?;
+        let old: Vec<Visual> = (&layers).into_iter().collect();
+        let label =
+            gfx.text_brush_sized(&format!("{} {percent}", self.name), scale, 14.0, true, Ink::Light)?;
+        add_visual(
+            &gfx.compositor,
+            &layers,
+            &label.brush.cast()?,
+            0.0,
+            (-label.height / 2.0).round(),
+            label.width,
+            label.height,
+        )?;
+        for old in old {
+            layers.Remove(&old)?;
+            if let Ok(old) = old.cast::<ContainerVisual>() {
+                crate::weather::close_tree(&old);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The list of networks inside its window.
@@ -337,8 +395,12 @@ pub struct ControlPanel {
     page: Page,
     /// What was behind the panel when it opened: its glass bends this.
     backdrop: Option<Backdrop>,
-    /// The glass already drawn, and for which tiles.
-    glass: Option<(Vec<Tile>, SpriteVisual)>,
+    /// The glass already drawn, for which tiles, and the piece of each.
+    glass: Option<(Vec<Tile>, Vec<SpriteVisual>)>,
+    /// What moves on its own: each tile with what is on it.
+    pieces: Vec<ContainerVisual>,
+    /// The piece under a held button.
+    sunk: Option<usize>,
     /// What was drawn switched on, to show what changes.
     lit: Vec<Act>,
     tip: Option<ContainerVisual>,
@@ -487,6 +549,8 @@ impl ControlPanel {
             page,
             backdrop,
             glass: None,
+            pieces: Vec::new(),
+            sunk: None,
             lit: Vec::new(),
             tip: None,
             content: None,
@@ -605,12 +669,13 @@ impl ControlPanel {
             }
             Event::CaptureLost => {
                 self.pressed = None;
+                self.rise(gfx)?;
                 self.end_drag();
             }
             Event::Leave => self.hover(gfx, None)?,
             Event::Move(x, y) => {
                 if let Some(slider) = self.drag {
-                    self.slide_to(slider, x)?;
+                    self.slide_to(gfx, slider, x)?;
                 } else {
                     self.hover(gfx, self.hit_at(x, y))?;
                 }
@@ -622,10 +687,16 @@ impl ControlPanel {
                     return Ok(false);
                 }
                 let pressed = self.pressed.take();
+                let sunk = self.sunk.take();
                 let hit = self.hit_at(x, y).map(|index| self.hits[index].act.clone());
-                if let Some(act) = hit.filter(|act| Some(act) == pressed.as_ref()) {
-                    return self.act(gfx, act);
-                }
+                let leaves = match hit.filter(|act| Some(act) == pressed.as_ref()) {
+                    Some(act) => self.act(gfx, act)?,
+                    None => false,
+                };
+                // After what it does: that may have drawn the panel again.
+                self.sunk = sunk.filter(|_| !leaves && self.pieces.len() > 2);
+                self.rise(gfx)?;
+                return Ok(leaves);
             }
             Event::Context(x, y) => {
                 if let Some(Act::Tray(index)) = self.hit_at(x, y).map(|hit| &self.hits[hit].act)
@@ -832,7 +903,7 @@ impl ControlPanel {
                 })
             }));
         };
-        let act = self.hits[index].act.clone();
+        let (act, piece) = (self.hits[index].act.clone(), self.hits[index].piece);
         // The ring belongs to the keyboard.
         if self.focus.as_ref().is_some_and(|focus| *focus != Act::Field) {
             self.focus = None;
@@ -842,31 +913,29 @@ impl ControlPanel {
             self.drag = Some(slider);
             // SAFETY: Our own window, while its button is down.
             unsafe { SetCapture(self.hwnd) };
-            self.slide_to(slider, x)?;
+            self.slide_to(gfx, slider, x)?;
         } else {
             self.pressed = Some(act);
+            self.sink(gfx, piece)?;
         }
         Ok(false)
     }
 
-    fn slide_to(&mut self, slider: Slider, x: f32) -> Result<()> {
+    fn slide_to(&mut self, gfx: &Gfx, slider: Slider, x: f32) -> Result<()> {
         let Some(level) = self.levels.iter().find(|level| level.slider == slider) else {
             return Ok(());
         };
         let percent = level_at(x, level.left, level.width, level.height);
-        self.set_level(slider, percent)
+        self.set_level(gfx, slider, percent)
     }
 
-    fn set_level(&mut self, slider: Slider, percent: u8) -> Result<()> {
+    fn set_level(&mut self, gfx: &Gfx, slider: Slider, percent: u8) -> Result<()> {
         if self.target_level == Some((slider, percent)) {
             return Ok(());
         }
         self.target_level = Some((slider, percent));
         if let Some(level) = self.levels.iter().find(|level| level.slider == slider) {
-            level.fill.SetSize(Vector2::new(
-                fill_width(percent, level.width, level.height),
-                level.height,
-            ))?;
+            level.show(gfx, percent, self.place.scale)?;
         }
         if self.pending.replace((slider, percent)).is_none() {
             // SAFETY: A timer on our own window.
@@ -874,6 +943,48 @@ impl ControlPanel {
                 SetTimer(Some(self.hwnd), SLIDER_TIMER, 33, None);
             }
         }
+        Ok(())
+    }
+
+    /// The glass gives way under the finger, and springs back when let go.
+    fn sink(&mut self, gfx: &Gfx, piece: usize) -> Result<()> {
+        // One sheet with a list on it stands still: only its rows light up.
+        if self.pieces.len() < 3 || !system::animations_enabled() {
+            return Ok(());
+        }
+        self.sunk = Some(piece);
+        self.push(gfx, piece, 1.0, 0.945, crate::motion::curve(0.18, 1.0))
+    }
+
+    fn rise(&mut self, gfx: &Gfx) -> Result<()> {
+        match self.sunk.take() {
+            Some(piece) => self.push(gfx, piece, 0.945, 1.0, crate::motion::curve(0.40, 0.55)),
+            None => Ok(()),
+        }
+    }
+
+    fn push(
+        &self,
+        gfx: &Gfx,
+        piece: usize,
+        from: f32,
+        to: f32,
+        spring: crate::motion::Curve,
+    ) -> Result<()> {
+        let (Some(visual), Some((x, y, w, h, _))) =
+            (self.pieces.get(piece), self.tiles().get(piece).copied())
+        else {
+            return Ok(());
+        };
+        let shadow = window_bounds(self.place).1;
+        let scale = self.place.scale;
+        visual.SetCenterPoint(Vector3::new(
+            shadow + (x + w / 2.0) * scale,
+            shadow + (y + h / 2.0) * scale,
+            0.0,
+        ))?;
+        let all = |value: f32| Vector3::new(value, value, 1.0);
+        visual.StartAnimation(h!("Scale"), &spring.vector(&gfx.compositor, all(from), all(to))?)?;
         Ok(())
     }
 
@@ -923,7 +1034,7 @@ impl ControlPanel {
 
     fn wheel(&mut self, gfx: &Gfx, delta: i16) -> Result<()> {
         if let Some(Act::Slide(slider)) = self.hover.map(|index| self.hits[index].act.clone()) {
-            return self.step(slider, if delta > 0 { 4 } else { -4 });
+            return self.step(gfx, slider, if delta > 0 { 4 } else { -4 });
         }
         let Some(list) = &self.list else {
             return Ok(());
@@ -939,11 +1050,11 @@ impl ControlPanel {
         Ok(())
     }
 
-    fn step(&mut self, slider: Slider, by: i32) -> Result<()> {
+    fn step(&mut self, gfx: &Gfx, slider: Slider, by: i32) -> Result<()> {
         let Some(from) = self.level(slider) else {
             return Ok(());
         };
-        self.set_level(slider, (i32::from(from) + by).clamp(0, 100) as u8)
+        self.set_level(gfx, slider, (i32::from(from) + by).clamp(0, 100) as u8)
     }
 
     fn key(&mut self, gfx: &Gfx, key: VIRTUAL_KEY) -> Result<bool> {
@@ -967,7 +1078,7 @@ impl ControlPanel {
         }
         if let Some(Act::Slide(slider)) = self.focus {
             if key == VK_LEFT || key == VK_RIGHT {
-                self.step(slider, if key == VK_RIGHT { 5 } else { -5 })?;
+                self.step(gfx, slider, if key == VK_RIGHT { 5 } else { -5 })?;
             }
             return Ok(false);
         }
@@ -1057,8 +1168,20 @@ impl ControlPanel {
             }
             Act::Settings => return Ok(self.leave("ms-settings:")),
             Act::Screenshot => return Ok(self.leave("ms-screenclip:")),
-            Act::Calculator => return Ok(self.leave("calculator:")),
-            Act::Camera => return Ok(self.leave("microsoft.windows.camera:")),
+            Act::Power => return Ok(self.leave("ms-settings:batterysaver")),
+            Act::Microphone => match status::microphone() {
+                Some(on) if status::set_microphone(!on) => self.build(gfx, Entrance::None)?,
+                _ => return Ok(self.leave("ms-settings:sound")),
+            },
+            Act::Eyes => {
+                veluna_shell::warmth::set(!veluna_shell::warmth::on());
+                self.build(gfx, Entrance::None)?;
+            }
+            Act::Awake => {
+                let _ = veluna_shell::arrange::stay_awake(!veluna_shell::arrange::awake());
+                self.build(gfx, Entrance::None)?;
+            }
+            Act::HiddenIcons => self.show_page(gfx, Page::Tray)?,
             Act::WifiSettings => return Ok(self.leave("ms-settings:network-wifi")),
             Act::Mute => {
                 if let Some(audio) = &mut self.audio {
@@ -1171,33 +1294,46 @@ impl ControlPanel {
 
     /// Where the glass is on this page, in the panel's units.
     fn tiles(&self) -> Vec<(f32, f32, f32, f32, f32)> {
-        let round = CELL / 2.0;
         if self.page == Page::Tray {
-            let (width, height) = self.place.size;
-            return vec![(0.0, 0.0, width, height, 24.0)];
+            let (width, height) = tray_size(self.tray.len());
+            return vec![(self.tray_left(), 0.0, width, height, 24.0)];
         }
         if self.page == Page::Notices {
             return self.notice_tiles();
         }
         if self.page == Page::Wifi {
-            return vec![(0.0, 0.0, WIDTH, HEIGHT, 32.0)];
+            return vec![(0.0, 0.0, WIDTH, HEIGHT, TILE)];
         }
         let mut tiles = vec![
-            (0.0, 0.0, DOUBLE, CELL, round),
-            (STEP * 2.0, 0.0, DOUBLE, DOUBLE, 28.0),
-            (0.0, STEP, CELL, CELL, TILE),
-            (STEP, STEP, CELL, CELL, TILE),
-            (0.0, STEP * 2.0, DOUBLE, CELL, round),
-            (STEP * 2.0, STEP * 2.0, CELL, CELL, TILE),
-            (STEP * 3.0, STEP * 2.0, CELL, CELL, TILE),
+            (0.0, 0.0, DOUBLE, TALL, TALL / 2.0),
+            (STEP * 2.0, 0.0, DOUBLE, BIG, TILE),
+            (0.0, TALL + SPACE, CELL, TALL, TILE),
+            (STEP, TALL + SPACE, CELL, TALL, TILE),
         ];
-        let mut row = 3.0;
+        let mut y = BIG + SPACE;
         for _ in 0..self.sliders().len() {
-            tiles.push((0.0, STEP * row, WIDTH, CELL, 26.0));
-            row += 1.0;
+            tiles.push((0.0, y, WIDTH, SLAB, SLAB / 2.0));
+            y += SLAB + SPACE;
         }
-        tiles.extend((0..4u8).map(|i| (STEP * f32::from(i), STEP * row, CELL, CELL, TILE)));
+        if self.hides_icons() {
+            tiles.push((0.0, y, WIDTH, SLIM, SLIM / 2.0));
+            y += SLIM + SPACE;
+        }
+        for row in 0..2u8 {
+            let y = y + (TALL + SPACE) * f32::from(row);
+            tiles.extend((0..4u8).map(|i| (STEP * f32::from(i), y, CELL, TALL, TILE)));
+        }
         tiles
+    }
+
+    /// The hidden icons open where the pointer is: at the panel's right end.
+    fn tray_left(&self) -> f32 {
+        self.place.size.0 - tray_size(self.tray.len()).0
+    }
+
+    /// Whether the slim row that leads to the hidden icons is there.
+    fn hides_icons(&self) -> bool {
+        self.page == Page::Main && !self.tray.is_empty()
     }
 
     /// The sliders this PC has, with their levels.
@@ -1214,19 +1350,10 @@ impl ControlPanel {
         brightness.into_iter().chain(volume).collect()
     }
 
-    /// Puts the glass at the bottom of `layers`, and draws it again only when
-    /// the tiles change. `false` when there is no picture to bend.
-    fn lay_glass(
-        &mut self,
-        gfx: &Gfx,
-        layers: &VisualCollection,
-        shadow: f32,
-        size: Vector2,
-    ) -> Result<bool> {
-        let scale = self.place.scale;
-        let px = |value: f32| (value * scale).round();
-        let tiles: Vec<Tile> = self
-            .tiles()
+    /// The tiles in pixels of the window.
+    fn panes(&self, shadow: f32) -> Vec<Tile> {
+        let px = |value: f32| (value * self.place.scale).round();
+        self.tiles()
             .into_iter()
             .map(|(x, y, width, height, radius)| Tile {
                 left: shadow + px(x),
@@ -1235,30 +1362,47 @@ impl ControlPanel {
                 height: px(height),
                 radius: px(radius),
             })
-            .collect();
-        if let Some((drawn, visual)) = &self.glass
+            .collect()
+    }
+
+    /// Puts its glass at the bottom of each piece, and draws the glass again
+    /// only when the tiles change. `false` when there is no picture to bend.
+    fn lay_glass(&mut self, gfx: &Gfx, pieces: &[ContainerVisual], shadow: f32, size: Vector2) -> Result<bool> {
+        let tiles = self.panes(shadow);
+        if let Some((drawn, visuals)) = &self.glass
             && *drawn == tiles
         {
-            // Out of the old picture first: that one is closed with all in it.
-            if let Ok(parent) = visual.Parent() {
-                parent.Children()?.Remove(visual)?;
+            for (visual, piece) in visuals.iter().zip(pieces) {
+                // Out of the old picture first: that one is closed with all in it.
+                if let Ok(parent) = visual.Parent() {
+                    parent.Children()?.Remove(visual)?;
+                }
+                piece.Children()?.InsertAtBottom(visual)?;
             }
-            layers.InsertAtBottom(visual)?;
             return Ok(true);
         }
-        let Some(backdrop) = &mut self.backdrop else {
+        let Some(backdrop) = &self.backdrop else {
             self.glass = None;
             return Ok(false);
         };
-        // Once, for as long as the panel is open: it never changes its mind.
-        if self.glass.is_none() {
-            backdrop.adapt(&tiles);
-        }
-        let surface = gfx.image_surface(&backdrop.render(&tiles, scale))?;
+        let surface = gfx.image_surface(&backdrop.render(&tiles, self.place.scale))?;
         let c = &gfx.compositor;
         let brush = c.CreateSurfaceBrushWithSurface(&surface)?.cast()?;
-        let visual = add_visual(c, layers, &brush, 0.0, 0.0, size.X, size.Y)?;
-        self.glass = Some((tiles, visual));
+        let mut visuals = Vec::with_capacity(tiles.len());
+        for (tile, piece) in tiles.iter().zip(pieces) {
+            let visual = add_visual(c, &piece.Children()?, &brush, 0.0, 0.0, size.X, size.Y)?;
+            // All tiles are in one picture; a piece shows its own, with as
+            // much of the shadow as does not belong to its neighbours.
+            let [left, top, right, bottom] = share(tile, &tiles, size);
+            let clip = c.CreateInsetClip()?;
+            clip.SetLeftInset(left)?;
+            clip.SetTopInset(top)?;
+            clip.SetRightInset(size.X - right)?;
+            clip.SetBottomInset(size.Y - bottom)?;
+            visual.SetClip(&clip)?;
+            visuals.push(visual);
+        }
+        self.glass = Some((tiles, visuals));
         Ok(true)
     }
 
@@ -1273,29 +1417,48 @@ impl ControlPanel {
         let c = &gfx.compositor;
         let root = c.CreateContainerVisual()?;
         root.SetSize(size)?;
-        // Everything that moves together: the glass and what is on it.
         let sheet = c.CreateContainerVisual()?;
         sheet.SetSize(size)?;
         root.Children()?.InsertAtTop(&sheet)?;
         let below = sheet.Children()?;
-        if !self.lay_glass(gfx, &below, shadow, size)? {
+        let tiles = self.tiles();
+        // Each tile is a piece of glass of its own, with what is on it: they
+        // come one after another, and give way one by one.
+        let mut pieces = Vec::with_capacity(tiles.len());
+        let mut tops = Vec::with_capacity(tiles.len());
+        for _ in &tiles {
+            let piece = c.CreateContainerVisual()?;
+            piece.SetSize(size)?;
+            below.InsertAtTop(&piece)?;
+            pieces.push(piece);
+        }
+        if !self.lay_glass(gfx, &pieces, shadow, size)? {
             // The screen could not be read: plain dark tiles.
-            for (x, y, w, h, radius) in self.tiles() {
+            for ((x, y, w, h, radius), piece) in tiles.iter().zip(&pieces) {
                 add_rounded_box(
                     c,
-                    &below,
-                    shadow + px(x),
-                    shadow + px(y),
-                    px(w),
-                    px(h),
-                    px(radius),
-                    rgba(44, 44, 58, 244),
+                    &piece.Children()?,
+                    shadow + px(*x),
+                    shadow + px(*y),
+                    px(*w),
+                    px(*h),
+                    px(*radius),
+                    rgba(28, 30, 46, 246),
                     Some(white(70)),
                 )?;
             }
         }
+        let own = Vector2::new(px(self.place.size.0), px(self.place.size.1));
+        for piece in &pieces {
+            let top = c.CreateContainerVisual()?;
+            top.SetSize(own)?;
+            top.SetOffset(Vector3::new(shadow, shadow, 0.0))?;
+            piece.Children()?.InsertAtTop(&top)?;
+            tops.push(top.Children()?);
+        }
+        // Over all pieces: what names an icon under the pointer.
         let content = c.CreateContainerVisual()?;
-        content.SetSize(Vector2::new(px(self.place.size.0), px(self.place.size.1)))?;
+        content.SetSize(own)?;
         content.SetOffset(Vector3::new(shadow, shadow, 0.0))?;
         below.InsertAtTop(&content)?;
 
@@ -1307,13 +1470,15 @@ impl ControlPanel {
         self.tip = None;
         let mut painter = Painter {
             gfx,
-            layers: content.Children()?,
+            layers: tops[0].clone(),
+            tops,
+            piece: 0,
             scale,
             origin: shadow,
             listed: false,
             focus: self.focus.clone(),
             hits: Vec::new(),
-            bright: self.backdrop.as_ref().is_some_and(Backdrop::light),
+            arrives: entrance == Entrance::Open && system::animations_enabled(),
             was_lit: (entrance == Entrance::None && system::animations_enabled())
                 .then(|| std::mem::take(&mut self.lit)),
             lit: Vec::new(),
@@ -1327,40 +1492,37 @@ impl ControlPanel {
         self.hits = painter.hits;
         self.lit = painter.lit;
         self.content = Some(content);
+        self.pieces = pieces;
 
         let previous = self.target.Root().ok();
         self.target.SetRoot(&root)?;
         if let Some(previous) = previous.and_then(|v| v.cast::<ContainerVisual>().ok()) {
             crate::weather::close_tree(&previous);
         }
-        if entrance != Entrance::None && system::animations_enabled() {
-            // Grows out of what was clicked, as macOS's panels do.
-            let anchor = self.place.anchor;
-            let from = Vector3::new(
-                (((anchor.left + anchor.right) / 2 - bounds.left) as f32).clamp(0.0, size.X),
-                (((anchor.top + anchor.bottom) / 2 - bounds.top) as f32).clamp(0.0, size.Y),
-                0.0,
-            );
-            let (origin, small) = match entrance {
-                Entrance::Open => (from, 0.86),
-                // The Wi-Fi tile opens into the list, and closes back into it.
-                _ => (
-                    Vector3::new(shadow + px(CELL), shadow + px(CELL / 2.0), 0.0),
-                    if entrance == Entrance::Forward { 0.80 } else { 1.10 },
-                ),
-            };
-            enter(gfx, &sheet.cast()?, origin, small)?;
+        if entrance == Entrance::None || !system::animations_enabled() {
+            return Ok(());
+        }
+        if entrance != Entrance::Open {
+            // The Wi-Fi tile opens into the list, and closes back into it.
+            let origin = Vector3::new(shadow + px(CELL), shadow + px(TALL / 2.0), 0.0);
+            let small = if entrance == Entrance::Forward { 0.80 } else { 1.10 };
+            return enter(gfx, &sheet.cast()?, origin, small);
+        }
+        let up = matches!(self.place.side, Side::Dock(DockEdge::Bottom));
+        for (index, (piece, tile)) in self.pieces.iter().zip(self.panes(shadow)).enumerate() {
+            fall(gfx, piece, &tile, index, scale, up)?;
         }
         Ok(())
     }
 
     fn draw_tray(&self, p: &mut Painter) -> Result<()> {
+        let start = self.tray_left();
         if self.tray.is_empty() {
-            let (width, height) = self.place.size;
-            return p.centered(text::NO_ICONS(), width / 2.0, height / 2.0, 13.0, width - PAD);
+            let (width, height) = tray_size(0);
+            return p.centered(text::NO_ICONS(), start + width / 2.0, height / 2.0, 13.0, width - PAD);
         }
         for (index, icon) in self.tray.iter().enumerate() {
-            let x = TRAY_PAD + (index % TRAY_ROW) as f32 * TRAY_CELL;
+            let x = start + TRAY_PAD + (index % TRAY_ROW) as f32 * TRAY_CELL;
             let y = TRAY_PAD + (index / TRAY_ROW) as f32 * TRAY_CELL;
             p.hit(Act::Tray(index), x, y, TRAY_CELL, TRAY_CELL, 13.0)?;
             if let Some(hit) = p.hits.last_mut()
@@ -1410,74 +1572,94 @@ impl ControlPanel {
         } else {
             ""
         };
-        let inset = (CELL - DISC) / 2.0;
-        let after = inset + DISC;
-        let captions = after + 10.0;
-        let room = DOUBLE - captions - 10.0;
+        let inset = 15.0;
+        let captions = inset + DISC + 12.0;
+        let room = DOUBLE - captions - 14.0;
 
-        p.hit(Act::OpenWifi, 0.0, 0.0, DOUBLE, CELL, CELL / 2.0)?;
+        p.hit(Act::OpenWifi, 0.0, 0.0, DOUBLE, TALL, TALL / 2.0)?;
         let on = state.wifi == Some(true);
         p.disc(inset, inset, DISC, WIFI, on, Act::Wifi)?;
         if wifi.is_empty() {
-            p.label("Wi-Fi", captions, 34.0, 13.5, true, room)?;
+            p.label("Wi-Fi", captions, TALL / 2.0, 15.0, true, room)?;
         } else {
-            p.label("Wi-Fi", captions, 26.0, 13.5, true, room)?;
-            p.soft(wifi, captions, 43.0, room)?;
+            p.label("Wi-Fi", captions, 28.0, 15.0, true, room)?;
+            p.quiet(wifi, captions, 48.0, 13.0, room)?;
         }
 
-        self.draw_music(p)?;
+        p.on(1);
+        match system::battery() {
+            Some(battery) => p.charge(battery)?,
+            // Without a battery its place is the song's.
+            None => self.draw_music(p)?,
+        }
 
-        // The name of a connected device, when there is one.
+        let y = TALL + SPACE;
+        p.on(2);
         let bluetooth = state.bluetooth == Some(true);
-        p.tile(
-            (0.0, STEP),
-            glyph::BLUETOOTH,
-            "Bluetooth",
-            bluetooth,
-            Act::Bluetooth,
-        )?;
-        p.tile(
-            (STEP, STEP),
-            glyph::AIRPLANE,
-            text::AIRPLANE(),
-            status::airplane(),
-            Act::Airplane,
-        )?;
+        p.tile((0.0, y), glyph::BLUETOOTH, "Bluetooth", bluetooth, Act::Bluetooth)?;
+        p.on(3);
+        let microphone = status::microphone() == Some(true);
+        let symbol = if microphone { MICROPHONE } else { NO_MICROPHONE };
+        p.tile((STEP, y), symbol, text::MICROPHONE(), microphone, Act::Microphone)?;
 
-        let y = STEP * 2.0;
-        p.hit(Act::Quiet, 0.0, y, DOUBLE, CELL, CELL / 2.0)?;
-        p.rounded(inset, y + inset, DISC, DISC, DISC / 2.0, p.wash(46))?;
-        let middle = y + CELL / 2.0;
-        p.symbol(MOON, inset + DISC / 2.0, middle, 18.0, p.ink(), 1.0)?;
-        p.words(text::QUIET(), captions, middle, 13.5, room)?;
-        p.tile((STEP * 2.0, y), CAST, text::CAST(), false, Act::Cast)?;
-        let saving = power_mode::saver().is_some_and(|saver| saver.enabled);
-        p.tile((STEP * 3.0, y), LEAF, text::SAVER(), saving, Act::Saver)?;
-
-        let mut y = STEP * 3.0;
+        let mut y = BIG + SPACE;
+        let mut piece = 4;
         for (slider, percent) in self.sliders() {
-            let (name, symbols) = match slider {
-                Slider::Brightness => (text::DISPLAY(), (SUN, SUN)),
-                Slider::Volume if percent == 0 => (text::SOUND(), (glyph::MUTE, glyph::VOLUME[3])),
-                Slider::Volume => (text::SOUND(), (glyph::VOLUME[1], glyph::VOLUME[3])),
+            p.on(piece);
+            let (name, symbol) = match slider {
+                Slider::Brightness => (text::DISPLAY(), SUN),
+                Slider::Volume if percent == 0 => (text::SOUND(), glyph::MUTE),
+                Slider::Volume => (text::SOUND(), glyph::VOLUME[if percent < 50 { 2 } else { 3 }]),
             };
-            let level = p.slider(y, slider, name, symbols, percent)?;
+            let level = p.slider(y, slider, name, symbol, percent)?;
             self.levels.push(level);
             if slider == Slider::Volume {
-                p.hit(Act::Mute, 12.0, y + 32.0, 28.0, 28.0, 14.0)?;
+                p.hit(Act::Mute, 12.0, y + 10.0, 38.0, 38.0, 19.0)?;
             }
-            y += STEP;
+            y += SLAB + SPACE;
+            piece += 1;
         }
-        for (index, (symbol, name, act)) in [
-            (GEAR, text::SETTINGS(), Act::Settings),
-            (CROP, text::SCREENSHOT(), Act::Screenshot),
-            (CALCULATOR, text::CALCULATOR(), Act::Calculator),
-            (glyph::CAMERA, text::CAMERA(), Act::Camera),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            p.tile((STEP * index as f32, y), symbol, name, false, act)?;
+        if self.hides_icons() {
+            p.on(piece);
+            p.hit(Act::HiddenIcons, 0.0, y, WIDTH, SLIM, SLIM / 2.0)?;
+            let middle = y + SLIM / 2.0;
+            // The first few are there already, small.
+            let mut right = WIDTH - 40.0;
+            for icon in self.tray.iter().take(5).rev() {
+                let side = icon.image.width.min(p.px(18.0) as u32).max(1);
+                let brush = p.gfx.icon_brush(&icon.image, side)?;
+                let wide = side as f32 / p.scale;
+                add_visual(
+                    &p.gfx.compositor,
+                    &p.layers,
+                    &brush.cast()?,
+                    p.px(right - wide),
+                    (middle * p.scale - side as f32 / 2.0).round(),
+                    side as f32,
+                    side as f32,
+                )?;
+                right -= wide + 9.0;
+            }
+            p.label(text::HIDDEN_ICONS(), 20.0, middle, 14.0, false, right - 26.0)?;
+            p.symbol(MORE, WIDTH - 24.0, middle, 11.0, Ink::Light, 0.9)?;
+            y += SLIM + SPACE;
+            piece += 1;
+        }
+        let saving = power_mode::saver().is_some_and(|saver| saver.enabled);
+        let rows = [
+            (MOON, text::QUIET(), false, Act::Quiet),
+            (EYE, text::EYES(), veluna_shell::warmth::on(), Act::Eyes),
+            (CUP, text::AWAKE(), veluna_shell::arrange::awake(), Act::Awake),
+            (CROP, text::SCREENSHOT(), false, Act::Screenshot),
+            (glyph::AIRPLANE, text::AIRPLANE(), status::airplane(), Act::Airplane),
+            (LEAF, text::SAVER(), saving, Act::Saver),
+            (CAST, text::CAST(), false, Act::Cast),
+            (GEAR, text::SETTINGS(), false, Act::Settings),
+        ];
+        for (index, (symbol, name, on, act)) in rows.into_iter().enumerate() {
+            p.on(piece + index);
+            let place = (STEP * (index % 4) as f32, y + (TALL + SPACE) * (index / 4) as f32);
+            p.tile(place, symbol, name, on, act)?;
         }
         Ok(())
     }
@@ -1485,13 +1667,13 @@ impl ControlPanel {
     /// What plays now, with its controls.
     fn draw_music(&self, p: &mut Painter) -> Result<()> {
         let left = STEP * 2.0;
-        let side = 46.0;
+        let side = 52.0;
         let track = self
             .track
             .as_ref()
             .filter(|track| track.playing || !track.title.trim().is_empty());
         let c = &p.gfx.compositor;
-        let (x, y, pixels) = (p.px(left + 14.0), p.px(14.0), p.px(side));
+        let (x, y, pixels) = (p.px(left + 18.0), p.px(16.0), p.px(side));
         if let Some(track) = track {
             let brush = match &track.artwork {
                 Some(image) => p.gfx.icon_brush(image, pixels as u32)?,
@@ -1508,18 +1690,18 @@ impl ControlPanel {
             outline.SetCornerRadius(Vector2::new(p.px(10.0), p.px(10.0)))?;
             cover.SetClip(&c.CreateGeometricClipWithGeometry(&outline)?)?;
         } else {
-            p.rounded(left + 14.0, 14.0, side, side, 10.0, p.wash(46))?;
+            p.rounded(left + 18.0, 16.0, side, side, 10.0, p.wash(30))?;
         }
         if track.is_none_or(|track| track.artwork.is_none()) {
-            let middle = 14.0 + side / 2.0;
-            p.symbol(NOTE, left + middle, middle, 20.0, p.ink(), 1.0)?;
+            let middle = 16.0 + side / 2.0;
+            p.symbol(NOTE, left + 18.0 + side / 2.0, middle, 20.0, p.ink(), 1.0)?;
         }
-        let room = DOUBLE - 28.0;
+        let room = DOUBLE - 36.0;
         let (title, artist) = track.map_or((text::NO_MUSIC(), ""), |track| {
             (track_title(track), track.artist.as_str())
         });
-        p.label(title, left + 14.0, 76.0, 13.0, true, room)?;
-        p.soft(artist, left + 14.0, 93.0, room)?;
+        p.label(title, left + 18.0, 84.0, 14.0, true, room)?;
+        p.soft(artist, left + 18.0, 102.0, room)?;
         let playing = track.is_some_and(|track| track.playing);
         let middle = left + DOUBLE / 2.0;
         for (offset, glyph, size, control, enabled) in [
@@ -1552,12 +1734,12 @@ impl ControlPanel {
             let center = middle + offset;
             if enabled {
                 let act = Act::Media(control);
-                p.hit(act, center - 18.0, 104.0, 36.0, 36.0, 18.0)?;
+                p.hit(act, center - 18.0, 115.0, 36.0, 36.0, 18.0)?;
             }
             let icon = p
                 .gfx
                 .transport_brush(glyph, p.scale * size / 18.0, p.ink())?;
-            p.brush(&icon, center - icon.width / p.scale / 2.0, 122.0)?
+            p.brush(&icon, center - icon.width / p.scale / 2.0, 133.0)?
                 .SetOpacity(if enabled { 1.0 } else { 0.45 })?;
         }
         Ok(())
@@ -1749,52 +1931,127 @@ fn enter(gfx: &Gfx, visual: &Visual, origin: Vector3, small: f32) -> Result<()> 
     Ok(())
 }
 
+/// The part of the window a tile's glass is shown in: up to the middle of the
+/// gap to its neighbours, and all of the shadow where it has none.
+fn share(tile: &Tile, all: &[Tile], size: Vector2) -> [f32; 4] {
+    let (right, bottom) = (tile.left + tile.width, tile.top + tile.height);
+    let mut room = [0.0, 0.0, size.X, size.Y];
+    for other in all.iter().filter(|other| *other != tile) {
+        let (other_right, other_bottom) = (other.left + other.width, other.top + other.height);
+        let beside = other.top < bottom && other_bottom > tile.top;
+        let above = other.left < right && other_right > tile.left;
+        if beside && other_right <= tile.left {
+            room[0] = f32::max(room[0], (other_right + tile.left) / 2.0);
+        }
+        if beside && other.left >= right {
+            room[2] = f32::min(room[2], (other.left + right) / 2.0);
+        }
+        if above && other_bottom <= tile.top {
+            room[1] = f32::max(room[1], (other_bottom + tile.top) / 2.0);
+        }
+        if above && other.top >= bottom {
+            room[3] = f32::min(room[3], (other.top + bottom) / 2.0);
+        }
+    }
+    room
+}
+
+/// A piece of glass falls into its place, from the bar or up from the Dock,
+/// each a moment after the one before it.
+fn fall(gfx: &Gfx, piece: &ContainerVisual, tile: &Tile, index: usize, scale: f32, up: bool) -> Result<()> {
+    let c = &gfx.compositor;
+    let spring = crate::motion::curve(0.42, 0.70);
+    let wait = windows::Foundation::TimeSpan {
+        Duration: (index as i64 * 18).min(200) * 10_000,
+    };
+    let edge = if up { tile.top + tile.height } else { tile.top };
+    piece.SetCenterPoint(Vector3::new(tile.left + tile.width * 0.7, edge, 0.0))?;
+    let grow = spring.vector(c, Vector3::new(0.62, 0.62, 1.0), Vector3::new(1.0, 1.0, 1.0))?;
+    let away = 46.0 * scale * if up { 1.0 } else { -1.0 };
+    let drop = spring.vector(c, Vector3::new(0.0, away, 0.0), Vector3::default())?;
+    let show = c.CreateScalarKeyFrameAnimation()?;
+    show.InsertKeyFrame(0.0, 0.0)?;
+    show.InsertKeyFrame(1.0, 1.0)?;
+    show.SetDuration(windows::Foundation::TimeSpan { Duration: 190 * 10_000 })?;
+    for animation in [
+        grow.cast::<KeyFrameAnimation>()?,
+        drop.cast()?,
+        show.cast()?,
+    ] {
+        animation.SetDelayTime(wait)?;
+        animation.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
+    }
+    piece.StartAnimation(h!("Scale"), &grow)?;
+    piece.StartAnimation(h!("Offset"), &drop)?;
+    piece.StartAnimation(h!("Opacity"), &show)?;
+    Ok(())
+}
+
 /// Draws in the panel's logical units and records what can be clicked.
 struct Painter<'a> {
     gfx: &'a Gfx,
     layers: VisualCollection,
+    /// What stands on each piece of glass, and the one being drawn on.
+    tops: Vec<VisualCollection>,
+    piece: usize,
     scale: f32,
     /// Where the panel starts in its window, for hits.
     origin: f32,
     listed: bool,
     focus: Option<Act>,
     hits: Vec<Hit>,
-    /// The glass is light: what is on it has to be dark.
-    bright: bool,
+    /// The panel is only just coming: rings fill, too.
+    arrives: bool,
     /// What was on in the picture before; `None` when nothing should move.
     was_lit: Option<Vec<Act>>,
     lit: Vec<Act>,
 }
 
-/// The colour a switch lights up in, the one people know from their phones.
-fn lamp(act: &Act) -> windows::UI::Color {
-    match act {
-        Act::Airplane => rgba(255, 149, 0, 255),
-        Act::Saver => rgba(40, 180, 86, 255),
-        _ => BLUE,
-    }
-}
-
+/// What is on is lit in one blue, from the design: a colour each would turn
+/// the panel into a fairground.
 const BLUE: windows::UI::Color = windows::UI::Color {
     A: 255,
-    R: 10,
-    G: 118,
-    B: 255,
+    R: 70,
+    G: 125,
+    B: 216,
 };
+const LIT: [windows::UI::Color; 2] = [rgba(95, 151, 232, 255), rgba(46, 99, 201, 255)];
+
+/// Fills a rounded box from top to bottom, or from left to right.
+fn blend(gfx: &Gfx, visual: &ShapeVisual, colors: [windows::UI::Color; 2], across: bool) -> Result<()> {
+    let c = &gfx.compositor;
+    let brush = c.CreateLinearGradientBrush()?;
+    brush.SetStartPoint(Vector2::new(0.0, 0.0))?;
+    brush.SetEndPoint(if across { Vector2::new(1.0, 0.0) } else { Vector2::new(0.0, 1.0) })?;
+    for (at, color) in colors.into_iter().enumerate() {
+        brush
+            .ColorStops()?
+            .Append(&c.CreateColorGradientStopWithOffsetAndColor(at as f32, color)?)?;
+    }
+    visual
+        .Shapes()?
+        .GetAt(0)?
+        .cast::<CompositionSpriteShape>()?
+        .SetFillBrush(&brush)?;
+    Ok(())
+}
 
 impl Painter<'_> {
+    /// Everything from here on stands on this piece of glass.
+    fn on(&mut self, piece: usize) {
+        if let Some(top) = self.tops.get(piece) {
+            self.layers = top.clone();
+            self.piece = piece;
+        }
+    }
+
     fn ink(&self) -> Ink {
-        if self.bright { Ink::Dark } else { Ink::Light }
+        Ink::Light
     }
 
     /// The colour of the text, this strong: fields, lines and quiet buttons.
     fn wash(&self, alpha: u8) -> windows::UI::Color {
-        if self.bright {
-            // Dark on light looks stronger than light on dark.
-            rgba(12, 14, 22, (f32::from(alpha) * 0.62) as u8)
-        } else {
-            white(alpha)
-        }
+        white(alpha)
     }
 
     /// The fill of a switch. It blooms from its middle when it goes on, and
@@ -1815,9 +2072,10 @@ impl Painter<'_> {
             self.px(side),
             self.px(side),
             self.px(radius),
-            lamp(act),
+            BLUE,
             None,
         )?;
+        blend(self.gfx, &fill, LIT, false)?;
         if was.is_none_or(|was| was == on) {
             return Ok(());
         }
@@ -1841,24 +2099,6 @@ impl Painter<'_> {
         Ok(())
     }
 
-    /// Bold words that never lose their end: on two lines when one is short.
-    fn words(&self, text: &str, x: f32, middle: f32, size: f32, room: f32) -> Result<()> {
-        let whole = self
-            .gfx
-            .text_brush_sized(text, self.scale, size, true, self.ink())?;
-        let halves = text
-            .match_indices(' ')
-            .map(|(at, _)| (&text[..at], &text[at + 1..]))
-            .min_by_key(|(a, b)| a.chars().count().abs_diff(b.chars().count()));
-        if let Some((first, second)) = halves
-            && whole.width > self.px(room)
-        {
-            self.label(first, x, middle - 8.0, size - 0.5, true, room)?;
-            return self.label(second, x, middle + 8.0, size - 0.5, true, room);
-        }
-        self.label(text, x, middle, size, true, room)
-    }
-
     fn px(&self, value: f32) -> f32 {
         (value * self.scale).round()
     }
@@ -1875,7 +2115,7 @@ impl Painter<'_> {
             width,
             height,
             self.px(radius),
-            self.wash(33),
+            self.wash(26),
             None,
         )?;
         glow.SetOpacity(0.0)?;
@@ -1889,6 +2129,7 @@ impl Painter<'_> {
             right: self.origin + left + width,
             bottom: self.origin + top + height,
             listed: self.listed,
+            piece: self.piece,
             glow: Some(glow),
             name: None,
         });
@@ -1967,6 +2208,15 @@ impl Painter<'_> {
         self.brush(&label, x, middle).map(|_| ())
     }
 
+    /// A second line, a little back.
+    fn quiet(&self, text: &str, x: f32, middle: f32, size: f32, room: f32) -> Result<()> {
+        let label =
+            self.gfx
+                .text_brush_fitted(text, self.scale, size, false, self.ink(), self.px(room))?;
+        self.brush(&label, x, middle)?.SetOpacity(0.80)?;
+        Ok(())
+    }
+
     /// Secondary text.
     fn soft(&self, text: &str, x: f32, middle: f32, room: f32) -> Result<()> {
         if text.is_empty() {
@@ -2035,14 +2285,13 @@ impl Painter<'_> {
 
     /// A disc that lights up while on.
     fn disc(&mut self, x: f32, y: f32, side: f32, symbol: char, on: bool, act: Act) -> Result<()> {
-        self.rounded(x, y, side, side, side / 2.0, self.wash(46))?;
+        self.rounded(x, y, side, side, side / 2.0, self.wash(26))?;
         self.lamp(x, y, side, side / 2.0, on, &act)?;
         self.hit(act, x, y, side, side, side / 2.0)?;
-        let ink = if on { Ink::Light } else { self.ink() };
-        self.symbol(symbol, x + side / 2.0, y + side / 2.0, side * 0.44, ink, 1.0)
+        self.symbol(symbol, x + side / 2.0, y + side / 2.0, side * 0.46, Ink::Light, 1.0)
     }
 
-    /// A tile with one icon and what it is, lit all over while on.
+    /// A tile with one icon on a disc and what it is under it.
     fn tile(
         &mut self,
         (x, y): (f32, f32),
@@ -2051,20 +2300,79 @@ impl Painter<'_> {
         on: bool,
         act: Act,
     ) -> Result<()> {
-        self.lamp(x, y, CELL, TILE, on, &act)?;
-        self.hit(act, x, y, CELL, CELL, TILE)?;
-        let ink = if on { Ink::Light } else { self.ink() };
+        self.hit(act.clone(), x, y, CELL, TALL, TILE)?;
         let center = x + CELL / 2.0;
-        self.symbol(symbol, center, y + 27.0, 21.0, ink, 1.0)?;
-        let label =
-            self.gfx
-                .text_brush_fitted(name, self.scale, 10.0, false, ink, self.px(CELL - 6.0))?;
-        self.brush(&label, center - label.width / self.scale / 2.0, y + 51.0)
+        let (left, top) = (center - SMALL_DISC / 2.0, y + 9.0);
+        self.rounded(left, top, SMALL_DISC, SMALL_DISC, SMALL_DISC / 2.0, self.wash(26))?;
+        self.lamp(left, top, SMALL_DISC, SMALL_DISC / 2.0, on, &act)?;
+        self.symbol(symbol, center, top + SMALL_DISC / 2.0, 18.0, Ink::Light, 1.0)?;
+        let room = self.px(CELL - 8.0);
+        let label = self
+            .gfx
+            .text_brush_fitted(name, self.scale, 12.5, false, Ink::Light, room)?;
+        self.brush(&label, center - label.width / self.scale / 2.0, y + 58.5)
             .map(|_| ())
     }
 
+    /// The battery: a ring as full as it is, and the number inside.
+    fn charge(&mut self, battery: system::Battery) -> Result<()> {
+        let (left, side) = (STEP * 2.0, 118.0);
+        let center = (left + DOUBLE / 2.0, BIG / 2.0);
+        self.hit(Act::Power, left, 0.0, DOUBLE, BIG, TILE)?;
+        let c = &self.gfx.compositor;
+        let ring = c.CreateShapeVisual()?;
+        let whole = self.px(side);
+        ring.SetSize(Vector2::new(whole, whole))?;
+        ring.SetOffset(Vector3::new(
+            self.px(center.0 - side / 2.0),
+            self.px(center.1 - side / 2.0),
+            0.0,
+        ))?;
+        // From the top, clockwise.
+        ring.SetCenterPoint(Vector3::new(whole / 2.0, whole / 2.0, 0.0))?;
+        ring.SetRotationAngleInDegrees(-90.0)?;
+        let share = f32::from(battery.percent.min(100)) / 100.0;
+        let low = battery.percent <= 20 && !battery.charging;
+        let color = if low { rgba(240, 150, 84, 255) } else { rgba(92, 196, 138, 255) };
+        for (part, color) in [(1.0, white(26)), (share, color)] {
+            let circle = c.CreateEllipseGeometry()?;
+            circle.SetCenter(Vector2::new(whole / 2.0, whole / 2.0))?;
+            let radius = self.px(53.0);
+            circle.SetRadius(Vector2::new(radius, radius))?;
+            circle.SetTrimEnd(part)?;
+            let line = c.CreateSpriteShapeWithGeometry(&circle)?;
+            line.SetStrokeBrush(&c.CreateColorBrushWithColor(color)?)?;
+            line.SetStrokeThickness(self.px(6.0))?;
+            line.SetStrokeStartCap(CompositionStrokeCap::Round)?;
+            line.SetStrokeEndCap(CompositionStrokeCap::Round)?;
+            ring.Shapes()?.Append(&line)?;
+            if self.arrives && part < 1.0 {
+                // It fills as the panel arrives.
+                let fill = crate::motion::curve(0.9, 1.0).scalar(c, 0.0, part)?;
+                circle.StartAnimation(h!("TrimEnd"), &fill)?;
+            }
+        }
+        self.layers.InsertAtTop(&ring)?;
+        let number =
+            self.gfx
+                .text_brush_sized(&battery.percent.to_string(), self.scale, 32.0, true, Ink::Light)?;
+        let sign = self.gfx.text_brush_sized("%", self.scale, 16.0, true, Ink::Light)?;
+        let wide = (number.width + sign.width) / self.scale;
+        let x = center.0 - wide / 2.0;
+        self.brush(&number, x, center.1 - 8.0)?;
+        self.brush(&sign, x + number.width / self.scale, center.1 - 3.0)?
+            .SetOpacity(0.8)?;
+        let state = if battery.charging { text::CHARGING() } else { text::ON_BATTERY() };
+        let label = self
+            .gfx
+            .text_brush_fitted(state, self.scale, 13.0, false, Ink::Light, self.px(96.0))?;
+        self.brush(&label, center.0 - label.width / self.scale / 2.0, center.1 + 20.0)?
+            .SetOpacity(0.88)?;
+        Ok(())
+    }
+
     fn switch(&mut self, x: f32, y: f32, on: bool, act: Act) -> Result<()> {
-        let fill = if on { rgba(40, 180, 86, 255) } else { self.wash(62) };
+        let fill = if on { BLUE } else { self.wash(41) };
         add_rounded_box(
             &self.gfx.compositor,
             &self.layers,
@@ -2081,58 +2389,74 @@ impl Painter<'_> {
         self.hit(act, x, y, 50.0, 29.0, 14.5)
     }
 
-    /// A caption over a thin track between two icons.
+    /// A slab that fills with light up to the level, which is written on it.
     fn slider(
         &mut self,
         y: f32,
         slider: Slider,
-        name: &str,
-        symbols: (char, char),
+        name: &'static str,
+        symbol: char,
         percent: u8,
     ) -> Result<Level> {
-        self.label(name, 18.0, y + 21.0, 13.0, true, WIDTH - 36.0)?;
-        let middle = y + 46.0;
-        self.symbol(symbols.0, 26.0, middle, 13.0, self.ink(), 1.0)?;
-        self.symbol(symbols.1, WIDTH - 26.0, middle, 16.0, self.ink(), 1.0)?;
-        let (x, wide, tall) = (44.0, WIDTH - 88.0, 8.0);
-        let c = &self.gfx.compositor;
-        let (left, top) = (self.px(x), self.px(middle - tall / 2.0));
-        let (width, height) = (self.px(wide), self.px(tall));
-        self.rounded(x, middle - tall / 2.0, wide, tall, tall / 2.0, self.wash(70))?;
-        let (_, fill) = retained_rounded_box(
-            c,
+        let act = Act::Slide(slider);
+        let tall = SLAB - FILL_INSET * 2.0;
+        let (left, top) = (self.px(FILL_INSET), self.px(y + FILL_INSET));
+        let (width, height) = (self.px(WIDTH - FILL_INSET * 2.0), self.px(tall));
+        let (body, fill) = retained_rounded_box(
+            &self.gfx.compositor,
             &self.layers,
             left,
             top,
             width,
             height,
             height / 2.0,
-            if self.bright { BLUE } else { white(255) },
+            white(40),
             None,
         )?;
-        fill.SetSize(Vector2::new(fill_width(percent, width, height), height))?;
-        let act = Act::Slide(slider);
+        blend(self.gfx, &body, [rgba(222, 231, 255, 33), rgba(222, 231, 255, 84)], true)?;
+        let (grip, _) = retained_rounded_box(
+            &self.gfx.compositor,
+            &body.Children()?,
+            0.0,
+            self.px(12.0),
+            self.px(4.0),
+            height - self.px(24.0),
+            self.px(2.0),
+            rgba(230, 235, 247, 255),
+            None,
+        )?;
+        let middle = y + SLAB / 2.0;
+        self.symbol(symbol, 31.0, middle, 20.0, Ink::Light, 1.0)?;
+        let words = self.gfx.compositor.CreateContainerVisual()?;
+        words.SetOffset(Vector3::new(self.px(54.0), self.px(middle), 0.0))?;
+        self.layers.InsertAtTop(&words)?;
         if self.focus.as_ref() == Some(&act) {
-            self.ring(x - 8.0, middle - 14.0, wide + 16.0, 28.0, 14.0)?;
+            self.ring(0.0, y, WIDTH, SLAB, SLAB / 2.0)?;
         }
-        // Easy to grab: well above and below the thin track.
+        // The whole slab can be taken hold of.
         self.hits.push(Hit {
             act,
-            left: self.origin + left - self.px(8.0),
-            top: self.origin + self.px(middle - 18.0),
-            right: self.origin + left + width + self.px(8.0),
-            bottom: self.origin + self.px(middle + 18.0),
+            left: self.origin,
+            top: self.origin + self.px(y),
+            right: self.origin + self.px(WIDTH),
+            bottom: self.origin + self.px(y + SLAB),
             listed: false,
+            piece: self.piece,
             glow: None,
             name: None,
         });
-        Ok(Level {
+        let level = Level {
             slider,
             fill,
+            grip,
+            words,
+            name,
             left: self.origin + left,
             width,
             height,
-        })
+        };
+        level.show(self.gfx, percent, self.scale)?;
+        Ok(level)
     }
 
     /// The password field, its eye and the button. Returns the caret.

@@ -22,6 +22,28 @@ const SHEETS: [&[u8]; LOOKS.len()] = [
     include_bytes!("../../../assets/shisha/silver.jpg"),
 ];
 
+const FOLDERS: [&[u8]; LOOKS.len()] = [
+    include_bytes!("../../../assets/shisha/papka/dawn.ico"),
+    include_bytes!("../../../assets/shisha/papka/noon.ico"),
+    include_bytes!("../../../assets/shisha/papka/dusk.ico"),
+    include_bytes!("../../../assets/shisha/papka/evening.ico"),
+    include_bytes!("../../../assets/shisha/papka/night.ico"),
+    include_bytes!("../../../assets/shisha/papka/rest.ico"),
+    include_bytes!("../../../assets/shisha/papka/ocean.ico"),
+    include_bytes!("../../../assets/shisha/papka/emerald.ico"),
+    include_bytes!("../../../assets/shisha/papka/violet.ico"),
+    include_bytes!("../../../assets/shisha/papka/silver.ico"),
+];
+
+/// The glass folder for the desktop, where the user wants it.
+pub fn folder(config: &Config) -> Option<veluna_shell::folder_look::Look> {
+    let look = look(config).filter(|_| config.glass_folders)?;
+    Some(veluna_shell::folder_look::Look {
+        name: LOOKS[look],
+        icon: FOLDERS[look],
+    })
+}
+
 thread_local! {
     /// The sheet in use while icons are drawn; five megabytes are not kept
     /// for the hours in between.
