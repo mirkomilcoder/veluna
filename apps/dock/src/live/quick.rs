@@ -57,7 +57,7 @@ impl LiveIsland {
             let area = (left + index as f32 * (side + gap), top, side, height);
             let fill = match quick {
                 Quick::Above if kept => LIT,
-                Quick::Awake if self.awake => LIT,
+                Quick::Awake if arrange::awake() => LIT,
                 _ => white(26),
             };
             pen.boxed(area, px(15.0), fill, None)?;
@@ -111,7 +111,7 @@ impl LiveIsland {
                 self.rest(gfx)
             }
             Quick::Awake => {
-                self.keep_awake(!self.awake);
+                self.keep_awake(!arrange::awake());
                 self.draw(gfx, false)
             }
             Quick::Breath => {
@@ -122,14 +122,14 @@ impl LiveIsland {
     }
 
     pub(super) fn keep_awake(&mut self, awake: bool) {
-        self.awake = arrange::stay_awake(awake) && awake;
+        let _ = arrange::stay_awake(awake);
     }
 }
 
 impl Drop for LiveIsland {
     fn drop(&mut self) {
         // Whoever asked for it can no longer see it or take it back.
-        if self.awake {
+        if arrange::awake() {
             arrange::stay_awake(false);
         }
     }

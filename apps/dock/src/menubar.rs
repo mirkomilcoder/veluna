@@ -17,7 +17,7 @@
 //! and volume changes arrive through separate notifications; nothing polls.
 
 mod clock;
-pub(crate) use clock::{date_in_words, long_date, today};
+pub(crate) use clock::{date_in_words, days_from_civil, long_date, today};
 pub(crate) mod controls;
 mod events;
 pub(crate) mod island;
@@ -88,7 +88,6 @@ use crate::{
     usage::{ActiveProviders, Monitor as UsageMonitor, Provider, Snapshot},
 };
 
-pub(crate) use clock::days_from_civil;
 use controls::media_time;
 use island::IslandGeometry;
 use paint::rgba;

@@ -9,7 +9,10 @@
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use veluna_shell::system::{self, Battery};
+use veluna_shell::{
+    arrange,
+    system::{self, Battery},
+};
 use windows::{
     Foundation::TimeSpan,
     UI::{
@@ -188,6 +191,8 @@ enum Scene {
     Card,
     /// A minute of slow breathing.
     Breath,
+    /// The day's first word.
+    Hello(hello::Hello),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,8 +283,8 @@ pub struct LiveIsland {
     update: Option<String>,
     /// When it last had something to tell.
     told: Option<Instant>,
-    /// The computer is kept from going to sleep.
-    awake: bool,
+    /// The day it last greeted on.
+    greeted: Option<i64>,
 }
 
 impl LiveIsland {
@@ -318,7 +323,7 @@ impl LiveIsland {
             ends: None,
             update: None,
             told: None,
-            awake: false,
+            greeted: None,
         };
         island.attach()?;
         island.rest(gfx)?;
@@ -399,13 +404,14 @@ impl LiveIsland {
                 self.fit();
             }
         }
+        self.greet(gfx)?;
         if self.reading == reading {
             return Ok(());
         }
         let before = std::mem::replace(&mut self.reading, reading);
         if let Some(activity) = news(&before, &self.reading) {
             // Better asleep than empty.
-            if self.awake && matches!(activity, Activity::LowBattery(_)) {
+            if arrange::awake() && matches!(activity, Activity::LowBattery(_)) {
                 self.keep_awake(false);
             }
             self.tell(gfx, activity)?;
@@ -477,6 +483,7 @@ impl LiveIsland {
             Scene::Pill(activity) => (activity.width(), PILL_HEIGHT),
             Scene::Card => CARD,
             Scene::Breath => quick::BREATH,
+            Scene::Hello(hello) => (hello.width, hello::HEIGHT),
         }
     }
 
@@ -531,6 +538,7 @@ impl LiveIsland {
         let [red, green, blue, strength] = match &self.scene {
             Scene::Pill(activity) => activity.glow(),
             Scene::Breath => [0.42, 0.68, 1.0, 0.85],
+            Scene::Hello(hello) => hello.glow(),
             _ => [0.0; 4],
         };
         glass_board::glow([red, green, blue], strength);
@@ -556,7 +564,7 @@ impl LiveIsland {
 
     fn radius(&self, height: f32) -> f32 {
         match self.scene {
-            Scene::Card => 32.0,
+            Scene::Card | Scene::Hello(_) => 32.0,
             _ if self.place.hangs() => (height * 0.42).min(16.0),
             _ => height / 2.0,
         }
@@ -661,6 +669,7 @@ impl LiveIsland {
             }
             Scene::Card => self.draw_card(&pen, size)?,
             Scene::Breath => quick::draw_breath(&pen, size)?,
+            Scene::Hello(hello) => hello::draw(&pen, &hello)?,
         }
         self.stage.Children()?.InsertAtTop(&content)?;
         if fade && system::animations_enabled() {
@@ -719,7 +728,7 @@ impl LiveIsland {
                 round.StartAnimation(h!("RotationAngleInDegrees"), &turn)?;
             }
             pen.put(&word, left + orb + gap, middle)?;
-            if self.awake {
+            if arrange::awake() {
                 let cup = pen.gfx.glyph_brush(&[(quick::CUP, 1.0)], pen.scale * 0.62, Ink::Light)?;
                 pen.put(&cup, pen.px(size.0 - 5.0) - cup.width, middle)?.SetOpacity(0.7)?;
             }
@@ -871,7 +880,7 @@ impl LiveIsland {
                 _ => {}
             }
         }
-        if self.scene == Scene::Breath {
+        if self.scene == Scene::Breath || matches!(self.scene, Scene::Hello(_)) {
             self.stop(BREATHED);
             self.rest(gfx)?;
             return Ok(Outcome::Stay);
@@ -1092,6 +1101,8 @@ mod tests {
     }
 }
 
+#[path = "live/hello.rs"]
+mod hello;
 #[path = "live/orb.rs"]
 mod orb;
 #[path = "live/quick.rs"]

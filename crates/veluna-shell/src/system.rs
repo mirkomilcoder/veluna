@@ -949,6 +949,24 @@ pub fn long_date() -> String {
     String::from_utf16_lossy(&date[..(len - 1).max(0) as usize])
 }
 
+/// The name the user gave their account, or signs in with.
+#[must_use]
+pub fn account_name() -> Option<String> {
+    use windows::{
+        Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay},
+        core::PWSTR,
+    };
+    let mut name = [0u16; 128];
+    let mut length = name.len() as u32;
+    // SAFETY: The buffer and its length live for the call.
+    let known = unsafe { GetUserNameExW(NameDisplay, Some(PWSTR(name.as_mut_ptr())), &mut length) };
+    let full = String::from_utf16_lossy(&name[..(length as usize).min(name.len())]);
+    if known && !full.trim().is_empty() {
+        return Some(full);
+    }
+    std::env::var("USERNAME").ok()
+}
+
 /// Current time in the user's regional format, e.g. "19:42" or "7:42 PM",
 /// or "19:42:05" with `seconds`.
 #[must_use]

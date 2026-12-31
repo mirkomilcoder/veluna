@@ -138,7 +138,7 @@ fn tour() -> Result<()> {
         Ok(())
     };
     press(&mut island, Quick::Awake)?;
-    assert!(island.awake);
+    assert!(veluna_shell::arrange::awake());
     settle(Duration::from_millis(300));
     shoot_area(area, "p4-uyqusiz")?;
     island.ends = None;
@@ -146,7 +146,7 @@ fn tour() -> Result<()> {
     settle(Duration::from_millis(900));
     shoot_area(area, "p5-uyqusiz-kichik")?;
     press(&mut island, Quick::Awake)?;
-    assert!(!island.awake);
+    assert!(!veluna_shell::arrange::awake());
     press(&mut island, Quick::Breath)?;
     assert_eq!(island.scene, Scene::Breath);
     settle(Duration::from_millis(700));
