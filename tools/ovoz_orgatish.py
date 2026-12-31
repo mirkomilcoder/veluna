@@ -7,20 +7,24 @@ o'rgatadi (Piper, VITS). Oxirida `veluna-ovoz.zip` chiqadi.
     python ovoz_orgatish.py            # o'rgatish yoki davom ettirish
     python ovoz_orgatish.py --sinov --davr 2    # yasama ovozda, bir necha daqiqada tekshirish
 
-To'xtab qolsa, avvalgi natijani "Input" qilib qo'shib, yana shu buyruq
-beriladi: oxirgi joyidan davom etadi.
+Har bosqichda namunalar, grafik va oxirgi holat egasining Hugging Face'dagi
+yopiq sahifasiga (<ism>/veluna-ovoz) saqlanadi: jarayonni o'sha yerda ko'rib,
+eshitib turish mumkin. To'xtab qolsa, yana shu buyruq beriladi: o'sha
+sahifadagi oxirgi joyidan davom etadi.
 
 Ovoz yozuvlari ham, tayyor model ham ochiq repoga qo'yilmaydi.
 """
 
 import argparse
 import csv
+import html
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import wave
 import zipfile
@@ -49,6 +53,7 @@ olish.add_argument("--soat", type=float, default=5.0, help="necha soatlik yozuv 
 olish.add_argument("--davr", type=int, default=1200, help="necha marta aylanib o'qiydi")
 olish.add_argument("--vaqt", default="00:11:00:00", help="kun:soat:daqiqa:soniya, shundan keyin to'xtaydi")
 olish.add_argument("--toplam", type=int, default=20, help="birdaniga necha gap (xotira yetmasa, kamaytir)")
+olish.add_argument("--oraliq", type=float, default=30, help="necha daqiqada bir namuna saqlanadi")
 olish.add_argument("--piper", help="tayyor Piper papkasi")
 olish.add_argument("--jadval", help="uz.json")
 olish.add_argument("--asos", help="asos ovozning .ckpt fayli")
@@ -231,10 +236,13 @@ def main():
         urllib.request.urlretrieve(JADVAL, jadval)
     papka, royxat = yozuvlar()
 
+    omborxona = Omborxona()
+    if not davomi():
+        omborxona.qaytar()
     toplam = tanlov.toplam
     while True:
         try:
-            orgat(dastur, papka, royxat, jadval, toplam)
+            orgat(dastur, papka, royxat, jadval, toplam, omborxona)
             break
         except subprocess.CalledProcessError:
             # Eng ko'p sabab: videokarta xotirasi yetmadi.
@@ -242,10 +250,10 @@ def main():
                 raise
             toplam = max(8, toplam * 2 // 3)
             ayt(f"To'xtadi. Birdaniga {toplam} tadan qilib qayta boshlanyapti")
-    chiqar(dastur)
+    chiqar(dastur, omborxona)
 
 
-def orgat(dastur, papka, royxat, jadval, toplam):
+def orgat(dastur, papka, royxat, jadval, toplam, omborxona):
     buyruq = [
         sys.executable, "-m", "piper_tts.train", "fit",
         "--data.voice_name", "veluna", "--data.csv_path", royxat, "--data.audio_dir", papka,
@@ -267,22 +275,158 @@ def orgat(dastur, papka, royxat, jadval, toplam):
         ayt("Asos ovoz yuklanyapti")
         buyruq += ["--model.warmstart_ckpt", tanlov.asos or asos()]
     ayt("O'rgatish boshlandi")
-    yur(*buyruq, cwd=dastur)
+    jarayon = subprocess.Popen([str(bolak) for bolak in buyruq], cwd=dastur)
+    keyingi = time.time() + tanlov.oraliq * 60
+    try:
+        while jarayon.poll() is None:
+            time.sleep(5)
+            if time.time() > keyingi:
+                keyingi = time.time() + tanlov.oraliq * 60
+                # Namuna chiqmasa ham o'qish to'xtamaydi.
+                try:
+                    bosqich(dastur, omborxona)
+                except Exception as xato:
+                    print(f"  namuna saqlanmadi: {xato}", flush=True)
+    finally:
+        if jarayon.poll() is None:
+            jarayon.terminate()
+            jarayon.wait()
+    if jarayon.returncode:
+        raise subprocess.CalledProcessError(jarayon.returncode, "o'rgatish")
 
 
-def chiqar(dastur):
-    oxirgi = davomi()
-    if not oxirgi:
-        raise SystemExit("Saqlangan model yo'q.")
-    # Bittadan ortig'i joyni to'ldiradi.
-    for ortiqcha in CHIQISH.rglob("*.ckpt"):
-        if ortiqcha != oxirgi:
-            ortiqcha.unlink()
-    ayt("Ovoz fayli tayyorlanyapti")
-    onnx = CHIQISH / "veluna.onnx"
-    yur(sys.executable, "-m", "piper_tts.train.export_onnx", "--checkpoint", oxirgi, "--output-file", onnx, cwd=dastur)
-    sozlama = json.loads((CHIQISH / "veluna.onnx.json").read_text(encoding="utf-8"))
+class Omborxona:
+    """Egasining yopiq sahifasi. Kalit bo'lmasa (sinovda) shu yerdagi papka."""
 
+    def __init__(self):
+        self.papka = CHIQISH / "jarayon"
+        self.papka.mkdir(parents=True, exist_ok=True)
+        self.api = self.repo = None
+        if tanlov.sinov:
+            return
+        from huggingface_hub import HfApi
+
+        self.api = HfApi(token=kalit())
+        kim = self.api.whoami()["name"]
+        self.repo = f"{kim}/veluna-ovoz"
+        try:
+            self.api.create_repo(self.repo, private=True, exist_ok=True)
+        except Exception as xato:
+            raise SystemExit(f"Sahifa ochilmadi: {xato}\nHF_TOKEN **Write** turida bo'lishi kerak.")
+        # Yozuv shartlari va ovoz egasi uchun: hech qachon ochiq emas.
+        if not self.api.repo_info(self.repo).private:
+            raise SystemExit(f"{self.repo} ochiq turibdi. Sozlamasidan yopiq (private) qil.")
+        ayt(f"Jarayon shu yerda ko'rinadi: https://huggingface.co/{self.repo}")
+
+    def qaytar(self):
+        """Oxirgi holatni qaytarib oladi: Kaggle hammasini unutgan bo'ladi."""
+        if not self.api:
+            return
+        fayllar = self.api.list_repo_files(self.repo)
+        if "last.ckpt" in fayllar:
+            ayt("Oldingi o'qish topildi, davom etadi")
+            joy = CHIQISH / "qaytgan" / "checkpoints"
+            self.api.hf_hub_download(self.repo, "last.ckpt", local_dir=joy)
+        for fayl in fayllar:
+            if fayl.startswith("jarayon/") and not fayl.endswith(".onnx"):
+                self.api.hf_hub_download(self.repo, fayl, local_dir=CHIQISH)
+
+    def saqla(self, holat):
+        (self.papka / "README.md").write_text(self.sahifa(), encoding="utf-8")
+        if not self.api:
+            return
+        self.api.upload_folder(folder_path=self.papka, path_in_repo="jarayon", repo_id=self.repo, ignore_patterns=["README.md"])
+        self.api.upload_file(path_or_fileobj=self.papka / "README.md", path_in_repo="README.md", repo_id=self.repo)
+        self.api.upload_file(path_or_fileobj=holat, path_in_repo="last.ckpt", repo_id=self.repo)
+        # Eski holatlar joyni to'ldirmasin.
+        self.api.super_squash_history(self.repo)
+
+    def sahifa(self):
+        bosqichlar = sorted((yol for yol in self.papka.iterdir() if yol.is_dir()), reverse=True)
+        manzil = f"https://huggingface.co/{self.repo}/resolve/main/jarayon" if self.repo else "."
+        qator = ["# Veluna ovozi qanday o'rganyapti", "", "Eng yangisi tepada. Yoqqanining raqamini eslab qol.", ""]
+        if (self.papka / "grafik.png").exists():
+            qator += [f"![Xato pasayib borishi kerak]({manzil}/grafik.png)", ""]
+        for yol in bosqichlar:
+            qator += [f"## {int(yol.name)}-aylanish", ""]
+            for son, gap in enumerate(GAPLAR, 1):
+                if (yol / f"{son}.wav").exists():
+                    qator += [f"{html.escape(gap)}", "", f'<audio controls preload="none" src="{manzil}/{yol.name}/{son}.wav"></audio>', ""]
+        return "\n".join(qator)
+
+
+def aylanish(holat):
+    import torch
+
+    return int(torch.load(holat, map_location="cpu", mmap=True, weights_only=False)["epoch"]) + 1
+
+
+def grafik(omborxona):
+    """Eshitilish xatosi: pastga tushsa, ovoz silliqlashyapti."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as rasm
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
+    nuqta = json.loads((omborxona.papka / "grafik.json").read_text()) if (omborxona.papka / "grafik.json").exists() else {}
+    for papka in CHIQISH.rglob("version_*"):
+        hisob = EventAccumulator(str(papka))
+        hisob.Reload()
+        nomlar = hisob.Tags()["scalars"]
+        davr = {bir.step: bir.value for bir in hisob.Scalars("epoch")} if "epoch" in nomlar else {}
+        for nom in ("val_mel", "val_vocoder_mel"):
+            if nom in nomlar:
+                for bir in hisob.Scalars(nom):
+                    nuqta.setdefault(nom, {})[str(int(davr.get(bir.step, bir.step)))] = bir.value
+    (omborxona.papka / "grafik.json").write_text(json.dumps(nuqta))
+    chiziqlar = {nom: sorted((int(x), y) for x, y in bor.items()) for nom, bor in nuqta.items() if len(bor) > 1}
+    if not chiziqlar:
+        return
+    rasm.figure(figsize=(9, 4))
+    for nom, bor in chiziqlar.items():
+        rasm.plot(*zip(*bor), label={"val_mel": "gapning xatosi", "val_vocoder_mel": "tovushning xatosi"}[nom])
+    rasm.xlabel("aylanish")
+    rasm.title("Past bo'lsa, yaxshi")
+    rasm.grid(alpha=0.3)
+    rasm.legend()
+    rasm.tight_layout()
+    rasm.savefig(omborxona.papka / "grafik.png", dpi=110)
+    rasm.close()
+
+
+def bosqich(dastur, omborxona):
+    asl = davomi()
+    if not asl:
+        return
+    # Yozilayotgan fayl olinmaydi.
+    while time.time() - asl.stat().st_mtime < 8:
+        time.sleep(3)
+    holat = ISH / "holat.ckpt"
+    shutil.copy(asl, holat)
+    davr = aylanish(holat)
+    joy = omborxona.papka / f"{davr:05}"
+    if joy.exists():
+        return
+    vaqtincha = ISH / "bosqich"
+    shutil.rmtree(vaqtincha, ignore_errors=True)
+    vaqtincha.mkdir()
+    onnx = eksport(dastur, holat, vaqtincha / "veluna.onnx")
+    gapir(onnx, vaqtincha)
+    shutil.move(vaqtincha, joy)
+    grafik(omborxona)
+    omborxona.saqla(holat)
+    print(f"  {davr}-aylanish namunasi saqlandi", flush=True)
+
+
+def eksport(dastur, holat, onnx):
+    # Videokarta o'qish bilan band: bu protsessorda.
+    yur(sys.executable, "-W", "ignore", "-m", "piper_tts.train.export_onnx", "--checkpoint", holat, "--output-file", onnx,
+        cwd=dastur, env=dict(os.environ, CUDA_VISIBLE_DEVICES=""))
+    return onnx
+
+
+def gapir(onnx, papka):
     import numpy
     import onnxruntime
     from piper_tts.phoneme_ids import phonemes_to_ids
@@ -290,12 +434,10 @@ def chiqar(dastur):
 
     ovoz = onnxruntime.InferenceSession(str(onnx), providers=["CPUExecutionProvider"])
     talaffuz = RulesPhonemizer(ISH / "uz.json")
-    namuna = CHIQISH / "namunalar"
-    namuna.mkdir(exist_ok=True)
     for son, gap in enumerate(GAPLAR, 1):
         qismlar = []
         for jumla in talaffuz.phonemize(gap):
-            sonlar = phonemes_to_ids(jumla, sozlama["phoneme_id_map"])
+            sonlar = phonemes_to_ids(jumla)
             tovush = ovoz.run(None, {
                 "input": numpy.array([sonlar], dtype=numpy.int64),
                 "input_lengths": numpy.array([len(sonlar)], dtype=numpy.int64),
@@ -304,22 +446,27 @@ def chiqar(dastur):
             qismlar += [tovush, numpy.zeros(int(TEZLIK * 0.18), dtype=numpy.float32)]
         butun = numpy.concatenate(qismlar)
         butun = butun * (0.9 / max(0.05, float(numpy.abs(butun).max())))
-        with wave.open(str(namuna / f"{son}.wav"), "wb") as fayl:
+        with wave.open(str(papka / f"{son}.wav"), "wb") as fayl:
             fayl.setparams((1, 2, TEZLIK, 0, "NONE", ""))
             fayl.writeframes((butun * 32767).astype("<i2").tobytes())
-        print(f"  {son}.wav  {len(butun) / TEZLIK:.1f} s  {gap}")
+
+
+def chiqar(dastur, omborxona):
+    oxirgi = davomi()
+    if not oxirgi:
+        raise SystemExit("Saqlangan model yo'q.")
+    ayt("Oxirgi namuna va ovoz fayli tayyorlanyapti")
+    bosqich(dastur, omborxona)
+    joy = max((yol for yol in omborxona.papka.iterdir() if yol.is_dir()), key=lambda yol: yol.name)
     paket = CHIQISH / "veluna-ovoz.zip"
     paket.unlink(missing_ok=True)
     with zipfile.ZipFile(paket, "w", zipfile.ZIP_DEFLATED) as arxiv:
-        for fayl in [onnx, CHIQISH / "veluna.onnx.json", *sorted(namuna.glob("*.wav"))]:
-            arxiv.write(fayl, fayl.relative_to(CHIQISH))
-    try:
-        from IPython.display import Audio, display
-
-        for fayl in sorted(namuna.glob("*.wav")):
-            display(Audio(str(fayl)))
-    except ImportError:
-        pass
+        for fayl in [*sorted(joy.iterdir()), CHIQISH / "veluna.onnx.json"]:
+            arxiv.write(fayl, fayl.name)
+    # Holat sahifada turibdi; bu yerda joyni to'ldirmaydi.
+    if omborxona.api:
+        for ortiqcha in CHIQISH.rglob("*.ckpt"):
+            ortiqcha.unlink()
     ayt(f"Tayyor: {paket} ({paket.stat().st_size / 1e6:.0f} MB)")
 
 
