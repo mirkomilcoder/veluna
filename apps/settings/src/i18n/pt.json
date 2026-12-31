@@ -141,6 +141,8 @@
   "menuBarSigns": "Todos os ícones",
   "menuBarSignsHint": "Ícones ocultos, Bluetooth e a bateria dos dispositivos também ficam na barra. Senão, ficam na central de controle.",
   "menuBarFiles": "Arquivos",
+  "quickLook": "Visualização rápida com Espaço",
+  "quickLookHint": "Escolha um arquivo e pressione Espaço: imagem, quadro do vídeo ou texto aparecem sem abrir. As setas vão ao próximo; Espaço ou Esc fecha.",
   "islandNeeds": "Ative a barra de menus para ver a ilha.",
   "islandShow": "Mostrar a ilha",
   "islandShowHint": "Música e uso de IA na barra de menus.",

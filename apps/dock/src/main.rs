@@ -52,6 +52,7 @@ mod moments;
 mod motion;
 mod multi_window_view;
 mod overlay;
+mod peek;
 mod overlays;
 mod overview;
 mod quote;

@@ -118,6 +118,8 @@ pub struct Config {
     /// Veluna's own menu for a right-click on the empty desktop. Off, it is
     /// Windows' menu.
     pub desktop_menu: bool,
+    /// Space on a file in Explorer or on the desktop shows what is in it.
+    pub quick_look: bool,
     pub show_trash: bool,
     pub show_downloads: bool,
     /// Keep Explorer pinned; otherwise it appears only while its windows are open.
@@ -683,6 +685,7 @@ impl Default for Config {
             start_on_pointer_display: false,
             window_switcher: true,
             desktop_menu: true,
+            quick_look: true,
             show_trash: true,
             show_downloads: true,
             pin_explorer: true,

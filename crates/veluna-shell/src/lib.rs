@@ -33,6 +33,7 @@ pub mod names;
 pub mod notices;
 pub mod osd;
 pub mod pins;
+pub mod peek;
 pub mod performance;
 pub mod pace;
 pub mod power;

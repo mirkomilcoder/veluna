@@ -141,6 +141,8 @@
   "menuBarSigns": "Alle Symbole",
   "menuBarSignsHint": "Ausgeblendete Symbole, Bluetooth und Geräteakkus stehen ebenfalls in der Leiste. Sonst sind sie im Kontrollzentrum.",
   "menuBarFiles": "Dateien",
+  "quickLook": "Schnellansicht mit Leertaste",
+  "quickLookHint": "Datei wählen und Leertaste drücken: Bild, Filmbild oder Text erscheinen ohne Öffnen. Pfeile gehen weiter, Leertaste oder Esc schließt.",
   "islandNeeds": "Schalte die Menüleiste ein, um die Insel zu sehen.",
   "islandShow": "Island anzeigen",
   "islandShowHint": "Musik und KI-Nutzung in der Menüleiste.",

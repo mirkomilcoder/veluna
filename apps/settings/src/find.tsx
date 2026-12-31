@@ -21,7 +21,7 @@ export const NAMES: Record<SectionId, readonly Name[]> = {
     "menuBarLocalMusic", "menuBarMusicFolder", "dockUsage", "dockSystemMonitor", "dockShelf", "dockQuote", "dockStatus",
     "dockItems", "showStart", "pinExplorer", "showDownloads", "showTrash", "shortcutsFolder",
   ],
-  windows: ["genie", "genieSpeed", "showMinimized", "windowPreviews", "clickShowsWindows", "showOtherWorkspaces"],
+  windows: ["quickLook", "genie", "genieSpeed", "showMinimized", "windowPreviews", "clickShowsWindows", "showOtherWorkspaces"],
   menubar: [
     "menuBarShow", "menuBarHidingMode", "menuBarContent", "menuBarSigns", "menuBarMusic", "aiUsage", "accessoryBattery",
     "menuBarSystemMonitor", "menuBarNotifications", "menuBarAllDisplays", "menuBarDimInactive", "clockTarget",

@@ -141,6 +141,8 @@
   "menuBarSigns": "Tüm simgeler",
   "menuBarSignsHint": "Gizli simgeler, Bluetooth ve aygıt pilleri de çubukta durur. Kapalıyken denetim merkezindedir.",
   "menuBarFiles": "Dosyalar",
+  "quickLook": "Boşluk ile hızlı bakış",
+  "quickLookHint": "Bir dosya seçip Boşluk’a basın: resim, video karesi veya metin açılmadan görünür. Oklar sonrakine geçer, Boşluk veya Esc kapatır.",
   "islandNeeds": "Adayı görmek için menü çubuğunu açın.",
   "islandShow": "Adayı göster",
   "islandShowHint": "Menü çubuğunda müzik ve yapay zekâ kullanımı.",

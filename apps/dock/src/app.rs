@@ -40,6 +40,7 @@ mod input;
 mod lifecycle;
 mod live;
 mod menus;
+mod peek;
 mod mirror_cards;
 mod mirrors;
 mod pin_sync;
@@ -1100,6 +1101,8 @@ pub(crate) struct App {
     overview: Option<crate::overview::Overview>,
     /// While icons are chosen by dragging over the desktop.
     desktop_frame: Option<crate::desktop_frame::Frame>,
+    peek: Option<crate::peek::Sheet>,
+    peek_keys: Option<veluna_shell::peek::Keys>,
     live: Option<crate::live::LiveIsland>,
     wallpaper: crate::wallpaper::Runner,
     /// Windows from the last used on (see `note_use`).

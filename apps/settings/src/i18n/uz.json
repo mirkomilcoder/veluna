@@ -141,6 +141,8 @@
   "menuBarSigns": "Hamma belgilar",
   "menuBarSignsHint": "Yashirin ikonkalar, Bluetooth, qurilma batareyasi ham panelda turadi. O‘chiq bo‘lsa, ular boshqaruv markazida.",
   "menuBarFiles": "Fayllar",
+  "quickLook": "Space bilan tez ko‘rish",
+  "quickLookHint": "Faylni tanlab Space’ni bosing: rasm, video kadri yoki matn ochmasdan ko‘rinadi. O‘qlar bilan keyingisiga o‘tasiz, Space yoki Esc yopadi.",
   "islandNeeds": "Orolni ko‘rish uchun tepa panelni yoqing.",
   "islandShow": "Orol ko‘rinsin",
   "islandShowHint": "Tepa panelda musiqa va AI sarfi.",

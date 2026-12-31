@@ -141,6 +141,8 @@
   "menuBarSigns": "顯示所有圖示",
   "menuBarSignsHint": "隱藏圖示、藍牙和裝置電量也顯示在選單列中。關閉時，它們在控制中心裡。",
   "menuBarFiles": "檔案",
+  "quickLook": "按空白鍵快速查看",
+  "quickLookHint": "選取檔案後按空白鍵：不必開啟即可查看圖片、影片畫面或文字。方向鍵切換下一個，空白鍵或 Esc 關閉。",
   "islandNeeds": "開啟選單列即可看到動態島。",
   "islandShow": "顯示靈動島",
   "islandShowHint": "選單欄中的音樂和 AI 用量。",

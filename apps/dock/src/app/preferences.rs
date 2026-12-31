@@ -308,6 +308,7 @@ impl App {
         }
         self.apply_menu_bar_setting();
         self.watch_win_key();
+        self.watch_peek_keys();
         self.watch_switch_keys();
         self.update_menu_bar_app()?;
         self.calm_windows();

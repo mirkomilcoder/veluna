@@ -156,6 +156,8 @@ impl Fixture {
             switcher: None,
             overview: None,
             desktop_frame: None,
+            peek: None,
+            peek_keys: None,
             live: None,
             wallpaper: crate::wallpaper::Runner::default(),
             rest_side: 0,

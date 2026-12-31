@@ -222,6 +222,13 @@ pub struct Place {
 /// The size of the panel of controls, and of its list of networks.
 pub const FULL: (f32, f32) = (WIDTH, HEIGHT);
 
+/// The same where there are `room` logical units of height: a small screen
+/// goes without the last row, which holds what is needed least.
+#[must_use]
+pub fn full(room: f32) -> (f32, f32) {
+    (WIDTH, if room >= HEIGHT { HEIGHT } else { HEIGHT - SPACE - TALL })
+}
+
 /// One hidden icon's place, and how many stand in a row.
 const TRAY_CELL: f32 = 46.0;
 const TRAY_PAD: f32 = 12.0;
@@ -453,7 +460,7 @@ pub fn window_bounds(place: Place) -> (RECT, f32) {
     let center_y = (anchor.top + anchor.bottom) as f32 / 2.0;
     let (left, top) = match place.side {
         // The icons sit near the right end: most of the panel goes left.
-        Side::Below => (center_x - width * if place.size == FULL { 0.78 } else { 0.5 }, anchor.bottom as f32 + gap),
+        Side::Below => (center_x - width * if place.size.0 == WIDTH { 0.78 } else { 0.5 }, anchor.bottom as f32 + gap),
         Side::Dock(DockEdge::Bottom) => {
             (center_x - width / 2.0, anchor.top as f32 - gap - height)
         }
@@ -1302,7 +1309,7 @@ impl ControlPanel {
             return self.notice_tiles();
         }
         if self.page == Page::Wifi {
-            return vec![(0.0, 0.0, WIDTH, HEIGHT, TILE)];
+            return vec![(0.0, 0.0, WIDTH, self.place.size.1, TILE)];
         }
         let mut tiles = vec![
             (0.0, 0.0, DOUBLE, TALL, TALL / 2.0),
@@ -1319,11 +1326,15 @@ impl ControlPanel {
             tiles.push((0.0, y, WIDTH, SLIM, SLIM / 2.0));
             y += SLIM + SPACE;
         }
-        for row in 0..2u8 {
+        for row in 0..self.rows() {
             let y = y + (TALL + SPACE) * f32::from(row);
             tiles.extend((0..4u8).map(|i| (STEP * f32::from(i), y, CELL, TALL, TILE)));
         }
         tiles
+    }
+
+    fn rows(&self) -> u8 {
+        if self.place.size.1 >= HEIGHT { 2 } else { 1 }
     }
 
     /// The hidden icons open where the pointer is: at the panel's right end.
@@ -1656,7 +1667,7 @@ impl ControlPanel {
             (CAST, text::CAST(), false, Act::Cast),
             (GEAR, text::SETTINGS(), false, Act::Settings),
         ];
-        for (index, (symbol, name, on, act)) in rows.into_iter().enumerate() {
+        for (index, (symbol, name, on, act)) in rows.into_iter().enumerate().take(usize::from(self.rows()) * 4) {
             p.on(piece + index);
             let place = (STEP * (index % 4) as f32, y + (TALL + SPACE) * (index / 4) as f32);
             p.tile(place, symbol, name, on, act)?;
@@ -1753,7 +1764,7 @@ impl ControlPanel {
         let on = self.state.wifi == Some(true);
         p.switch(WIDTH - PAD - 50.0, head - 14.5, on, Act::Wifi)?;
 
-        let foot = HEIGHT - FOOT;
+        let foot = self.place.size.1 - FOOT;
         p.rounded(PAD, foot, WIDTH - PAD * 2.0, 1.0, 0.5, p.wash(46))?;
         p.hit(Act::WifiSettings, 8.0, foot + 5.0, WIDTH - 16.0, 32.0, 16.0)?;
         p.label(text::WIFI_SETTINGS(), 20.0, foot + 21.0, 13.0, false, 240.0)?;
@@ -1801,7 +1812,7 @@ impl ControlPanel {
     }
 
     fn draw_list(&mut self, p: &mut Painter, top: f32) -> Result<()> {
-        let height = HEIGHT - FOOT - top;
+        let height = self.place.size.1 - FOOT - top;
         let rows: Vec<&WifiNetwork> = self
             .state
             .networks
@@ -2748,7 +2759,7 @@ mod tests {
                     screen: SCREEN,
                     side: Side::Below,
                     scale,
-                    size: FULL,
+                    size: full((1080.0 - 35.0) / scale - 22.0),
                 });
                 assert!(r.top >= anchor.bottom, "{scale} {x}: {r:?}");
                 assert!(r.left >= 0 && r.right <= SCREEN.right && r.bottom <= SCREEN.bottom);
@@ -2769,7 +2780,7 @@ mod tests {
                     screen: SCREEN,
                     side: Side::Dock(side),
                     scale,
-                    size: FULL,
+                    size: full(1000.0 / scale - 22.0),
                 });
                 assert!(r.left >= 0 && r.right <= SCREEN.right);
                 assert!(r.top >= 0 && r.bottom <= SCREEN.bottom);

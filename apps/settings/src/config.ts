@@ -225,6 +225,7 @@ export interface Config {
   menuBarNotifications: boolean;
   menuBarExtras?: boolean;
   glassFolders?: boolean;
+  quickLook?: boolean;
   /** What the clock opens (an app, shortcut or URI); null for the notification center. */
   menuBarClockTarget: string | null;
   accessoryBattery: boolean;

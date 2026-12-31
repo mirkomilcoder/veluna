@@ -141,6 +141,8 @@
   "menuBarSigns": "Every sign",
   "menuBarSignsHint": "Hidden icons, Bluetooth and device batteries stand in the bar, too. Off, they are in the control center.",
   "menuBarFiles": "Files",
+  "quickLook": "Quick look with Space",
+  "quickLookHint": "Choose a file and press Space: a picture, a film’s frame or a text shows without opening. Arrows go to the next one, Space or Esc closes.",
   "islandNeeds": "Turn on the menu bar to see the island.",
   "islandShow": "Show the island",
   "islandShowHint": "Music and AI usage in the menu bar.",

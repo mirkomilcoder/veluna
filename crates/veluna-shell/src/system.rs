@@ -967,6 +967,40 @@ pub fn account_name() -> Option<String> {
     std::env::var("USERNAME").ok()
 }
 
+/// A file's time as the user writes dates: "31.12.2026 05:12".
+#[must_use]
+pub fn file_time(at: std::time::SystemTime) -> Option<String> {
+    use windows::Win32::{
+        Foundation::{FILETIME, SYSTEMTIME},
+        Globalization::{
+            DATE_SHORTDATE, GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS,
+        },
+        System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
+    };
+    // Counted from 1601 in tenths of a microsecond.
+    let since = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos() / 100;
+    let ticks = u64::try_from(since).ok()?.checked_add(116_444_736_000_000_000)?;
+    let file = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    let (mut date, mut time) = ([0u16; 48], [0u16; 32]);
+    // SAFETY: Every structure and buffer lives for the calls.
+    let (dated, timed) = unsafe {
+        FileTimeToSystemTime(&file, &mut utc).ok()?;
+        SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).ok()?;
+        (
+            GetDateFormatEx(None, DATE_SHORTDATE, Some(&local), None, Some(&mut date), None),
+            GetTimeFormatEx(None, TIME_NOSECONDS, Some(&local), None, Some(&mut time)),
+        )
+    };
+    let text = |buffer: &[u16], length: i32| {
+        String::from_utf16_lossy(&buffer[..(length - 1).max(0) as usize])
+    };
+    Some(format!("{} {}", text(&date, dated), text(&time, timed)))
+}
+
 /// Current time in the user's regional format, e.g. "19:42" or "7:42 PM",
 /// or "19:42:05" with `seconds`.
 #[must_use]

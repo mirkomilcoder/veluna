@@ -141,6 +141,8 @@
   "menuBarSigns": "모든 아이콘",
   "menuBarSignsHint": "숨겨진 아이콘, Bluetooth, 기기 배터리도 막대에 표시됩니다. 끄면 제어 센터에 있습니다.",
   "menuBarFiles": "파일",
+  "quickLook": "스페이스로 빠르게 보기",
+  "quickLookHint": "파일을 선택하고 스페이스를 누르면 사진, 동영상 장면, 텍스트가 열지 않고 보입니다. 화살표로 다음 파일, 스페이스나 Esc로 닫기.",
   "islandNeeds": "아일랜드를 보려면 메뉴 막대를 켜세요.",
   "islandShow": "아일랜드 표시",
   "islandShowHint": "메뉴 막대의 음악과 AI 사용량입니다.",

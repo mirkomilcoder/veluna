@@ -280,6 +280,34 @@ pub enum IslandWord {
     Ask,
 }
 
+/// How many files and folders there are in one.
+pub fn items(count: usize) -> String {
+    let word = match language() {
+        Language::Uz => return format!("{count} ta element"),
+        Language::Ru => {
+            let (ones, tens) = (count % 10, count % 100);
+            match ones {
+                1 if tens != 11 => "элемент",
+                2..=4 if !(12..=14).contains(&tens) => "элемента",
+                _ => "элементов",
+            }
+        }
+        Language::Es | Language::Pt => if count == 1 { "elemento" } else { "elementos" },
+        Language::Fr => if count < 2 { "élément" } else { "éléments" },
+        Language::De => if count == 1 { "Element" } else { "Elemente" },
+        Language::Tr => "öğe",
+        Language::Zh => "个项目",
+        Language::ZhTw => "個項目",
+        Language::Ko => "개 항목",
+        Language::Hi => "आइटम",
+        Language::Ar => "عنصر",
+        Language::Fa => "مورد",
+        Language::Bn => "টি আইটেম",
+        _ => if count == 1 { "item" } else { "items" },
+    };
+    format!("{count} {word}")
+}
+
 pub fn island(word: IslandWord) -> &'static str {
     let words: [&str; 7] = match language() {
         Language::Es => [

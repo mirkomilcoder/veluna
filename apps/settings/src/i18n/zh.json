@@ -141,6 +141,8 @@
   "menuBarSigns": "显示所有图标",
   "menuBarSignsHint": "隐藏图标、蓝牙和设备电量也显示在菜单栏中。关闭时，它们在控制中心里。",
   "menuBarFiles": "文件",
+  "quickLook": "按空格快速查看",
+  "quickLookHint": "选中文件后按空格键：无需打开即可查看图片、视频画面或文本。方向键切换下一个，空格或 Esc 关闭。",
   "islandNeeds": "打开菜单栏即可看到灵动岛。",
   "islandShow": "显示灵动岛",
   "islandShowHint": "菜单栏中的音乐和 AI 用量。",

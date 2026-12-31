@@ -1077,6 +1077,15 @@ export function App() {
             <>
               <Stage part="windows" config={config} wallpaper={stageWallpaper} title={sectionTitle(t, "windows")} texts={t} moves={animations} />
               <Card>
+                <Row icon={<SettingIcon name="contextMenu" />} label={t.quickLook} hint={t.quickLookHint}>
+                  <Toggle
+                    label={t.quickLook}
+                    checked={config.quickLook ?? true}
+                    onChange={(quickLook) => update({ quickLook })}
+                  />
+                </Row>
+              </Card>
+              <Card>
                 <Row icon={<SettingIcon name="genie" />} label={t.genie} hint={t.genieHint}>
                   <Toggle
                     label={t.genie}

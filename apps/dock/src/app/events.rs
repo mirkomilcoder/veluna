@@ -1482,6 +1482,8 @@ pub(super) unsafe extern "system" fn wndproc(
                 }))
             });
         }
+        super::peek::ASKED => with_app("peek", |app| app.on_peek_key(w.0)),
+        super::peek::READ => with_app("peek", |app| app.on_peek_read()),
         _ if msg == crate::desktop_frame::message() => {
             let at = POINT {
                 x: i32::from((l.0 & 0xFFFF) as i16),
