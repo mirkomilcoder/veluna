@@ -1,9 +1,10 @@
 //! The frame drawn while icons are chosen by dragging over the desktop.
 //!
 //! `veluna_hook.dll` follows the mouse and chooses the icons inside Explorer;
-//! this only draws: one rounded sheet of light right above the desktop and
-//! under every window, stretched by the compositor. It exists only while the
-//! button is down, and for the moment it takes to fade.
+//! this only draws. Over the living wallpaper the sheet is glass of the silk
+//! itself (`glass_board`), which goes on moving under it; elsewhere it is a
+//! rounded sheet of light right above the desktop and under every window. It
+//! exists only while the button is down, and for the moment it takes to go.
 
 use std::sync::OnceLock;
 
@@ -13,7 +14,7 @@ use windows::{
     Foundation::TimeSpan,
     UI::Composition::{CompositionRoundedRectangleGeometry, ContainerVisual, ShapeVisual, SpriteVisual},
     Win32::{
-        Foundation::{HWND, POINT},
+        Foundation::{HWND, POINT, RECT},
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             WindowsAndMessaging::{
@@ -30,14 +31,17 @@ use windows::{
 use windows_numerics::{Vector2, Vector3};
 
 use crate::{
+    glass_board::{self, Shape, Slot},
     gfx::{Gfx, Ink},
     menubar::paint::{add_rounded_box, retained_rounded_box, rgba},
     overlay::{Overlay, answering, white},
 };
 
 /// Fades for so long once the button is up.
-const FADE_MS: u32 = 130;
+const FADE_MS: u32 = 190;
 const GONE: usize = 1;
+/// As round as the Dock's tiles.
+const ROUND: f32 = 16.0;
 /// From this many icons on, their number is told.
 const TELLS: usize = 2;
 
@@ -79,7 +83,7 @@ fn between(a: (f32, f32), b: (f32, f32)) -> (f32, f32, f32, f32) {
 
 /// Round as a window's corner, and rounder than it is wide never.
 fn radius(width: f32, height: f32, scale: f32) -> f32 {
-    (9.0 * scale).min(width / 2.0).min(height / 2.0)
+    (ROUND * scale).min(width / 2.0).min(height / 2.0)
 }
 
 pub struct Frame {
@@ -93,6 +97,8 @@ pub struct Frame {
     origin: (i32, i32),
     corner: (f32, f32),
     scale: f32,
+    /// The primary screen, while the wallpaper draws the sheet there.
+    silk: Option<RECT>,
     ending: bool,
 }
 
@@ -149,8 +155,8 @@ impl Frame {
             2.0,
             2.0,
             1.0,
-            rgba(214, 226, 255, 40),
-            Some(white(168)),
+            rgba(206, 220, 255, 34),
+            Some(white(178)),
         )?;
         // SAFETY: Our own live window. The mouse is Explorer's meanwhile.
         unsafe {
@@ -183,6 +189,9 @@ impl Frame {
             origin: (left, top),
             corner: ((at.x - left) as f32, (at.y - top) as f32),
             scale: scale_at(at),
+            silk: system::primary_monitor()
+                .map(|monitor| monitor.screen)
+                .filter(|screen| glass_board::draws() && holds(screen, at)),
             ending: false,
         })
     }
@@ -198,6 +207,22 @@ impl Frame {
         let to = ((at.x - self.origin.0) as f32, (at.y - self.origin.1) as f32);
         let (x, y, width, height) = between(self.corner, to);
         let round = radius(width, height, self.scale);
+        // Past the primary screen's edge there is no silk to draw on.
+        let silk = self.silk.filter(|screen| holds(screen, at));
+        self.sheet.SetOpacity(if silk.is_some() { 0.0 } else { 1.0 })?;
+        glass_board::set(
+            Slot::Choice,
+            silk.filter(|_| width > 3.0 && height > 3.0).map(|screen| Shape {
+                left: x + (self.origin.0 - screen.left) as f32,
+                top: y + (self.origin.1 - screen.top) as f32,
+                width,
+                height,
+                radius: round,
+                frost: 1.0,
+                black: -1.0,
+                springs: 0.0,
+            }),
+        );
         self.sheet.SetOffset(Vector3::new(x, y, 0.0))?;
         self.sheet.SetSize(Vector2::new(width, height))?;
         // The line lies on whole pixels, inside the sheet.
@@ -215,7 +240,22 @@ impl Frame {
                 crate::weather::close_tree(&old.whole);
             }
             if icons >= TELLS {
-                self.count = Some((icons, self.number(gfx, icons)?));
+                let number = self.number(gfx, icons)?;
+                if system::animations_enabled() {
+                    // Each icon more is felt.
+                    number.whole.SetCenterPoint(Vector3::new(
+                        number.size.0 / 2.0,
+                        number.size.1 / 2.0,
+                        0.0,
+                    ))?;
+                    let pop = crate::motion::curve(0.34, 0.5).vector(
+                        &gfx.compositor,
+                        Vector3::new(1.22, 1.22, 1.0),
+                        Vector3::new(1.0, 1.0, 1.0),
+                    )?;
+                    number.whole.StartAnimation(h!("Scale"), &pop)?;
+                }
+                self.count = Some((icons, number));
             }
         }
         if let Some((_, number)) = &self.count {
@@ -236,9 +276,9 @@ impl Frame {
 
     fn number(&self, gfx: &Gfx, icons: usize) -> Result<Number> {
         let c = &gfx.compositor;
-        let label = gfx.text_brush(&icons.to_string(), self.scale, true, Ink::Light)?;
-        let height = (24.0 * self.scale).round();
-        let width = (label.width + 16.0 * self.scale).round().max(height);
+        let label = gfx.text_brush_sized(&icons.to_string(), self.scale, 14.0, true, Ink::Light)?;
+        let height = (28.0 * self.scale).round();
+        let width = (label.width + 20.0 * self.scale).round().max(height);
         let whole = c.CreateContainerVisual()?;
         whole.SetSize(Vector2::new(width, height))?;
         let layers = whole.Children()?;
@@ -250,8 +290,8 @@ impl Frame {
             width,
             height,
             height / 2.0,
-            rgba(20, 22, 36, 214),
-            Some(white(64)),
+            rgba(14, 16, 28, 226),
+            Some(white(72)),
         )?;
         let text: SpriteVisual = c.CreateSpriteVisual()?;
         text.SetBrush(&label.brush)?;
@@ -271,6 +311,7 @@ impl Frame {
 
     /// The button is up; `true` once there is nothing left to see.
     pub fn end(&mut self, gfx: &Gfx) -> Result<bool> {
+        glass_board::set(Slot::Choice, None);
         if !system::animations_enabled() {
             return Ok(true);
         }
@@ -284,6 +325,16 @@ impl Frame {
         // SAFETY: A timer of our own window, gone with it.
         unsafe { SetTimer(Some(self.window.hwnd), GONE, FADE_MS + 20, None) };
         Ok(false)
+    }
+}
+
+fn holds(screen: &RECT, at: POINT) -> bool {
+    (screen.left..screen.right).contains(&at.x) && (screen.top..screen.bottom).contains(&at.y)
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        glass_board::set(Slot::Choice, None);
     }
 }
 
@@ -304,7 +355,7 @@ mod tests {
     fn a_frame_grows_every_way_and_stays_a_rectangle() {
         assert_eq!(between((10.0, 20.0), (4.0, 50.0)), (4.0, 20.0, 6.0, 30.0));
         assert_eq!(between((5.0, 5.0), (5.0, 5.0)), (5.0, 5.0, 0.0, 0.0));
-        assert_eq!(radius(200.0, 100.0, 1.0), 9.0);
+        assert_eq!(radius(200.0, 100.0, 1.0), ROUND);
         assert_eq!(radius(6.0, 100.0, 1.0), 3.0);
     }
 }

@@ -36,12 +36,16 @@ use windows::{
 #[repr(usize)]
 pub enum Slot {
     Island = 0,
-    /// The focus timer's drop beside a song's island.
+    /// The focus timer's drop beside a song's island: not drawn by the
+    /// wallpaper yet, but its light would fall like the island's.
+    #[expect(dead_code)]
     Beside = 1,
     App = 2,
     Status = 3,
     Clock = 4,
     Dock = 5,
+    /// The sheet that chooses icons on the desktop.
+    Choice = 6,
 }
 
 pub const SLOTS: usize = 8;
@@ -58,7 +62,7 @@ pub struct Shape {
     /// How soft what is behind it gets, in the design's pixels: 2 for the
     /// bar's clear capsules.
     pub frost: f32,
-    /// 1 for the island's black glass.
+    /// 1 for the island's black glass, -1 for glass with light in it.
     pub black: f32,
     /// Moves there on a spring; without, it is there at once: whoever sends
     /// it moves it itself.

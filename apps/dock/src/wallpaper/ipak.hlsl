@@ -227,6 +227,8 @@ float4 panes(float4 at : SV_Position) : SV_Target {
     c += glow.rgb * glow.w * max(exp(-far / 46) * .26 + exp(-far / 9) * .20 - .016, 0);
     [branch] if (d < 1.5) {
         n = normalize(n + 1e-5);
+        // Black glass for the island; the sheet that chooses icons has light in it.
+        float dark = saturate(kind.y), light = saturate(-kind.y);
         float edge = min(16, wide * .92), m = pow(1 - saturate(-d / edge), 2.3);
         float2 from = (p - n * m * 26) * unit, apart = n * m * 7 * unit;
         float frost = max(kind.x, 1);
@@ -236,16 +238,16 @@ float4 panes(float4 at : SV_Position) : SV_Target {
         float bright = dot(r, float3(.3, .6, .1));
         r = max(lerp(bright.xxx, r, 1.28), 0);
         // Bright silk is held down, so that white text reads over any of it.
-        r = r * (1 - .48 * smoothstep(.22, .80, bright)) * .70 + .020;
+        r = lerp(r * (1 - .48 * smoothstep(.22, .80, bright)) * .70 + .020, r * 1.06 + float3(.050, .056, .078), light);
         r *= lerp(1, .80, smoothstep(8, 16, frost));
-        r = lerp(r, float3(.006, .007, .011) + glow.rgb * glow.w * .05 * m, kind.y * .985 * smoothstep(-.5, 5, -d));
+        r = lerp(r, float3(.006, .007, .011) + glow.rgb * glow.w * .05 * m, dark * .985 * smoothstep(-.5, 5, -d));
         float2 to = normalize(lerp(float2(-.45, -.89), normalize(lamp.xy - p + .01), .30));
         float f = dot(n, to), high = pow(max(f, 0), 1.5), low = pow(max(-f, 0), 2);
         float rim = saturate(.5 + (.62 - abs(d + .95)) * max(unit, 1.15));
-        float3 rimmed = lerp(1, 1 + glow.rgb * glow.w * .6, kind.y);
-        r += rimmed * rim * (.085 + .56 * high + .24 * low) * lerp(1, .62, kind.y);
-        r += m * (.15 * high + .05 * low) * lerp(1, .55, kind.y) + glow.rgb * glow.w * m * kind.y * .18;
-        r *= 1 - .22 * (1 - smoothstep(.1, 1.3, abs(d + 2.4))) * (1 - kind.y);
+        float3 rimmed = lerp(1, 1 + glow.rgb * glow.w * .6, dark);
+        r += rimmed * rim * (.085 + .56 * high + .24 * low) * lerp(1, .62, dark) + rimmed * rim * light * .16;
+        r += m * (.15 * high + .05 * low) * lerp(1, .55, dark) + glow.rgb * glow.w * m * dark * .18;
+        r *= 1 - .22 * (1 - smoothstep(.1, 1.3, abs(d + 2.4))) * (1 - dark);
         c = lerp(c, r, saturate(.5 - d * unit) * kind.z);
     }
     return float4(grain(c, at.xy), 1);

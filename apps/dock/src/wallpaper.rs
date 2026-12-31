@@ -1061,6 +1061,8 @@ fn over(glass: &Glass, screen: RECT, dock: u32) -> [bool; SLOTS] {
     unsafe {
         let _ = EnumWindows(Some(visit), LPARAM(&raw mut search as isize));
     }
+    // It lies on the desktop, under every window it passes.
+    search.over[crate::glass_board::Slot::Choice as usize] = false;
     search.over
 }
 
