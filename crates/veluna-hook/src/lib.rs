@@ -286,6 +286,12 @@ const DESKTOP_FRAME: PCWSTR = w!("Veluna.DesktopFrame");
 const FRAME_BEGINS: usize = 1;
 const FRAME_MOVES: usize = 2;
 const FRAME_ENDS: usize = 3;
+/// An icon came under the light or left it. Above the low byte is which one;
+/// `lParam` is where it is on screen: left, top, width and height, 16 bits
+/// each. Explorer hears of the choice only at the end, so that none of its
+/// own marks flicker under the light meanwhile.
+const FRAME_TAKES: usize = 4;
+const FRAME_LEAVES: usize = 5;
 /// The frame is drawn at most this often, in milliseconds: a mouse may move a
 /// thousand times a second.
 const FRAME_EVERY: u32 = 7;
@@ -299,6 +305,11 @@ const FRAME_OUT: u32 = 2;
 /// Where it began, on screen, and when the dock was last told.
 static CORNER: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
 static TOLD: AtomicU32 = AtomicU32::new(0);
+
+thread_local! {
+    /// The icons under the light now.
+    static LIT: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 /// The empty desktop pressed and dragged: chooses the icons in the frame, as
 /// Explorer does, while the dock draws it. `true` when the message was for
@@ -325,6 +336,7 @@ unsafe fn selecting(message: u32, mouse: &MOUSEHOOKSTRUCT) -> bool {
                 let _ = SetForegroundWindow(GetAncestor(list, GA_ROOT));
                 let _ = SetFocus(Some(list));
                 select_nothing(list);
+                LIT.with_borrow_mut(Vec::clear);
                 CORNER[0].store(at.x, Ordering::Relaxed);
                 CORNER[1].store(at.y, Ordering::Relaxed);
                 FRAME.store(FRAME_WAITS, Ordering::Relaxed);
@@ -355,7 +367,7 @@ unsafe fn selecting(message: u32, mouse: &MOUSEHOOKSTRUCT) -> bool {
                     || now.wrapping_sub(TOLD.load(Ordering::Relaxed)) >= FRAME_EVERY
                 {
                     TOLD.store(now, Ordering::Relaxed);
-                    let chosen = select_inside(list, corner, at);
+                    let chosen = light_inside(list, corner, at);
                     tell_frame(FRAME_MOVES | chosen << 8, at);
                 }
                 true
@@ -390,15 +402,20 @@ unsafe fn end_frame(state: u32, at: POINT, chosen: usize) {
 }
 
 unsafe fn tell_frame(what: usize, at: POINT) {
+    let place = (at.x & 0xFFFF) | (at.y & 0xFFFF) << 16;
+    // SAFETY: As below.
+    unsafe { post_frame(what, place as isize) };
+}
+
+unsafe fn post_frame(what: usize, place: isize) {
     // SAFETY: A lookup and a posted message, which may fail harmlessly.
     unsafe {
         if let Ok(dock) = FindWindowW(DOCK_WINDOW_CLASS, PCWSTR::null()) {
-            let place = (at.x & 0xFFFF) | (at.y & 0xFFFF) << 16;
             let _ = PostMessageW(
                 Some(dock),
                 RegisterWindowMessageW(DESKTOP_FRAME),
                 WPARAM(what),
-                LPARAM(place as isize),
+                LPARAM(place),
             );
         }
     }
@@ -412,10 +429,61 @@ fn touches(a: POINT, b: POINT, item: &RECT) -> bool {
         && a.y.max(b.y) > item.top
 }
 
+/// Tells the dock which icons came between two places on screen and which
+/// left; how many there are now.
+unsafe fn light_inside(list: HWND, a: POINT, b: POINT) -> usize {
+    // SAFETY: As for `select_inside`.
+    unsafe {
+        let (mut from, mut to) = (a, b);
+        if !ScreenToClient(list, &mut from).as_bool() || !ScreenToClient(list, &mut to).as_bool() {
+            return 0;
+        }
+        let shift = (a.x - from.x, a.y - from.y);
+        let mut now = Vec::new();
+        for (index, item) in icons(list) {
+            if touches(from, to, &item) {
+                now.push((index, item));
+            }
+        }
+        LIT.with_borrow_mut(|lit| {
+            for index in lit.iter().filter(|index| !now.iter().any(|(new, _)| new == *index)) {
+                post_frame(FRAME_LEAVES | index << 8, 0);
+            }
+            for (index, item) in now.iter().filter(|(index, _)| !lit.contains(index)) {
+                let part = |value: i32, place: u32| (value as u16 as u64) << (place * 16);
+                let area = part(item.left + shift.0, 0)
+                    | part(item.top + shift.1, 1)
+                    | part(item.right - item.left, 2)
+                    | part(item.bottom - item.top, 3);
+                post_frame(FRAME_TAKES | index << 8, area as isize);
+            }
+            *lit = now.iter().map(|(index, _)| *index).collect();
+        });
+        now.len()
+    }
+}
+
+/// Every icon's place in the list: the icon and its name, without the empty
+/// room around them.
+unsafe fn icons(list: HWND) -> impl Iterator<Item = (usize, RECT)> {
+    const SELECT_BOUNDS: i32 = 3;
+    let ask = move |message, w: usize, l: isize| {
+        // SAFETY: The list belongs to this thread; what it fills in outlives
+        // the call.
+        unsafe { SendMessageW(list, message, Some(WPARAM(w)), Some(LPARAM(l))) }.0
+    };
+    let count = usize::try_from(ask(LVM_GETITEMCOUNT, 0, 0)).unwrap_or(0);
+    (0..count).filter_map(move |index| {
+        let mut item = RECT {
+            left: SELECT_BOUNDS,
+            ..Default::default()
+        };
+        (ask(LVM_GETITEMRECT, index, &raw mut item as isize) != 0).then_some((index, item))
+    })
+}
+
 /// Chooses exactly the icons between two places on screen; how many.
 unsafe fn select_inside(list: HWND, mut a: POINT, mut b: POINT) -> usize {
-    /// The icon and its name, without the empty room around them.
-    const SELECT_BOUNDS: i32 = 3;
     // SAFETY: The list belongs to this thread; it fills in and reads
     // structures that outlive each call.
     unsafe {
@@ -425,15 +493,9 @@ unsafe fn select_inside(list: HWND, mut a: POINT, mut b: POINT) -> usize {
         let ask = |message, w: usize, l: isize| {
             SendMessageW(list, message, Some(WPARAM(w)), Some(LPARAM(l))).0
         };
-        let count = usize::try_from(ask(LVM_GETITEMCOUNT, 0, 0)).unwrap_or(0);
         let mut chosen = 0;
-        for index in 0..count {
-            let mut item = RECT {
-                left: SELECT_BOUNDS,
-                ..Default::default()
-            };
-            let known = ask(LVM_GETITEMRECT, index, &raw mut item as isize) != 0;
-            let inside = known && touches(a, b, &item);
+        for (index, item) in icons(list) {
+            let inside = touches(a, b, &item);
             chosen += usize::from(inside);
             let selected = LVIS_SELECTED.0 as isize;
             if (ask(LVM_GETITEMSTATE, index, selected) & selected != 0) != inside {
@@ -728,6 +790,10 @@ mod tests {
                 assert!(selected(0) && selected(1));
                 assert_eq!(select_inside(list, middle, place(-5, -5)), 1);
                 assert!(selected(0) && !selected(1));
+                // The light alone changes nothing in the list.
+                assert_eq!(light_inside(list, place(-5, -5), far), 2);
+                assert!(selected(0) && !selected(1));
+                assert_eq!(light_inside(list, place(390, 290), place(395, 295)), 0);
                 assert_eq!(select_inside(list, place(390, 290), place(395, 295)), 0);
                 assert!(!selected(0) && !selected(1));
                 PRESSED.store(ON_ICON, Ordering::Relaxed);

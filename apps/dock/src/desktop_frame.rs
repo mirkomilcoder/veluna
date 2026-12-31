@@ -1,18 +1,20 @@
-//! The frame drawn while icons are chosen by dragging over the desktop.
+//! The light that chooses icons by dragging over the desktop.
 //!
-//! `veluna_hook.dll` follows the mouse and chooses the icons inside Explorer;
-//! this only draws. Over the living wallpaper the sheet is glass of the silk
+//! No frame: a light spreads from where the button went down to the pointer,
+//! without an edge, and each icon it reaches lights up by itself.
+//! `veluna_hook.dll` follows the mouse and knows the icons inside Explorer;
+//! this only draws. Over the living wallpaper the light falls on the silk
 //! itself (`glass_board`), which goes on moving under it; elsewhere it is a
-//! rounded sheet of light right above the desktop and under every window. It
-//! exists only while the button is down, and for the moment it takes to go.
+//! soft sheet right above the desktop and under every window. It exists only
+//! while the button is down, and for the moment it takes to go.
 
 use std::sync::OnceLock;
 
 use anyhow::Result;
 use veluna_shell::{desktop_icons::desktop_list, system};
 use windows::{
-    Foundation::TimeSpan,
-    UI::Composition::{CompositionRoundedRectangleGeometry, ContainerVisual, ShapeVisual, SpriteVisual},
+    Foundation::{TimeSpan, TypedEventHandler},
+    UI::Composition::{CompositionBatchTypes, CompositionRoundedRectangleGeometry, ContainerVisual, ShapeVisual, SpriteVisual},
     Win32::{
         Foundation::{HWND, POINT, RECT},
         UI::{
@@ -38,10 +40,13 @@ use crate::{
 };
 
 /// Fades for so long once the button is up.
-const FADE_MS: u32 = 190;
+const FADE_MS: u32 = 320;
 const GONE: usize = 1;
-/// Soft at the corners, and still a rectangle.
-const ROUND: f32 = 12.0;
+/// Round enough that nobody sees a rectangle.
+const ROUND: f32 = 34.0;
+/// How far an icon's light reaches past it, and how round it is.
+const AROUND: f32 = 7.0;
+const HALO: f32 = 16.0;
 /// From this many icons on, their number is told.
 const TELLS: usize = 2;
 
@@ -58,6 +63,9 @@ pub enum Step {
     Begins,
     Moves(usize),
     Ends(usize),
+    /// The light came over an icon, or left it.
+    Takes(usize),
+    Leaves(usize),
 }
 
 /// `None` for a word this version does not know.
@@ -67,7 +75,20 @@ pub fn step(word: usize) -> Option<Step> {
         1 => Some(Step::Begins),
         2 => Some(Step::Moves(count)),
         3 => Some(Step::Ends(count)),
+        4 => Some(Step::Takes(count)),
+        5 => Some(Step::Leaves(count)),
         _ => None,
+    }
+}
+
+/// Where an icon is on screen, as the hook packs it.
+pub fn place(word: isize) -> RECT {
+    let part = |index: u32| i32::from((word as u64 >> (index * 16)) as u16 as i16);
+    RECT {
+        left: part(0),
+        top: part(1),
+        right: part(0) + part(2),
+        bottom: part(1) + part(3),
     }
 }
 
@@ -104,6 +125,8 @@ pub struct Frame {
     root: ContainerVisual,
     sheet: ShapeVisual,
     outline: CompositionRoundedRectangleGeometry,
+    /// The lights on the icons, by which one.
+    lit: Vec<(usize, ContainerVisual)>,
     /// The number beside the pointer, and what it says.
     count: Option<(usize, Number)>,
     /// The top left of all screens.
@@ -168,8 +191,8 @@ impl Frame {
             2.0,
             2.0,
             1.0,
-            rgba(206, 220, 255, 30),
-            Some(white(96)),
+            rgba(206, 220, 255, 36),
+            None,
         )?;
         // SAFETY: Our own live window. The mouse is Explorer's meanwhile.
         unsafe {
@@ -198,6 +221,7 @@ impl Frame {
             root,
             sheet,
             outline,
+            lit: Vec::new(),
             count: None,
             origin: (left, top),
             corner: ((at.x - left) as f32, (at.y - top) as f32),
@@ -243,6 +267,107 @@ impl Frame {
             .SetSize(Vector2::new((width - 1.0).max(0.0), (height - 1.0).max(0.0)))?;
         self.outline.SetCornerRadius(Vector2::new(round, round))?;
         self.tell(gfx, to, icons)
+    }
+
+    /// An icon lights up, softly and by itself.
+    pub fn take(&mut self, gfx: &Gfx, icon: usize, area: RECT) -> Result<()> {
+        if self.ending || self.lit.iter().any(|(known, _)| *known == icon) {
+            return Ok(());
+        }
+        let c = &gfx.compositor;
+        let around = (AROUND * self.scale).round();
+        let (width, height) = (
+            (area.right - area.left) as f32 + around * 2.0,
+            (area.bottom - area.top) as f32 + around * 2.0,
+        );
+        let round = (HALO * self.scale).min(width / 2.0).min(height / 2.0);
+        let whole = c.CreateContainerVisual()?;
+        whole.SetSize(Vector2::new(width, height))?;
+        whole.SetOffset(Vector3::new(
+            (area.left - self.origin.0) as f32 - around,
+            (area.top - self.origin.1) as f32 - around,
+            0.0,
+        ))?;
+        whole.SetCenterPoint(Vector3::new(width / 2.0, height / 2.0, 0.0))?;
+        // The light it gives, and the light in it: from above, fading down.
+        let shadow = c.CreateDropShadow()?;
+        let mask = c.CreateNineGridBrush()?;
+        mask.SetSource(&gfx.rounded_mask(round)?)?;
+        mask.SetInsets(round.ceil() + 1.0)?;
+        shadow.SetMask(&mask)?;
+        shadow.SetBlurRadius((20.0 * self.scale).round())?;
+        shadow.SetColor(rgba(150, 176, 255, 96))?;
+        let glow = c.CreateSpriteVisual()?;
+        glow.SetSize(Vector2::new(width, height))?;
+        glow.SetShadow(&shadow)?;
+        whole.Children()?.InsertAtTop(&glow)?;
+        let light = c.CreateLinearGradientBrush()?;
+        light.SetStartPoint(Vector2::new(0.0, 0.0))?;
+        light.SetEndPoint(Vector2::new(0.0, 1.0))?;
+        for (at, color) in [(0.0, rgba(226, 234, 255, 84)), (1.0, rgba(196, 210, 255, 34))] {
+            light
+                .ColorStops()?
+                .Append(&c.CreateColorGradientStopWithOffsetAndColor(at, color)?)?;
+        }
+        let shape = c.CreateRoundedRectangleGeometry()?;
+        shape.SetSize(Vector2::new(width, height))?;
+        shape.SetCornerRadius(Vector2::new(round, round))?;
+        let filled = c.CreateSpriteShapeWithGeometry(&shape)?;
+        filled.SetFillBrush(&light)?;
+        let bed = c.CreateShapeVisual()?;
+        bed.SetSize(Vector2::new(width, height))?;
+        bed.Shapes()?.Append(&filled)?;
+        whole.Children()?.InsertAtTop(&bed)?;
+        self.root.Children()?.InsertAbove(&whole, &self.sheet)?;
+        if system::animations_enabled() {
+            let grow = crate::motion::curve(0.38, 0.58).vector(
+                c,
+                Vector3::new(0.80, 0.80, 1.0),
+                Vector3::new(1.0, 1.0, 1.0),
+            )?;
+            whole.StartAnimation(h!("Scale"), &grow)?;
+            let come = c.CreateScalarKeyFrameAnimation()?;
+            come.InsertKeyFrame(0.0, 0.0)?;
+            come.InsertKeyFrame(1.0, 1.0)?;
+            come.SetDuration(TimeSpan { Duration: 130 * 10_000 })?;
+            whole.StartAnimation(h!("Opacity"), &come)?;
+        }
+        self.lit.push((icon, whole));
+        Ok(())
+    }
+
+    /// The light left it.
+    pub fn leave(&mut self, gfx: &Gfx, icon: usize) -> Result<()> {
+        let Some(at) = self.lit.iter().position(|(known, _)| *known == icon) else {
+            return Ok(());
+        };
+        let (_, whole) = self.lit.swap_remove(at);
+        let children = self.root.Children()?;
+        if !system::animations_enabled() {
+            children.Remove(&whole)?;
+            crate::weather::close_tree(&whole);
+            return Ok(());
+        }
+        let c = &gfx.compositor;
+        let batch = c.CreateScopedBatch(CompositionBatchTypes::Animation)?;
+        let go = c.CreateScalarKeyFrameAnimation()?;
+        go.InsertKeyFrame(1.0, 0.0)?;
+        go.SetDuration(TimeSpan { Duration: 170 * 10_000 })?;
+        whole.StartAnimation(h!("Opacity"), &go)?;
+        let shrink = crate::motion::curve(0.3, 1.0).vector(
+            c,
+            Vector3::new(1.0, 1.0, 1.0),
+            Vector3::new(0.9, 0.9, 1.0),
+        )?;
+        whole.StartAnimation(h!("Scale"), &shrink)?;
+        batch.End()?;
+        // Taken off once nobody sees it.
+        batch.Completed(&TypedEventHandler::new(move |_, _| {
+            let _ = children.Remove(&whole);
+            crate::weather::close_tree(&whole);
+            Ok(())
+        }))?;
+        Ok(())
     }
 
     /// The number of icons stands beside the pointer, outside the sheet: over
@@ -357,6 +482,11 @@ mod tests {
         assert_eq!(step(1), Some(Step::Begins));
         assert_eq!(step(2 | 7 << 8), Some(Step::Moves(7)));
         assert_eq!(step(3 | 300 << 8), Some(Step::Ends(300)));
+        assert_eq!(step(4 | 12 << 8), Some(Step::Takes(12)));
+        assert_eq!(step(5 | 12 << 8), Some(Step::Leaves(12)));
+        // Left, top, width and height of an icon left of the first screen.
+        let word = (-300i16 as u16 as u64) | 40 << 16 | 96 << 32 | 88 << 48;
+        assert_eq!(place(word as isize), RECT { left: -300, top: 40, right: -204, bottom: 128 });
         assert_eq!(step(0), None);
         assert_eq!(step(9), None);
     }

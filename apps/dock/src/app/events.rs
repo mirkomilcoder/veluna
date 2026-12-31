@@ -1514,7 +1514,9 @@ pub(super) unsafe extern "system" fn wndproc(
                 y: i32::from(((l.0 >> 16) & 0xFFFF) as i16),
             };
             if let Some(step) = crate::desktop_frame::step(w.0) {
-                with_app("desktop selection", |app| app.on_desktop_frame(step, at));
+                with_app("desktop selection", |app| {
+                    app.on_desktop_frame(step, at, crate::desktop_frame::place(l.0))
+                });
             }
         }
         // A program waits in `ShowWindow` until this returns (`minimize_hook`).

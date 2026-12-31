@@ -410,6 +410,7 @@ impl App {
         &mut self,
         step: crate::desktop_frame::Step,
         at: windows::Win32::Foundation::POINT,
+        area: windows::Win32::Foundation::RECT,
     ) -> Result<()> {
         use crate::desktop_frame::{Frame, Step};
         match step {
@@ -417,6 +418,16 @@ impl App {
             Step::Moves(icons) => {
                 if let Some(frame) = &mut self.desktop_frame {
                     frame.stretch(&self.gfx, at, icons)?;
+                }
+            }
+            Step::Takes(icon) => {
+                if let Some(frame) = &mut self.desktop_frame {
+                    frame.take(&self.gfx, icon, area)?;
+                }
+            }
+            Step::Leaves(icon) => {
+                if let Some(frame) = &mut self.desktop_frame {
+                    frame.leave(&self.gfx, icon)?;
                 }
             }
             Step::Ends(_) => {

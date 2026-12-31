@@ -254,10 +254,13 @@ float4 panes(float4 at : SV_Position) : SV_Target {
     float d = 1e4, fall = 1e4, lit = 1e4, wide = 1, middle = 0, tall = 1;
     float2 n = float2(0, 1);
     float3 kind = 0;
+    float veil = 1e4, seen = 0;
     [loop] for (int i = 0; i < (int)state.w; i++) {
         [branch] if (look[i].w > .004) {
             float4 b = box[i];
             float3 one = away(p, b, look[i].x);
+            // What chooses icons is no glass: a sheet of light on the silk.
+            [branch] if (look[i].z < -.95) { veil = one.x; seen = look[i].w; continue; }
             float reach = max(state.z, .01);
             float h = d > 1e3 ? 1 : saturate(.5 + .5 * (d - one.x) / reach);
             d = lerp(d, one.x, h) - reach * h * (1 - h);
@@ -267,14 +270,24 @@ float4 panes(float4 at : SV_Position) : SV_Target {
             middle = lerp(middle, b.y, h);
             tall = lerp(tall, b.w, h);
             if (i < 2) lit = min(lit, one.x);
-            // The sheet that chooses icons lies on the silk and throws no shade.
-            fall = min(fall, away(p - float2(0, 6), b, look[i].x).x + (1 - look[i].w) * 40 + saturate((-look[i].z - .9) * 10) * 400);
+            fall = min(fall, away(p - float2(0, 6), b, look[i].x).x + (1 - look[i].w) * 40);
         }
     }
     float3 c = below(at.xy, 0);
     c *= 1 - .30 * max(exp(-max(fall, 0) / 21) - .03, 0);
     float far = max(lit, 0);
     c += glow.rgb * glow.w * max(exp(-far / 46) * .26 + exp(-far / 9) * .20 - .016, 0);
+    [branch] if (veil < 26) {
+        // It has no edge and no line: it swells inwards from nothing, and is
+        // brightest at the hand that spreads it.
+        float inside = smoothstep(20, -34, veil);
+        float2 hand = p - lamp.xy;
+        float far = dot(hand, hand), near = exp(-far / 7000), wide = exp(-far / 90000);
+        float3 tint = lerp(float3(.52, .60, 1), max(c, .02) / max(max(c.r, max(c.g, c.b)), .02), .45);
+        float light = inside * (.085 + .115 * wide + .20 * near) * seen;
+        c = 1 - (1 - c) * (1 - tint * light * 1.25);
+        c += tint * light * .35;
+    }
     [branch] if (d < 1.5) {
         n = normalize(n + 1e-5);
         // Black glass for the island; the sheet that chooses icons has light in it.
