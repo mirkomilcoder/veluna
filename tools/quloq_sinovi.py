@@ -153,9 +153,16 @@ XATO = []
 
 
 def orgat(nom, gaplar):
-    ear, heard = start(yoz("orgat.wav", numpy.concatenate([jim(1.0), *[bolak for gap in gaplar for bolak in (gap, jim(2.2))]])))
+    ear, heard = start(yoz("orgat.wav", numpy.concatenate([jim(1.0), *[bolak for gap in gaplar + gaplar for bolak in (gap, jim(2.2))]])))
     tell(ear, "teach")
-    one, seen = until(heard, {"learned", "failed", "silent"}, 90)
+    # Gap ikki marta aylanadi: odam ham o'tmaganini qayta aytadi.
+    seen, by = [], time.time() + 120
+    while time.time() < by and not (seen and seen[-1]["e"] in ("learned", "failed", "silent")):
+        try:
+            seen.append(heard.get(timeout=1) or {"e": "failed", "why": "to'xtab qoldi"})
+        except queue.Empty:
+            pass
+    one = seen[-1]
     print(f"{nom}:", [each for each in seen if each["e"] != "level"])
     tell(ear, "quit")
     ear.wait(timeout=10)
