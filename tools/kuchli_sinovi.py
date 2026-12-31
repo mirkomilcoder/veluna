@@ -53,11 +53,13 @@ def slips(said, heard):
     return row[-1]
 
 
-reliz = json.load(ol("https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest"))
-print("whisper.cpp", reliz["tag_name"])
-for fayl in reliz["assets"]:
-    print("  ", fayl["name"], fayl["size"])
-zip_ = next(fayl for fayl in reliz["assets"] if fayl["name"] == "whisper-bin-x64.zip")
+zip_ = None
+for reliz in json.load(ol("https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=30")):
+    nomlar = {fayl["name"]: fayl for fayl in reliz["assets"]}
+    print("whisper.cpp", reliz["tag_name"], [(nom, fayl["size"]) for nom, fayl in nomlar.items() if "x64" in nom or "vulkan" in nom.lower()])
+    zip_ = zip_ or nomlar.get("whisper-bin-x64.zip")
+    if zip_:
+        break
 yukla(zip_["browser_download_url"], "whisper.zip")
 zipfile.ZipFile("whisper.zip").extractall("whisper")
 for fayl in sorted(Path("whisper").rglob("*")):

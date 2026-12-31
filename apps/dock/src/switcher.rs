@@ -618,7 +618,7 @@ impl Switcher {
         shown.hits.retain(|(hit, _)| matches!(hit, Hit::App(_)));
         if let Some((_, area)) = shown.hits.get(choice.app).copied() {
             pen.boxed(area, px(24.0), white(46), Some(white(38)))?;
-            let label = pen.text(&app.name, 13.5, true, shown.size.X - px(SHADOW * 2.0 + 40.0))?;
+            let label = pen.text_within(&app.name, 13.5, true, shown.size.X - px(SHADOW * 2.0 + 40.0))?;
             let row = shown.hits.len() as f32 * area.2 + px(PAD) * 2.0;
             let edge = (shown.size.X - row) / 2.0 + px(14.0);
             // Under its icon, but never off the glass.
@@ -658,7 +658,7 @@ impl Switcher {
             shown.hits.push((Hit::Window(index), area));
             let middle = top + px(TITLE / 2.0 - 1.0);
             let side = px(CLOSE);
-            let title = pen.text(
+            let title = pen.text_within(
                 &tracker::title(window),
                 12.0,
                 false,

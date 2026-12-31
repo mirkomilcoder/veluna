@@ -368,7 +368,13 @@ impl Pen<'_> {
         Ok(())
     }
 
+    /// Elided when it is wider than `room`, in the design's pixels.
     pub fn text(&self, text: &str, size: f32, bold: bool, room: f32) -> Result<LabelBrush> {
+        self.text_within(text, size, bold, self.px(room))
+    }
+
+    /// The same, with `room` in the screen's own pixels.
+    pub fn text_within(&self, text: &str, size: f32, bold: bool, room: f32) -> Result<LabelBrush> {
         self.gfx
             .text_brush_fitted(text, self.scale, size, bold, Ink::Light, room.max(24.0))
     }

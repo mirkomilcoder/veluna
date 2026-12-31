@@ -329,7 +329,7 @@ impl LiveIsland {
             let fill = if first { white(238) } else { white(34) };
             inside.boxed((0.0, 0.0, area.2, area.3), area.3 / 2.0, fill, None)?;
             let ink = if first { Ink::Dark } else { Ink::Light };
-            let label = pen.gfx.text_brush_fitted(word, pen.scale, 13.5, true, ink, side / pen.scale - 14.0)?;
+            let label = pen.gfx.text_brush_fitted(word, pen.scale, 13.5, true, ink, side - pen.px(14.0))?;
             inside.put(&label, (area.2 - label.width) / 2.0, area.3 / 2.0)?;
         }
         if arrives {

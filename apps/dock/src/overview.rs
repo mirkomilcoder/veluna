@@ -964,7 +964,7 @@ impl Overview {
                 self.draw_caption(&pen, index)?;
             }
             if self.windows.is_empty() {
-                let label = pen.text(crate::strings::no_windows(), 20.0, true, 600.0 * scale)?;
+                let label = pen.text_within(crate::strings::no_windows(), 20.0, true, 600.0 * scale)?;
                 let size = self.root.Size()?;
                 pen.put(&label, (size.X - label.width) / 2.0, size.Y / 2.0)?;
             }
@@ -997,7 +997,7 @@ impl Overview {
             } else {
                 pen.boxed(around, pen.px(12.0), white(0), Some(white(if lit { 190 } else { 60 })))?;
             }
-            let label = pen.text(&space.name, 11.5, space.current, area.2 + pen.px(10.0))?;
+            let label = pen.text_within(&space.name, 11.5, space.current, area.2 + pen.px(10.0))?;
             pen.put(
                 &label,
                 area.0 + (area.2 - label.width) / 2.0,
@@ -1109,7 +1109,7 @@ impl Overview {
         let icon_room = if icon.is_some() { side + pen.px(7.0) } else { 0.0 };
         let room = place.2.max(pen.px(150.0)) - inset * 2.0 - icon_room - cross;
         let title = tracker::title(window.hwnd);
-        let label = pen.text(plain_title(&title, &window.app), 12.5, false, room)?;
+        let label = pen.text_within(plain_title(&title, &window.app), 12.5, false, room)?;
         let (width, height) = (
             inset * 2.0 + icon_room + label.width + cross,
             pen.px(30.0),
