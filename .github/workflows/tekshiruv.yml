@@ -7,7 +7,7 @@ on:
       nima:
         description: Nima kerak
         type: choice
-        options: [hammasi, rasmlar, ornatuvchi, tezlik, sozlamalar]
+        options: [hammasi, rasmlar, ornatuvchi, tezlik, sozlamalar, ovoz]
         default: hammasi
 
 permissions:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   sozlamalar:
-    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik' && inputs.nima != 'sozlamalar'
+    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik' && inputs.nima != 'sozlamalar' && inputs.nima != 'ovoz'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -35,7 +35,7 @@ jobs:
       - run: npm test
 
   windows:
-    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik' && inputs.nima != 'sozlamalar'
+    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik' && inputs.nima != 'sozlamalar' && inputs.nima != 'ovoz'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -163,3 +163,16 @@ jobs:
         with:
           name: Veluna-ornatuvchi
           path: tayyor
+
+  # O'zbekcha tinglash modeli haqiqiy odamlar ovozida qanchalik aniq.
+  ovoz:
+    if: inputs.nima == 'ovoz'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install vosk==0.3.45 numpy soundfile
+      - run: python tools/ovoz_sinovi.py
