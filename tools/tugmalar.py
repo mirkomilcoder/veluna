@@ -40,6 +40,12 @@ def shown():
     return bool(found and user32.IsWindowVisible(found))
 
 
+def width():
+    area = (ctypes.c_long * 4)()
+    user32.GetWindowRect(ctypes.c_void_p(window()), area)
+    return area[2] - area[0]
+
+
 def wait(wanted, seconds):
     end = time.time() + seconds
     while time.time() < end:
@@ -72,6 +78,8 @@ def main():
             time.sleep(12)
             press(WIN, S)
             say(f"{style}: Win+S ochadi", wait(True, 4))
+            # Butun ekran emas, qidiruv oynasi bo'lsin.
+            say(f"{style}: bu qidiruv, Launchpad emas", width() < user32.GetSystemMetrics(0) * 0.8)
             time.sleep(1)
             press(WIN, S)
             say(f"{style}: Win+S yopadi", wait(False, 4))

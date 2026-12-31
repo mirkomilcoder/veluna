@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use veluna_config::{
-    Appearance, Config, Glass, Hotkey, SearchConfig, SearchMonitor, SearchStyle, SearchTheme,
+    Appearance, Config, Glass, Hotkey, SearchConfig, SearchMonitor, SearchTheme,
 };
 use veluna_shell::power;
 use veluna_shell::search_link;
@@ -628,11 +628,9 @@ impl App {
         }
     }
 
-    /// Win+S is always ours while search is on: with Launchpad alone it opens
-    /// that. Any other shortcut is only for the search window.
+    /// Whether the search window's shortcut is to be ours.
     fn wants_hotkey(&self) -> bool {
         self.config.spotlight()
-            || self.config.enabled && self.config.shortcut() == Hotkey::WINDOWS_SEARCH
     }
 
     /// Claims the shortcut, or releases it while Settings records a new one.
@@ -1805,25 +1803,16 @@ fn wakes(message: u32) -> bool {
     )
 }
 
-/// What the menu bar's button opens: the search window, or the launcher
-/// when it is alone. The shortcut is claimed only for the search window.
-fn opening() -> Action {
-    match with_app(|app| app.config.style) {
-        Some(SearchStyle::Launchpad) => Action::Launch,
-        _ => Action::Show,
-    }
-}
-
 /// Handles a message, returning `None` to fall back to the default handling.
 fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     let action = match message {
         WM_HOTKEY | search_link::HOTKEY => {
             let open =
                 unsafe { IsWindowVisible(window).as_bool() && GetForegroundWindow() == window };
-            if open { Action::Hide } else { opening() }
+            if open { Action::Hide } else { Action::Show }
         }
         // Requests from the dock and from Settings.
-        search_link::SHOW => opening(),
+        search_link::SHOW => Action::Show,
         search_link::SHOW_LAUNCHPAD => {
             // SAFETY: A query on our own window.
             let visible = unsafe { IsWindowVisible(window).as_bool() };

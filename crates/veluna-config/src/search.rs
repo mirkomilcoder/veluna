@@ -158,7 +158,7 @@ pub enum SearchTheme {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SearchStyle {
-    /// The launcher alone; the shortcut is left free.
+    /// Of earlier versions, the launcher alone: read as `Both`.
     Launchpad,
     /// The shortcut opens the search window, the Windows key the launcher.
     Both,
@@ -387,7 +387,7 @@ impl SearchConfig {
     /// Whether the search window is on, and so claims the shortcut.
     #[must_use]
     pub fn spotlight(&self) -> bool {
-        self.enabled && self.style != SearchStyle::Launchpad
+        self.enabled
     }
 
     /// The shortcut asked for, or the default if the text is not a safe one.
@@ -410,6 +410,11 @@ impl SearchConfig {
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         let clamp = |value: u32, (low, high): (u32, u32)| value.clamp(low, high);
+        // Launchpad alone left Win+S dead and the island's question opened
+        // Launchpad: whoever chose it has the search window as well.
+        if self.style == SearchStyle::Launchpad {
+            self.style = SearchStyle::Both;
+        }
         self.hotkey = self.shortcut().describe();
         self.width = clamp(self.width, SEARCH_WIDTH_RANGE);
         self.opacity = clamp(self.opacity, SEARCH_OPACITY_RANGE);
@@ -453,7 +458,8 @@ mod tests {
         };
         let opens = |config: SearchConfig| (config.spotlight(), config.launchpad());
         assert_eq!(opens(with(SearchStyle::Spotlight, true)), (true, false));
-        assert_eq!(opens(with(SearchStyle::Launchpad, true)), (false, true));
+        assert_eq!(opens(with(SearchStyle::Launchpad, true)), (true, true));
+        assert_eq!(with(SearchStyle::Launchpad, true).sanitized().style, SearchStyle::Both);
         assert_eq!(opens(with(SearchStyle::Both, true)), (true, true));
         assert_eq!(opens(with(SearchStyle::Both, false)), (false, false));
         // The switch of earlier versions is ignored.

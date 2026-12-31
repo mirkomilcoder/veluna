@@ -234,11 +234,10 @@ export function SearchSection({ t, search, onChange, flush }: SearchSectionProps
           <VisualChoices<SearchStyle>
             label={t.searchStyle}
             hideLabel
-            value={search.style}
+            value={search.style === "spotlight" ? "spotlight" : "both"}
             options={(
               [
                 ["spotlight", t.searchStyleSpotlight],
-                ["launchpad", t.searchStyleLaunchpad],
                 ["both", t.searchStyleBoth],
               ] as const
             ).map(([value, label]) => ({ value, label, preview: <LaunchStylePreview style={value} /> }))}
@@ -252,8 +251,7 @@ export function SearchSection({ t, search, onChange, flush }: SearchSectionProps
           <Slider label={t.searchBackgroundDim} value={search.launchDim} min={0} max={80} unit="%"
             onChange={(launchDim) => onChange({ launchDim })} />
         </SubRow>
-        {/* Launchpad alone opens with the Windows key and leaves the shortcut free. */}
-        <SubRow label={t.searchShortcut} hint={shortcutHint} open={search.enabled && search.style !== "launchpad"}>
+        <SubRow label={t.searchShortcut} hint={shortcutHint} open={search.enabled}>
           <div className="push-group">
             {/* Windows keeps Win+S to itself, so it cannot be recorded back. */}
             {search.hotkey !== DEFAULT_HOTKEY && !recording ? (
