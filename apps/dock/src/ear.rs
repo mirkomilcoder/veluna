@@ -36,7 +36,7 @@ use windows::Win32::{
     UI::WindowsAndMessaging::PostMessageW,
 };
 
-use gate::{Gate, Passed};
+use gate::{Gate, Passed, Room};
 
 pub const FLAG: &str = "--ear";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -49,6 +49,11 @@ const SILENT: usize = RATE * 7;
 const LONGEST: usize = RATE * 28;
 /// The words have stood still for this long: whatever it is, it is over.
 const STEADY: usize = RATE * 17 / 10;
+/// And it has been quiet for so long: somebody who still speaks is not cut off
+/// because the recognizer is behind.
+const HUSH: usize = RATE * 8 / 10;
+/// A room that is never quiet ends it at last.
+const STUCK: usize = RATE * 4;
 /// A plain command that is whole need not wait that long.
 const CLEAR: usize = RATE * 6 / 10;
 
@@ -308,6 +313,9 @@ struct Sentence {
     heard: usize,
     /// Where the words last changed.
     moved: usize,
+    /// How long it has been quiet.
+    hush: usize,
+    room: Room,
     words: String,
     /// What came before a pause, already settled.
     before: String,
@@ -633,6 +641,7 @@ impl Mind {
                 Mode::Hears(sentence) => {
                     say(&Heard::Level { v: level });
                     sentence.heard += samples.len();
+                    sentence.hush = if sentence.room.is_loud(level) { 0 } else { sentence.hush + samples.len() };
                     sentence.sound.extend_from_slice(&samples);
                     // The recognizer ends a sentence at every breath; people
                     // breathe in the middle of theirs.
@@ -657,7 +666,9 @@ impl Mind {
                     let over = if sentence.words.is_empty() {
                         still > SILENT
                     } else {
-                        still > STEADY || still > CLEAR && is_whole(&sentence.words)
+                        still > STUCK
+                            || still > STEADY && sentence.hush > HUSH
+                            || still > CLEAR && sentence.hush > CLEAR / 2 && is_whole(&sentence.words)
                     };
                     if !over && sentence.heard <= LONGEST {
                         continue;

@@ -20,9 +20,26 @@ pub enum Passed {
     End,
 }
 
+/// How loud the room is by itself.
+pub struct Room(f32);
+
+impl Default for Room {
+    fn default() -> Self {
+        Self(0.25)
+    }
+}
+
+impl Room {
+    /// Whether this is more than the room, which it gets to know meanwhile:
+    /// down at once, up slowly, so a sentence is not taken for the room.
+    pub fn is_loud(&mut self, level: f32) -> bool {
+        self.0 = if level < self.0 { self.0 * 0.7 + level * 0.3 } else { self.0 + (level - self.0) * 0.004 };
+        level > (self.0 + 0.13).max(0.17)
+    }
+}
+
 pub struct Gate {
-    /// How loud the room is by itself.
-    room: f32,
+    room: Room,
     open: bool,
     quiet: usize,
     before: VecDeque<i16>,
@@ -32,15 +49,13 @@ pub struct Gate {
 
 impl Default for Gate {
     fn default() -> Self {
-        Self { room: 0.25, open: false, quiet: 0, before: VecDeque::new(), whole: Vec::new() }
+        Self { room: Room::default(), open: false, quiet: 0, before: VecDeque::new(), whole: Vec::new() }
     }
 }
 
 impl Gate {
     pub fn pass(&mut self, samples: Vec<i16>, level: f32) -> Passed {
-        // Down at once, up slowly: a sentence is not taken for the room.
-        self.room = if level < self.room { self.room * 0.7 + level * 0.3 } else { self.room + (level - self.room) * 0.004 };
-        let loud = level > (self.room + 0.13).max(0.17);
+        let loud = self.room.is_loud(level);
         if !self.open {
             if !loud {
                 self.before.extend(&samples);
