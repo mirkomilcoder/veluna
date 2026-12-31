@@ -325,7 +325,7 @@ impl App {
 
     /// Whether it should listen for its name now.
     fn voice_wakes(&self) -> bool {
-        self.config.voice_on && self.config.voice_wake && !self.voice.locked && ear::pack::is_here()
+        self.config.voice_on && self.config.voice_wake && !self.voice.locked && ear::pack::is_here() && ear::pack::call().is_some()
     }
 
     /// As the settings and the lock are now.

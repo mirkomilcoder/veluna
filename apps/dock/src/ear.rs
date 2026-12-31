@@ -322,8 +322,10 @@ struct Sentence {
     /// It was called by its name, not by a click: then whose voice it is
     /// matters. The call itself, as it sounded.
     call: Vec<i16>,
-    /// A command that was said before its name: "YouTube'ni och, Veluna".
+    /// What was said before its name, "YouTube'ni och, Veluna", and how it
+    /// sounded.
     earlier: String,
+    earlier_sound: Vec<i16>,
 }
 
 impl Sentence {
@@ -676,9 +678,11 @@ impl Mind {
                             say(&Heard::Called);
                             self.ready_strong();
                             let mut sentence = Sentence { sound: sound[after..].to_vec(), ..Sentence::default() };
-                            if is_command {
+                            // A greeting is one word; it is nothing to do.
+                            if is_command || earlier.split_whitespace().count() > 1 {
                                 say(&Heard::Part { t: earlier.clone() });
                                 sentence.earlier = earlier;
+                                sentence.earlier_sound = before.to_vec();
                             }
                             listener.reset();
                             listener.accept(&sound[after..]);
@@ -738,7 +742,8 @@ impl Mind {
                     let mut sentence = std::mem::take(sentence);
                     if last.is_empty() && !sentence.earlier.is_empty() {
                         last = std::mem::take(&mut sentence.earlier);
-                        sentence.sound.clear();
+                        // The large recognizer may know it better.
+                        sentence.sound = std::mem::take(&mut sentence.earlier_sound);
                     }
                     let mut whole = std::mem::take(&mut sentence.call);
                     let by_name = !whole.is_empty();

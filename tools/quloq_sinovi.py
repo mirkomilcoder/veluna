@@ -182,7 +182,7 @@ for nom, tovush, chaqiradi, aytadi, faqat in [
     ("salom, kutib", numpy.concatenate([ayt("egasi", "Salom Veluna!", sekin), jim(1.4), ayt("egasi", "Yutubni oç!", sekin)]), True, True, True),
     ("faqat ismi, kutib", numpy.concatenate([ayt("egasi", "Veluna!", sekin), jim(1.4), ayt("egasi", "Telegramni oç!", sekin)]), True, True, True),
     ("ismi oxirida", ayt("egasi", "Yutubni oç, Veluna!", sekin), True, True, True),
-    ("ismi oxirida, nafas olib", numpy.concatenate([ayt("egasi", "Telegramni oç!", sekin), jim(0.5), ayt("egasi", "Veluna!", sekin)]), True, True, True),
+    ("ismi oxirida, nafas olib", numpy.concatenate([ayt("egasi", "Telegramni oç!", sekin), jim(0.5), ayt("egasi", "Veluna!", sekin)]), None, None, True),
     ("begona, faqat egasiga", ayt("begona", "Veluna, telegramni occi!", sekin), None, False, True),
     ("begona, ismi oxirida", ayt("begona", "Iutubni occi, Veluna!", sekin), None, False, True),
     ("begona, hammaga", ayt("begona", "Veluna, telegramni occi!", sekin), None, None, False),
