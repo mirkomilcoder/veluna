@@ -645,7 +645,12 @@ impl Mind {
 
     /// The words without its name, if it was called in the same breath.
     fn after_name(&self, called: bool, words: &str) -> String {
-        if called { self.call.hear(words).unwrap_or(words) } else { words }.to_owned()
+        let rest = if called { self.call.hear(words).unwrap_or(words) } else { words };
+        // The end of its name, heard as a word of its own: "hey vel u na".
+        if called && !rest.contains(' ') && rest.chars().filter(|c| c.is_alphabetic()).count() < 4 {
+            return String::new();
+        }
+        rest.to_owned()
     }
 
     /// Says what was said, written again by the large recognizer when the
@@ -703,6 +708,10 @@ fn is_whole(words: &str) -> bool {
         mind::{Intent, understand},
         when::Now,
     };
+    // A long sentence only happens to have a command's words in it.
+    if words.split_whitespace().count() > 6 {
+        return false;
+    }
     match understand(words, Now { hour: 12, minute: 0, weekday: 0 }) {
         Intent::Open { what } | Intent::Close { what } => !what.is_empty(),
         _ => !needs_care(words),
@@ -756,6 +765,16 @@ mod tests {
         }
         for words in ["yulduz usmonova qo'shig'ini qo'y", "eng baland tog' qaysi", "azizga salom deb yoz"] {
             assert!(needs_care(words), "{words}");
+        }
+    }
+
+    #[test]
+    fn what_may_go_on_is_waited_for() {
+        for words in ["telegramni och", "ovozni pasaytir", "xromni yop"] {
+            assert!(is_whole(words), "{words}");
+        }
+        for words in ["telegramni", "azizga", "yozib qo'y", "bugun men seni aytganingdek ovozni pasaytir desam ham"] {
+            assert!(!is_whole(words), "{words}");
         }
     }
 
