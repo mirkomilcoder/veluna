@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { type ApiFormat, chatConnect, chatFreeKey, chatModels, chatOpen, type Config, hasChatKey, logError, setChatKey } from "./config";
+import { type ApiFormat, chatConnect, chatFreeKey, chatModels, type Config, hasChatKey, logError, setChatKey } from "./config";
 import { Card, Fold, Row, Segmented, Select, Toggle } from "./controls";
 import type { Texts } from "./i18n";
 
@@ -16,7 +16,8 @@ const SERVICES: readonly { name: string; url: string; format: ApiFormat }[] = [
 ];
 
 /** Everything about Veluna's mind on one page: whether it has one, whose, and what it may do. */
-export function AiSection({ config, t, onChange, flush, reload }: {
+export function AiSection({ config, t, onChat, onChange, flush, reload }: {
+  onChat: () => void;
   config: Config; t: Texts; onChange: (patch: Partial<Config>) => void; flush: () => Promise<boolean>; reload: () => Promise<void>;
 }) {
   const [keyed, setKeyed] = useState<boolean | null>(null);
@@ -48,7 +49,7 @@ export function AiSection({ config, t, onChange, flush, reload }: {
           <strong>{ready ? t.aiReady : t.aiNone}</strong>
           <span>{ready ? `${service} · ${config.buddyApiModel}` : t.aiNoneHint}</span>
         </span>
-        {ready ? <button type="button" onClick={() => void chatOpen().catch(logError("open chat"))}>{t.aiTry}</button> : null}
+        {ready ? <button type="button" onClick={onChat}>{t.aiTry}</button> : null}
       </section>
       {ready || keyed === null ? null : (
         <Card title={t.chatConnect}>

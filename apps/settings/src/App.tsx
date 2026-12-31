@@ -57,6 +57,7 @@ import {
 import { type Found, findSettings, openFolds, showSetting } from "./find";
 import { type SectionId, SectionIcon } from "./icons";
 import { AiSection } from "./AiSection";
+import { Chat } from "./chat/Chat";
 import { CareSection } from "./CareSection";
 import { SearchSection } from "./SearchSection";
 import { HomeSection } from "./HomeSection";
@@ -82,6 +83,9 @@ export function App() {
   // Keep the animation notice from flashing while the initial system read is pending.
   const animations = windowsPreferences?.animations ?? true;
   const [section, setSection] = useState<SectionId>("home");
+  /** The chat is a page inside the AI's own. */
+  const [chatting, setChatting] = useState(false);
+  const closeChat = useCallback(() => setChatting(false), []);
   const [weatherTarget, setWeatherTarget] = useState(0);
   const [quotesTarget, setQuotesTarget] = useState(false);
   const [typed, setTyped] = useState("");
@@ -180,6 +184,8 @@ export function App() {
     const openSection = (wanted: string | null) => {
       if (!alive) return;
       if (wanted === "search" || wanted === "island" || wanted === "ai") setSection(wanted);
+      if (wanted === "chat") setSection("ai");
+      setChatting(wanted === "chat");
       if (wanted === "menubar" || wanted === "dock") {
         setSection(wanted);
         setQuotesTarget(true);
@@ -497,7 +503,7 @@ export function App() {
             <div className="nav-group" key={title ?? "home"} role="group" aria-label={title ? t[title] : undefined}>
               {title ? <span className="nav-title" aria-hidden="true">{t[title]}</span> : null}
               {sections.map((id) => (
-                <NavItem key={id} section={id} active={section === id} onSelect={() => setSection(id)}>
+                <NavItem key={id} section={id} active={section === id} onSelect={() => { setSection(id); setChatting(false); }}>
                   {sectionTitle(t, id)}
                 </NavItem>
               ))}
@@ -519,7 +525,8 @@ export function App() {
           <SectionIcon section={section} size={30} />
           <span>{sectionTitle(t, section)}<small>{t.sectionAbout[ABOUT.indexOf(section)]}</small></span>
         </header>
-        <div className="content-body" key={section} ref={page}>
+        {chatting && section === "ai" ? <div className="chat-room"><Chat onBack={closeChat} /></div> : null}
+        <div className="content-body" key={section} ref={page} hidden={(chatting && section === "ai") || undefined}>
           {section === "home" ? (
             <HomeSection config={config} texts={t} wallpaper={wallpaper} onChange={update} onAllWallpapers={() => openFound({ section: "appearance", name: t.wallpaperLiving })} />
           ) : section === "appearance" ? (
@@ -1546,7 +1553,7 @@ export function App() {
           ) : section === "care" ? (
             <CareSection config={config} t={t} language={language} onChange={update} />
           ) : section === "ai" ? (
-            <AiSection config={config} t={t} onChange={update} flush={flushSettings} reload={reloadConfig} />
+            <AiSection config={config} t={t} onChat={() => setChatting(true)} onChange={update} flush={flushSettings} reload={reloadConfig} />
           ) : section === "search" ? (
             <>
             <Stage part="search" config={config} wallpaper={stageWallpaper} title={t.search} texts={t} />

@@ -94,6 +94,7 @@ function fixture(section = "menubar", config = {}, save = async () => { }, galle
       }
     },
     "@tauri-apps/api/window": { getCurrentWindow: () => nativeWindow },
+    "@tauri-apps/api/webviewWindow": { getCurrentWebviewWindow: () => nativeWindow },
     "@tauri-apps/api/core": {
       Channel: class { onmessage = () => { }; }, invoke: async (command, args) => {
         switch (command) {

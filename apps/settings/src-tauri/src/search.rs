@@ -305,8 +305,8 @@ pub async fn clear_search_history() -> Result<(), String> {
 /// The section this app was started to show.
 #[tauri::command]
 pub fn initial_section() -> Option<String> {
-    if crate::chat::wants_settings() {
-        return Some("ai".into());
+    if crate::chat::is_wanted() {
+        return Some("chat".into());
     }
     section_from(env::args())
 }

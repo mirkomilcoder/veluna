@@ -416,8 +416,8 @@ fn main() {
     let result = tauri::Builder::default()
         // First, so a second launch exits before doing anything else.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if let Some(point) = chat::point(&args) {
-                chat::show(app, point, &args);
+            if chat::is_asked(&args) {
+                chat::show(app, &args);
                 return;
             }
             let section = search::section_from(args.iter().cloned());
@@ -442,10 +442,10 @@ fn main() {
         .manage(chat::Chat::default())
         .setup(|app| {
             let args: Vec<String> = env::args().collect();
-            // The chat opens alone, without the settings behind it.
-            match chat::point(&args) {
-                Some(point) => chat::show(app.handle(), point, &args),
-                None => show_window(app.handle(), navigation::display_point(&args)),
+            if chat::is_asked(&args) {
+                chat::show(app.handle(), &args);
+            } else {
+                show_window(app.handle(), navigation::display_point(&args));
             }
             Ok(())
         })
@@ -465,12 +465,10 @@ fn main() {
             chat::chat_new,
             chat::set_chat_key,
             chat::chat_free_key,
-            chat::chat_show,
             care_try,
             chat::chat_connect,
             chat::has_chat_key,
             chat::chat_models,
-            chat::chat_settings,
             log_frontend_error,
             navigation::settings_target,
             default_config,

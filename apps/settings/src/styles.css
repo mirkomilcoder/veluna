@@ -380,6 +380,8 @@ summary:focus-visible {
   background-color: var(--text-dim);
 }
 
+.content-body[hidden] { display: none; }
+
 .content-body {
   position: relative;
   flex: 1;

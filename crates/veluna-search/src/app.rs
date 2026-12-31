@@ -1694,20 +1694,16 @@ fn open_settings(window: HWND) {
     hide(window);
 }
 
-/// Hands a question to Veluna's chat, which comes down where the search was.
+/// Hands a question to Veluna's chat, in the settings.
 fn ask(window: HWND, question: &str) {
     hand_over_foreground();
-    let mut area = RECT::default();
-    // SAFETY: Reads the place of our own window.
-    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(window, &mut area) };
-    let (x, y) = ((area.left + area.right) / 2, area.top.max(0));
     let settings = std::env::current_exe()
         .ok()
         .map(|exe| exe.with_file_name("veluna-settings.exe"))
         .filter(|path| path.is_file());
     let started = settings.is_some_and(|settings| {
         std::process::Command::new(settings)
-            .args([format!("--chat={x},{y}"), "--below".into(), format!("--ask={question}")])
+            .args(["--chat".to_owned(), format!("--ask={question}")])
             .spawn()
             .inspect_err(|error| {
                 veluna_shell::log::line(&format!("search: could not ask: {error}"));

@@ -17,7 +17,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State};
 use veluna_config::Config;
 
 /// The user's answer to what the AI asks to do.
@@ -44,7 +44,8 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(fresh, path)
 }
 
-pub const LABEL: &str = "chat";
+/// The settings window: the chat is a page of it.
+pub const LABEL: &str = "main";
 const EVENT: &str = "chat";
 /// Kept from one opening of the window to the next.
 const REMEMBERED: usize = 80;
@@ -158,7 +159,7 @@ fn folder() -> Option<PathBuf> {
 }
 
 fn memory_path() -> Option<PathBuf> {
-    Some(folder()?.join("buddy-chat.json"))
+    Some(folder()?.join("chat.json"))
 }
 
 fn config() -> Config {
@@ -167,8 +168,15 @@ fn config() -> Config {
 
 impl Inner {
     fn load(&mut self) {
-        if !std::mem::replace(&mut self.loaded, true)
-            && let Some(text) = memory_path().and_then(|path| std::fs::read_to_string(path).ok())
+        if std::mem::replace(&mut self.loaded, true) {
+            return;
+        }
+        // What was said with other programs, before Veluna had a mind of its
+        // own, is not its memory.
+        if let Some(old) = folder().map(|folder| folder.join("buddy-chat.json")) {
+            let _ = std::fs::remove_file(old);
+        }
+        if let Some(text) = memory_path().and_then(|path| std::fs::read_to_string(path).ok())
         {
             self.memory = serde_json::from_str(&text).unwrap_or_default();
         }
@@ -677,44 +685,22 @@ impl From<(Problem, String)> for Refusal {
     }
 }
 
-/// Opens the settings at the AI's page.
-#[tauri::command]
-pub async fn chat_settings(app: AppHandle) {
-    WANTED.store(true, Ordering::Release);
-    super::show_window(&app, None);
-    let _ = app.emit("show-section", "ai");
-}
-
-/// The chat, opened from the settings, where the pointer is.
-#[tauri::command]
-pub async fn chat_show(app: AppHandle) {
-    let mut at = windows::Win32::Foundation::POINT::default();
-    // SAFETY: Writes one point.
-    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut at) };
-    show(&app, (at.x, at.y), &["--below".to_owned()]);
-}
-
 static WANTED: AtomicBool = AtomicBool::new(false);
 
-/// Whether the settings are being opened from the chat; asked once.
-pub fn wants_settings() -> bool {
+/// Whether the settings are being opened for the chat; asked once.
+pub fn is_wanted() -> bool {
     WANTED.swap(false, Ordering::AcqRel)
 }
 
-// ---- The window ----
+// ---- The page ----
 
-/// `--chat=x,y`: what it opens at.
-pub fn point(args: &[String]) -> Option<(i32, i32)> {
-    let (x, y) = args
-        .iter()
-        .find_map(|arg| arg.strip_prefix("--chat="))?
-        .split_once(',')?;
-    Some((x.parse().ok()?, y.parse().ok()?))
+/// `--chat`, with or without a place: earlier versions gave one.
+pub fn is_asked(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "--chat" || arg.starts_with("--chat="))
 }
 
-/// Opens the chat at a point; pressed again without files, closes it.
-pub fn show(app: &AppHandle, (x, y): (i32, i32), args: &[String]) {
-    const SIZE: (f64, f64) = (392.0, 560.0);
+/// Opens the settings at the chat, with what was passed on to it.
+pub fn show(app: &AppHandle, args: &[String]) {
     let files: Vec<PathBuf> = args
         .iter()
         .filter_map(|arg| arg.strip_prefix("--file="))
@@ -725,78 +711,22 @@ pub fn show(app: &AppHandle, (x, y): (i32, i32), args: &[String]) {
         .find_map(|arg| arg.strip_prefix("--ask="))
         .map(|text| text.trim().chars().take(4000).collect::<String>())
         .filter(|text| !text.is_empty());
-    // Under what called it, not over it.
-    let below = args.iter().any(|arg| arg == "--below");
-    if let Some(window) = app.get_webview_window(LABEL) {
-        if let Some(question) = question {
-            let _ = app.emit_to(LABEL, "chat-question", question);
-            let _ = window.show();
-            let _ = window.set_focus();
-            return;
-        }
-        if files.is_empty() && window.is_visible().unwrap_or(false) {
-            let _ = window.close();
-            return;
-        }
-        let _ = app.emit_to(LABEL, "chat-files", files);
-        let _ = window.show();
-        let _ = window.set_focus();
-        return;
-    }
+    let there = app.get_webview_window(LABEL).is_some();
     {
         let chat = app.state::<Chat>();
         let mut inner = chat.locked();
-        inner.files = files;
-        inner.question = question;
-    }
-    let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("chat.html".into()))
-        .title("Veluna")
-        .inner_size(SIZE.0, SIZE.1)
-        .min_inner_size(320.0, 380.0)
-        .decorations(false)
-        .transparent(true)
-        .shadow(true)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false)
-        .effects(
-            tauri::window::EffectsBuilder::new()
-                .effect(tauri::window::Effect::Acrylic)
-                .build(),
-        )
-        .build();
-    let window = match built {
-        Ok(window) => window,
-        Err(error) => {
-            veluna_shell::log::line(&format!("chat: {error}"));
-            return;
-        }
-    };
-    if let Some(monitor) =
-        veluna_shell::system::monitor_at(windows::Win32::Foundation::POINT { x, y })
-    {
-        // Twice: the first move may change the scale, and so the size.
-        for _ in 0..2 {
-            let Ok(size) = window.outer_size() else {
-                break;
-            };
-            let (width, height) = (size.width as i32, size.height as i32);
-            let left = (x - width / 2)
-                .min(monitor.work_right - width - 8)
-                .max(monitor.work_left + 8);
-            let top = if below {
-                y.clamp(
-                    monitor.work_top + 8,
-                    (monitor.work_bottom - height - 8).max(monitor.work_top + 8),
-                )
-            } else {
-                (y - height - 8).max(monitor.work_top + 8)
-            };
-            let _ = window.set_position(tauri::PhysicalPosition::new(left, top));
+        inner.files.extend(files);
+        if question.is_some() {
+            inner.question = question;
         }
     }
-    let _ = window.show();
-    let _ = window.set_focus();
+    WANTED.store(!there, Ordering::Release);
+    super::show_window(app, None);
+    if there {
+        let _ = app.emit("show-section", "chat");
+        // Already on the chat, it looks for the question by itself.
+        let _ = app.emit("chat-called", ());
+    }
 }
 
 /// The window closed: a process that waits for nobody ends with it.
@@ -823,10 +753,9 @@ mod tests {
     }
 
     #[test]
-    fn the_chat_opens_where_it_was_called() {
+    fn the_chat_is_asked_for_with_and_without_a_place() {
         let args = |text: &str| vec!["veluna-settings.exe".to_owned(), text.to_owned()];
-        assert_eq!(point(&args("--chat=-1200,640")), Some((-1200, 640)));
-        assert_eq!(point(&args("--chat=12")), None);
-        assert_eq!(point(&args("--section")), None);
+        assert!(is_asked(&args("--chat")) && is_asked(&args("--chat=-1200,640")));
+        assert!(!is_asked(&args("--section")) && !is_asked(&args("--chatter")));
     }
 }

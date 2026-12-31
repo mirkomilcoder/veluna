@@ -13,10 +13,7 @@ interface Opened {
   lines: { role: "user" | "assistant"; text: string }[];
   files: string[];
   question: string | null;
-  folder: string;
   busy: boolean;
-  claude: boolean;
-  codex: boolean;
   api: boolean;
 }
 
@@ -27,7 +24,8 @@ const barrier = (why: unknown, t: Texts): string => ({
 }[why as string as Exclude<Barrier, "text" | "failed">] ?? t.chatFailed);
 const fileName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
-export function Chat() {
+/** The chat, a page of the settings: `onBack` goes to the AI's own page. */
+export function Chat({ onBack }: { onBack: () => void }) {
   const [state, act] = useReducer(change, start);
   const [config, setConfig] = useState<Config | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -69,7 +67,8 @@ export function Chat() {
         window.setTimeout(() => alive && setGlad(false), 2600);
       }
     });
-    const fed = listen<string[]>("chat-files", ({ payload }) => addFiles(payload));
+    // The search passed on a question while the chat was already open.
+    const fed = listen("chat-called", () => void read().catch(logError("chat question")));
     const dropped = getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
       setDropping(payload.type === "enter" || payload.type === "over");
       if (payload.type === "drop") addFiles(payload.paths);
@@ -77,7 +76,7 @@ export function Chat() {
     read().then((chat) => alive && act({ type: "load", lines: chat.lines, busy: chat.busy }))
       .catch(logError("chat"));
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.isComposing) void getCurrentWebviewWindow().close();
+      if (event.key === "Escape" && !event.isComposing) onBack();
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -85,9 +84,8 @@ export function Chat() {
       window.removeEventListener("keydown", onKey);
       for (const stop of [told, fed, dropped]) stop.then((unlisten) => unlisten()).catch(() => { });
     };
-  }, [addFiles, read]);
+  }, [addFiles, onBack, read]);
 
-  useEffect(() => { document.documentElement.lang = language; document.documentElement.dir = language === "ar" || language === "fa" ? "rtl" : "ltr"; }, [language]);
   useLayoutEffect(() => {
     if (follow.current && page.current) page.current.scrollTop = page.current.scrollHeight;
   }, [state]);
@@ -114,16 +112,6 @@ export function Chat() {
     asked(opened.question, opened);
     setOpened({ ...opened, question: null });
   }, [opened, config, asked]);
-
-  useEffect(() => {
-    const passed = listen<string>("chat-question", ({ payload }) => {
-      Promise.all([loadConfig(), invoke<Opened>("chat_open")]).then(([settings, chat]) => {
-        setConfig(settings);
-        setOpened({ ...chat, question: payload });
-      }).catch(logError("chat question"));
-    });
-    return () => { passed.then((unlisten) => unlisten()).catch(() => { }); };
-  }, []);
 
   /** Connected: what waited is asked now. */
   const connected = useCallback(() => {
@@ -164,20 +152,16 @@ export function Chat() {
     field.current?.focus();
   }, []);
 
-  const settings = useCallback(() => void invoke("chat_settings").catch(logError("chat settings")), []);
-
   const mood: Mood = state.asks.length > 0 ? "asking" : state.busy ? "thinking"
     : state.messages.at(-1)?.failed ? "sorry" : glad ? "happy" : "calm";
 
   return (
     <main className="chat" data-dropping={dropping || undefined}>
-      <header data-tauri-drag-region>
+      <header>
+        <Button label={t.close} path="m14 6-6 6 6 6" onClick={onBack} />
         <i className="orb" data-mood={mood} aria-hidden="true" />
-        <strong className="with">Veluna AI</strong>
+        <strong>{config?.buddyApiModel}</strong>
         <Button label={t.chatNew} path="M12 6v12M6 12h12" onClick={fresh} />
-        <Button label={t.chatSettings} onClick={settings}
-          path="M5 8h8m4 0h2M5 16h2m4 0h8M15 6v4M9 14v4" />
-        <Button label={t.close} path="m7 7 10 10M17 7 7 17" onClick={() => void getCurrentWebviewWindow().close()} />
       </header>
 
       <div className="page" ref={page} onScroll={({ currentTarget: at }) => {
@@ -192,7 +176,7 @@ export function Chat() {
           </div>
         ) : state.messages.map((message, at) => (
           <Bubble key={at} message={message} t={t}
-            typing={state.busy && at === state.messages.length - 1} last={at === state.messages.length - 1} onSettings={settings} />
+            typing={state.busy && at === state.messages.length - 1} last={at === state.messages.length - 1} onSettings={onBack} />
         ))}
       </div>
 
