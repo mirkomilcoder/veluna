@@ -264,7 +264,11 @@ impl LiveIsland {
                 inside.boxed((at, at, dot, dot), dot / 2.0, white(255), None)?;
             }
         }
-        let name = pen.text(strings::island(word), 11.5, on, room - 2.0)?;
+        // A long name is a little smaller, never cut.
+        let name = strings::island(word);
+        let wide = pen.gfx.text_width(name, 1.0, 11.5)? * 1.05;
+        let size = (11.5 * (room - 4.0) / wide).clamp(9.0, 11.5);
+        let name = pen.text(name, size, on, room)?;
         let name = pen.put(&name, middle - name.width / 2.0, px(283.0))?;
         name.SetOpacity(if on { 1.0 } else { 0.76 })?;
         Ok(())

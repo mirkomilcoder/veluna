@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { type BuddyChat, type Config, loadConfig, logError, pickFolder, saveConfig } from "../config";
+import { type BuddyChat, type Config, loadConfig, logError, saveConfig } from "../config";
 import { type Texts, resolveLanguage, textsFor } from "../i18n";
 import { Markdown, plain } from "./markdown";
 import type { Mood } from "./Robot";
@@ -45,7 +45,8 @@ export function Chat() {
   const follow = useRef(true);
   const language = resolveLanguage(config?.language ?? "auto", navigator.language);
   const t = textsFor(language);
-  const who = config?.buddyChat ?? "claude";
+  /** Veluna has a mind of its own; no other program's window is needed for it. */
+  const who: BuddyChat = "api";
 
   const addFiles = useCallback((added: string[]) => {
     if (added.length > 0) setFiles((now) => [...now, ...added.filter((file) => !now.includes(file))].slice(0, 8));
@@ -53,7 +54,9 @@ export function Chat() {
   }, []);
 
   const read = useCallback(async () => {
-    const [settings, chat] = await Promise.all([loadConfig(), invoke<Opened>("chat_open")]);
+    let settings = await loadConfig();
+    if (settings.buddyChat !== "api") settings = await saveConfig({ buddyChat: "api" });
+    const chat = await invoke<Opened>("chat_open");
     setConfig(settings);
     setOpened(chat);
     addFiles(chat.files);
@@ -98,28 +101,20 @@ export function Chat() {
   }, [draft]);
 
   /** What the search passed on, asked by itself; without any AI it waits. */
-  const asked = useCallback((question: string, chat: Opened, settings: Config | null) => {
-    const wanted = settings?.buddyChat ?? "claude";
-    const able = (["api", "claude", "codex"] as const).filter((one) => chat[one]);
-    if (able.length === 0) {
+  const asked = useCallback((question: string, chat: Opened) => {
+    if (!chat.api) {
       setWaiting(question);
       return;
     }
-    const ask = () => {
-      follow.current = true;
-      act({ type: "sent", text: question });
-      invoke("chat_send", { text: question, files: [] }).catch((error) =>
-        act({ type: "failed", problem: "other", detail: String(error) }));
-    };
-    if (chat[wanted]) return ask();
-    // The one chosen is not on this PC: one that is answers instead.
-    setConfig((now) => now && { ...now, buddyChat: able[0] });
-    saveConfig({ buddyChat: able[0] }).then(ask).catch(logError("chat with"));
+    follow.current = true;
+    act({ type: "sent", text: question });
+    invoke("chat_send", { text: question, files: [] }).catch((error) =>
+      act({ type: "failed", problem: "other", detail: String(error) }));
   }, []);
 
   useEffect(() => {
     if (!opened?.question || !config) return;
-    asked(opened.question, opened, config);
+    asked(opened.question, opened);
     setOpened({ ...opened, question: null });
   }, [opened, config, asked]);
 
@@ -172,20 +167,7 @@ export function Chat() {
     field.current?.focus();
   }, []);
 
-  const turnTo = useCallback((buddyChat: BuddyChat) => {
-    if (state.busy) return;
-    setConfig((now) => now && { ...now, buddyChat });
-    saveConfig({ buddyChat }).then(read).catch(logError("chat with"));
-  }, [read, state.busy]);
-
   const settings = useCallback(() => void invoke("chat_settings").catch(logError("chat settings")), []);
-  const chooseFolder = useCallback(() => {
-    pickFolder(opened?.folder ?? null).then(async (folder) => {
-      if (!folder) return;
-      await invoke("chat_folder", { folder });
-      await read();
-    }).catch(logError("chat folder"));
-  }, [opened?.folder, read]);
 
   const mood: Mood = state.asks.length > 0 ? "asking" : state.busy ? "thinking"
     : state.messages.at(-1)?.failed ? "sorry" : glad ? "happy" : "calm";
@@ -194,12 +176,7 @@ export function Chat() {
     <main className="chat" data-dropping={dropping || undefined}>
       <header data-tauri-drag-region>
         <i className="orb" data-mood={mood} aria-hidden="true" />
-        <div className="with" role="radiogroup" aria-label={t.buddyChat}>
-          {(["claude", "codex", "api"] as const).map((one) => (
-            <button key={one} type="button" role="radio" aria-checked={who === one} disabled={state.busy}
-              data-off={(opened && !opened[one]) || undefined} onClick={() => turnTo(one)}>{NAMES[one]}</button>
-          ))}
-        </div>
+        <strong className="with">Veluna AI</strong>
         <Button label={t.chatNew} path="M12 6v12M6 12h12" onClick={fresh} />
         <Button label={t.chatSettings} onClick={settings}
           path="M5 8h8m4 0h2M5 16h2m4 0h8M15 6v4M9 14v4" />
@@ -209,7 +186,7 @@ export function Chat() {
       <div className="page" ref={page} onScroll={({ currentTarget: at }) => {
         follow.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40;
       }}>
-        {opened && !opened.claude && !opened.codex && !opened.api ? (
+        {opened && !opened.api ? (
           <Connect t={t} question={waiting} onDone={connected} />
         ) : state.messages.length === 0 ? (
           <div className="hello">
@@ -261,12 +238,6 @@ export function Chat() {
             </button>
           )}
         </div>
-        {who !== "api" && opened ? (
-          <button type="button" className="folder" title={`${t.chatFolder}: ${opened.folder}`} disabled={state.busy} onClick={chooseFolder}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5a2 2 0 0 1 2-2h3.4l2 2.2H18a2 2 0 0 1 2 2v6.8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" /></svg>
-            <span>{fileName(opened.folder)}</span>
-          </button>
-        ) : null}
       </footer>
     </main>
   );

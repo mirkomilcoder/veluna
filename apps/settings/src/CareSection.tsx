@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Card, Row, Segmented, Select, SubRow, Toggle, VisualChoices } from "./controls";
-import { type ActivityDay, activityDays, activityForget, askWho, type Config, type Guardian, logError } from "./config";
+import { type ActivityDay, activityDays, activityForget, askWho, careTry, type Config, type Guardian, logError } from "./config";
 import type { Texts } from "./i18n";
 
 const EVERY = [30, 45, 60, 90] as const;
@@ -126,6 +126,9 @@ export function CareSection({ config, t, language, onChange }: {
             </span>
           </div>
         ) : null}
+        <SubRow label={t.careTry} hint={t.careTryHint} open={mode !== "off"}>
+          <button type="button" className="push" onClick={() => void careTry().catch(logError("care"))}>{t.careTryNow}</button>
+        </SubRow>
         <SubRow label={t.careEvery} open={mode !== "off"}>
           <Segmented<string> label={t.careEvery} value={String(config.guardianEvery ?? 60)}
             options={EVERY.map((minutes) => ({ value: String(minutes), label: lasting(minutes, language) }))}

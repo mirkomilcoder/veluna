@@ -303,6 +303,19 @@ impl App {
         }
     }
 
+    /// What it says when a pause is due, said now.
+    pub(super) fn care_try(&mut self) -> Result<()> {
+        let (clock, _) = activity::now();
+        let night = is_night(clock, self.config.guardian_night);
+        let (title, line) = self.next_word(Pool::at(clock, night));
+        self.ask(
+            Care::new(Subject::Advice(Reason::Long), title.to_owned(), line.to_owned(), 16)
+                .answer(Answer::Yes, word(Word::Pause))
+                .answer(Answer::Later, word(Word::Later)),
+        )?;
+        Ok(())
+    }
+
     fn rules(&self) -> Rules {
         Rules {
             full: self.config.guardian == Guardian::Full,

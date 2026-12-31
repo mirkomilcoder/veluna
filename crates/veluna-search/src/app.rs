@@ -186,6 +186,8 @@ struct App {
     tiles: Option<tiles::Style>,
     /// The Dock's icons are of the living wallpaper's glass, and so are these.
     living: bool,
+    /// Asked from the island: it opens right under it.
+    under_island: bool,
     strings: &'static Strings,
     config_path: PathBuf,
     /// When the settings file was last changed, as of reading it.
@@ -407,6 +409,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         appearance,
         tiles,
         living,
+        under_island: false,
         strings,
         hidden: Hidden::load(config_path.with_file_name("launchpad-hidden.txt")),
         config_path,
@@ -1043,7 +1046,12 @@ impl App {
         }
         let screen_width = (work.right - work.left) as f32 / self.scale;
         self.look.width = self.look.width.min(screen_width - 16.0);
-        let top = work.top + (work.bottom - work.top) * self.config.position as i32 / 100;
+        let top = if self.under_island && !launcher {
+            // Right under the island it was asked from, as if out of it.
+            work.top + (10.0 * self.scale) as i32
+        } else {
+            work.top + (work.bottom - work.top) * self.config.position as i32 / 100
+        };
         // Show no more than fits between here and the bottom of the screen.
         let room = (work.bottom - top) as f32 / self.scale - 12.0;
         let height = |rows, headers| render::fixed_height(rows, headers, &self.look);
@@ -1809,10 +1817,14 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
         WM_HOTKEY | search_link::HOTKEY => {
             let open =
                 unsafe { IsWindowVisible(window).as_bool() && GetForegroundWindow() == window };
+            with_app(|app| app.under_island = false)?;
             if open { Action::Hide } else { Action::Show }
         }
         // Requests from the dock and from Settings.
-        search_link::SHOW => Action::Show,
+        search_link::SHOW => {
+            with_app(|app| app.under_island = wparam.0 == 1)?;
+            Action::Show
+        }
         search_link::SHOW_LAUNCHPAD => {
             // SAFETY: A query on our own window.
             let visible = unsafe { IsWindowVisible(window).as_bool() };

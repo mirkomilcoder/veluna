@@ -7,7 +7,7 @@
 
 import type { ReactNode } from "react";
 
-export type SectionId = "home" | "appearance" | "dock" | "windows" | "menubar" | "island" | "care" | "buddy" | "search" | "system";
+export type SectionId = "home" | "appearance" | "dock" | "windows" | "menubar" | "island" | "care" | "ai" | "buddy" | "search" | "system";
 
 export const VELUNA_MARK = <>
   <path opacity=".86" d="M756 377C850 285 930 190 1000 122C1060 65 1120 36 1195 36C1270 36 1330 60 1392 94C1310 130 1250 230 1180 312C1120 385 1040 438 945 438C870 438 810 405 756 377z" />
@@ -57,6 +57,13 @@ const GLYPHS: Record<SectionId, ReactNode> = {
     <>
       <rect x="4" y="5" width="16" height="14" rx="2" fill="#fff" opacity="0.55" />
       <path d="M7 5h10v1.6a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3z" fill="#fff" />
+    </>
+  ),
+  // A spark of thought, and a smaller one.
+  ai: (
+    <>
+      <path d="M10.500 5.200c.7 4 1.900 5.200 5.900 5.900-4 .7-5.200 1.900-5.900 5.900-.7-4-1.900-5.200-5.900-5.900 4-.7 5.200-1.900 5.900-5.900z" fill="#fff" />
+      <path d="M17.300 14.400c.3 1.800.9 2.400 2.700 2.700-1.800.3-2.400.9-2.700 2.700-.3-1.800-.9-2.400-2.700-2.700 1.800-.3 2.400-.9 2.700-2.700z" fill="#fff" opacity="0.6" />
     </>
   ),
   // A shield with a heart in it.

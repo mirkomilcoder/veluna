@@ -39,6 +39,21 @@ fn window() -> Option<HWND> {
     unsafe { FindWindowW(SEARCH_WINDOW_CLASS, PCWSTR::null()).ok() }
 }
 
+/// Whether the search window, or the launcher, is on screen now.
+#[must_use]
+pub fn is_shown() -> bool {
+    // SAFETY: Reads a state; a window that is gone is not visible.
+    window().is_some_and(|window| {
+        unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(window) }.as_bool()
+    })
+}
+
+/// Opens the search window right under the island that was pressed.
+#[must_use]
+pub fn show_under_island() -> bool {
+    open_with(SHOW, 1)
+}
+
 #[must_use]
 pub fn is_running() -> bool {
     window().is_some()
@@ -64,6 +79,10 @@ pub fn show_launchpad() -> bool {
 }
 
 fn open(message: u32) -> bool {
+    open_with(message, 0)
+}
+
+fn open_with(message: u32, from: usize) -> bool {
     let Some(window) = window() else {
         return false;
     };
@@ -73,8 +92,8 @@ fn open(message: u32) -> bool {
     unsafe {
         GetWindowThreadProcessId(window, Some(&mut process));
         let _ = AllowSetForegroundWindow(process);
+        PostMessageW(Some(window), message, WPARAM(from), LPARAM(0)).is_ok()
     }
-    post(message)
 }
 
 /// Asks the search process to apply the saved settings, without waiting.

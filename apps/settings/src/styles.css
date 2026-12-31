@@ -202,9 +202,30 @@ summary:focus-visible {
 }
 
 /* Look and Dock, the bar and what lives in it, the computer itself. */
-.nav-item[data-group] {
-  margin-top: 10px;
+.nav-group { display: grid; gap: 2px; }
+.nav-group + .nav-group { margin-top: 12px; }
+.nav-title { padding: 0 10px 3px; font-size: 11px; font-weight: 600; color: var(--text-dim); }
+.content-title small { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 450; letter-spacing: 0; color: var(--text-dim); }
+
+.ai-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 14px;
+  padding: 24px;
+  border-radius: 22px;
+  color: #fff;
+  background:
+    radial-gradient(90% 150% at 4% 0%, rgba(116, 138, 255, 0.55), transparent 70%),
+    radial-gradient(80% 150% at 100% 0%, rgba(198, 140, 255, 0.34), transparent 70%),
+    #0a0c1a;
 }
+.ai-hero .care-ball { flex: none; width: 58px; box-shadow: 0 0 40px rgba(150, 165, 255, 0.6); animation: care-breathe 5s ease-in-out infinite; }
+.ai-hero:not([data-ready]) .care-ball { filter: saturate(0.35) brightness(0.8); animation: none; }
+.ai-hero > span { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.ai-hero strong { font-size: 20px; font-weight: 680; letter-spacing: -0.015em; }
+.ai-hero > span > span { font-size: 13px; opacity: 0.74; overflow-wrap: anywhere; }
+.ai-hero button { flex: none; height: 36px; padding: 0 18px; border-radius: 18px; background: rgba(255, 255, 255, 0.92); color: #10132a; font-weight: 650; }
 
 /* Finds any setting by its name. */
 .find {

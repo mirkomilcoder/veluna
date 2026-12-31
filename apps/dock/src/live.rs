@@ -662,6 +662,11 @@ impl LiveIsland {
         Ok(())
     }
 
+    /// Something else was opened: the card makes room.
+    pub fn close_card(&mut self, gfx: &Gfx) -> Result<()> {
+        if self.scene == Scene::Card { self.rest(gfx) } else { Ok(()) }
+    }
+
     /// The language changed: what it says now is said in the new one.
     pub fn redraw(&mut self, gfx: &Gfx) -> Result<()> {
         if self.scene == Scene::Hidden { Ok(()) } else { self.draw(gfx, false) }
@@ -1005,7 +1010,8 @@ impl LiveIsland {
             }
             Event::Timer(OPEN) => {
                 self.stop(OPEN);
-                if self.scene == (Scene::Idle { hovered: true }) {
+                // Not over the search that has just come out from under it.
+                if self.scene == (Scene::Idle { hovered: true }) && !veluna_shell::search_link::is_shown() {
                     self.show(gfx, Scene::Card)?;
                 }
             }

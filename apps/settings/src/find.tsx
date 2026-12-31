@@ -36,8 +36,9 @@ export const NAMES: Record<SectionId, readonly Name[]> = {
     "menuBarUsageSpacing", "menuBarUsageInnerSpacing",
   ],
   care: ["careMode", "careEvery", "careNight", "careApps", "careLeaving", "careReopen"],
+  ai: ["chatConnect", "buddyHands", "aiOther", "buddyApiService", "buddyApiKey", "buddyApiModel"],
   buddy: [
-    "buddy", "buddyWeight", "buddyConnect", "buddyChat", "buddyHelps", "buddyFocusGuard", "buddyCleanLinks",
+    "buddy", "buddyWeight", "buddyConnect", "buddyHelps", "buddyFocusGuard", "buddyCleanLinks",
     "buddyWelcomeBack",
   ],
   search: [

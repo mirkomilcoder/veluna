@@ -133,11 +133,11 @@ pub enum BuddySize {
 #[serde(rename_all = "lowercase")]
 pub enum BuddyChat {
     Codex,
+    Claude,
     /// A service of the user's own, by its address and key.
-    Api,
     #[default]
     #[serde(other)]
-    Claude,
+    Api,
 }
 
 /// How a service of the user's own is spoken to.

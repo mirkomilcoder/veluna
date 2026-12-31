@@ -417,6 +417,13 @@ export const pickMenuIcon = (current: string | null, images: string) =>
   invoke<string | null>("pick_menu_icon", { current, images });
 export const menuIconPreview = (path: string) => invoke<string | null>("menu_icon_preview", { path });
 /** Version, Windows build, displays and settings without location or user name. */
+/** Google's page where a free key is made, and connecting with it. */
+export const chatFreeKey = () => invoke<void>("chat_free_key");
+export const chatConnect = (key: string) => invoke<void>("chat_connect", { key });
+export const chatOpen = () => invoke<void>("chat_show");
+/** The island says a kind word now, to see what it is like. */
+export const careTry = () => invoke<void>("care_try");
+
 /** Mirrors `Day` of crates/veluna-shell/src/activity.rs. */
 export interface ActivityDay {
   day: number;

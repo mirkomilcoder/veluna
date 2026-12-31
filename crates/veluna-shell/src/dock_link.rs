@@ -21,6 +21,8 @@ pub const UPDATE_LOOK: usize = 1;
 pub const UPDATE_INSTALL: usize = 2;
 /// The dock's own word to itself: a new version waits to be offered.
 pub const UPDATE_READY: usize = 3;
+/// Settings wants to see what the guardian says and how.
+pub const CARE_TRY: usize = 4;
 /// A direct selection in Settings requests a finite preview after reloading.
 pub const PREVIEW_MASCOT: usize = 1;
 /// `true` if a dock is running in this session.

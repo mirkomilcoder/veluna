@@ -78,6 +78,13 @@ pub fn open() {
     }
 }
 
+/// The island's question: the search comes out from under it.
+pub fn open_under_island() {
+    if !(ENABLED.load(Ordering::Relaxed) && search_link::show_under_island()) {
+        open();
+    }
+}
+
 fn start() {
     // A second copy started meanwhile leaves the first in charge.
     let started = env::current_exe().and_then(|exe| {

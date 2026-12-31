@@ -56,6 +56,7 @@ import {
 } from "./visuals";
 import { type Found, findSettings, openFolds, showSetting } from "./find";
 import { type SectionId, SectionIcon } from "./icons";
+import { AiSection } from "./AiSection";
 import { BuddySection } from "./BuddySection";
 import { CareSection } from "./CareSection";
 import { SearchSection } from "./SearchSection";
@@ -131,6 +132,12 @@ export function App() {
     return writes.current;
   }, []);
 
+  /** After something else wrote the settings. */
+  const reloadConfig = useCallback(async () => {
+    await flushSettings();
+    setConfig(await loadConfig());
+  }, [flushSettings]);
+
   useEffect(() => {
     let alive = true;
     let focusRead = 0;
@@ -173,7 +180,7 @@ export function App() {
     // bar or the Dock page, at the phrases.
     const openSection = (wanted: string | null) => {
       if (!alive) return;
-      if (wanted === "search" || wanted === "island" || wanted === "buddy") setSection(wanted);
+      if (wanted === "search" || wanted === "island" || wanted === "buddy" || wanted === "ai") setSection(wanted);
       if (wanted === "menubar" || wanted === "dock") {
         setSection(wanted);
         setQuotesTarget(true);
@@ -487,15 +494,15 @@ export function App() {
                 <span>{result.name}<small>{sectionTitle(t, result.section)}</small></span>
               </button>
             )) : <p className="find-none">{t.settingsFindNone}</p>
-          ) : SECTIONS.map((id) => (
-            <NavItem
-              key={id}
-              section={id}
-              active={section === id}
-              onSelect={() => setSection(id)}
-            >
-              {sectionTitle(t, id)}
-            </NavItem>
+          ) : GROUPS.map(({ title, sections }) => (
+            <div className="nav-group" key={title ?? "home"} role="group" aria-label={title ? t[title] : undefined}>
+              {title ? <span className="nav-title" aria-hidden="true">{t[title]}</span> : null}
+              {sections.map((id) => (
+                <NavItem key={id} section={id} active={section === id} onSelect={() => setSection(id)}>
+                  {sectionTitle(t, id)}
+                </NavItem>
+              ))}
+            </div>
           ))}
         </nav>
         <footer className="sidebar-footer">
@@ -511,7 +518,7 @@ export function App() {
       <main className="content">
         <header className="content-title" data-tauri-drag-region>
           <SectionIcon section={section} size={30} />
-          <span>{sectionTitle(t, section)}</span>
+          <span>{sectionTitle(t, section)}<small>{t.sectionAbout[ABOUT.indexOf(section)]}</small></span>
         </header>
         <div className="content-body" key={section} ref={page}>
           {section === "home" ? (
@@ -1540,7 +1547,9 @@ export function App() {
           ) : section === "care" ? (
             <CareSection config={config} t={t} language={language} onChange={update} />
           ) : section === "buddy" ? (
-            <BuddySection config={config} t={t} onChange={update} flush={flushSettings} />
+            <BuddySection config={config} t={t} onChange={update} />
+          ) : section === "ai" ? (
+            <AiSection config={config} t={t} onChange={update} flush={flushSettings} reload={reloadConfig} />
           ) : section === "search" ? (
             <>
             <Stage part="search" config={config} wallpaper={stageWallpaper} title={t.search} texts={t} />
@@ -1672,7 +1681,16 @@ export function App() {
   );
 }
 
-const SECTIONS: readonly SectionId[] = ["home", "appearance", "dock", "windows", "menubar", "island", "care", "buddy", "search", "system"];
+/** The order of `sectionAbout`. */
+const ABOUT: readonly SectionId[] = ["home", "ai", "care", "buddy", "appearance", "dock", "menubar", "island", "windows", "search", "system"];
+
+/** The pages by what they are about: Veluna itself, what is on the screen, and the PC. */
+const GROUPS: readonly { title: "navVeluna" | "navScreen" | "navWork" | null; sections: readonly SectionId[] }[] = [
+  { title: null, sections: ["home"] },
+  { title: "navVeluna", sections: ["ai", "care", "buddy"] },
+  { title: "navScreen", sections: ["appearance", "dock", "menubar", "island", "windows"] },
+  { title: "navWork", sections: ["search", "system"] },
+];
 
 const ICON_PROBLEMS: readonly IconProblem[] = ["format", "size", "square", "dimensions", "save"];
 /** What each refusal says. */
@@ -1762,6 +1780,8 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.island;
     case "care":
       return t.care;
+    case "ai":
+      return t.ai;
     case "buddy":
       return t.buddy;
     case "search":
@@ -1783,7 +1803,6 @@ function NavItem({ section, active, onSelect, children }: NavItemProps) {
     <button
       type="button"
       className="nav-item"
-      data-group={section === "menubar" || section === "system" || undefined}
       aria-current={active ? "page" : undefined}
       onClick={onSelect}
     >

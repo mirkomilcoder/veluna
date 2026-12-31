@@ -1142,6 +1142,12 @@ impl App {
     pub(super) fn on_foreground_changed(&mut self) -> Result<()> {
         self.close_preview();
         let foreground = tracker::foreground_window();
+        if veluna_shell::search_link::is_shown() {
+            let gfx = self.gfx.clone();
+            if let Some(live) = &mut self.live {
+                live.close_card(&gfx)?;
+            }
+        }
         let identity_changed = self.tracker.refresh_browser(foreground);
         self.flights.retain_mut(|flight| flight.is_current(foreground));
         if identity_changed {

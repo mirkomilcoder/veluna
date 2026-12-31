@@ -1419,6 +1419,7 @@ pub(super) unsafe extern "system" fn wndproc(
             // The island is brought up to date after every event.
             veluna_shell::dock_link::UPDATE_READY => with_app("update", |_| Ok(())),
             veluna_shell::dock_link::UPDATE_INSTALL => crate::update::install(),
+            veluna_shell::dock_link::CARE_TRY => with_app("guardian", App::care_try),
             _ => {}
         },
         _ if CONFIG_CHANGED.get() == Some(&msg) => {

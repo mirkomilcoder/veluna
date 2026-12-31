@@ -196,6 +196,12 @@ fn activity_forget() -> Result<(), String> {
     veluna_shell::activity::Log::forget().map_err(|error| error.to_string())
 }
 
+/// The island says a kind word now, so that one sees what it is like.
+#[tauri::command]
+fn care_try() -> Result<(), String> {
+    dock_link::ask_update(dock_link::CARE_TRY).then_some(()).ok_or_else(|| "no dock".to_owned())
+}
+
 /// Windows asks who is there: a face, a finger or the PIN. `None` when this PC
 /// has none of them.
 #[tauri::command]
@@ -455,6 +461,8 @@ fn main() {
             chat::chat_folder,
             chat::set_chat_key,
             chat::chat_free_key,
+            chat::chat_show,
+            care_try,
             chat::chat_connect,
             chat::has_chat_key,
             chat::chat_models,

@@ -812,7 +812,16 @@ pub async fn chat_programs() -> (bool, bool) {
 pub async fn chat_settings(app: AppHandle) {
     WANTED.store(true, Ordering::Release);
     super::show_window(&app, None);
-    let _ = app.emit("show-section", "buddy");
+    let _ = app.emit("show-section", "ai");
+}
+
+/// The chat, opened from the settings, where the pointer is.
+#[tauri::command]
+pub async fn chat_show(app: AppHandle) {
+    let mut at = windows::Win32::Foundation::POINT::default();
+    // SAFETY: Writes one point.
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut at) };
+    show(&app, (at.x, at.y), &["--below".to_owned()]);
 }
 
 static WANTED: AtomicBool = AtomicBool::new(false);

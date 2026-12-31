@@ -809,7 +809,7 @@ impl Default for Config {
             buddy_focus_guard: true,
             buddy_clean_links: true,
             buddy_welcome_back: true,
-            buddy_chat: BuddyChat::Claude,
+            buddy_chat: BuddyChat::Api,
             buddy_api_format: ApiFormat::Openai,
             buddy_api_url: String::new(),
             buddy_api_model: String::new(),

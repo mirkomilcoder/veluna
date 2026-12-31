@@ -233,7 +233,7 @@ test("a pending desktop preview cannot overwrite a new wallpaper chosen in Setti
 });
 
 test("each section renders only its own controls, in every language and visibility state", () => {
-  const markers = { home: "homeWinKeyHint", appearance: "themeHint", dock: "dockEdgeGap", windows: "genie", menubar: "menuBarShow", island: "islandShow", buddy: "buddyHint", search: "searchEnabledHint", system: "autostart" };
+  const markers = { home: "homeWinKeyHint", appearance: "themeHint", dock: "dockEdgeGap", windows: "genie", menubar: "menuBarShow", island: "islandShow", buddy: "buddyHint", ai: "aiMay", care: "careMode", search: "searchEnabledHint", system: "autostart" };
   for (const language of Object.keys(texts)) for (const menuBar of [true, false]) {
     for (const section of Object.keys(markers)) {
       const view = fixture(section, { language, menuBar });

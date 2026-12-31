@@ -94,7 +94,7 @@ impl App {
             Outcome::Stay => {}
             Outcome::Gone => self.live = None,
             Outcome::Install => crate::update::install(),
-            Outcome::Ask => crate::search_worker::open(),
+            Outcome::Ask => crate::search_worker::open_under_island(),
             Outcome::Open(target) => crate::live::news::open(target),
             Outcome::Care(subject, answer, picked) => {
                 self.care_answered(subject, answer, &picked)?;
