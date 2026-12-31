@@ -106,6 +106,9 @@ impl LiveIsland {
 
 impl Drop for LiveIsland {
     fn drop(&mut self) {
+        if self.muted {
+            let _ = veluna_shell::status::set_microphone(true);
+        }
         // Whoever asked for it can no longer see it or take it back.
         if arrange::awake() {
             arrange::stay_awake(false);

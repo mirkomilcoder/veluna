@@ -168,6 +168,16 @@ fn tour() -> Result<()> {
         assert!(island.hits.len() >= 6, "{}", island.hits.len());
     }
     shoot_area(area, "p4-qayta")?;
+    // Somebody listens and looks: a wave and a green light beside the word.
+    island.rest(&gfx)?;
+    let listened = Reading { microphone: true, camera: true, ..Reading::default() };
+    island.follow(&gfx, place, listened)?;
+    island.rest(&gfx)?;
+    settle(Duration::from_millis(700));
+    assert!(island.hits.iter().any(|(hit, _)| *hit == Hit::Mute));
+    shoot_area(area, "k1-mikrofon")?;
+    island.follow(&gfx, place, Reading::default())?;
+    settle(Duration::from_millis(400));
     // What it asks: a kind word, one that counts down, and a list to pick from.
     use care::{Answer, Care, Subject};
     use veluna_core::care::Reason;

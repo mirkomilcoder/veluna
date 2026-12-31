@@ -70,6 +70,8 @@ const PILL_HEIGHT: f32 = 34.0;
 /// The round of colours before the word.
 const ORB: f32 = 16.0;
 const MINUTES: [u32; 4] = [5, 15, 25, 60];
+/// Room for the microphone's wave.
+const WAVE: f32 = 38.0;
 
 const fn solid(r: u8, g: u8, b: u8) -> Color {
     Color { A: 255, R: r, G: g, B: b }
@@ -238,6 +240,8 @@ enum Hit {
     /// Close the offer until the next start.
     Later,
     Answer(Answer),
+    /// The microphone, silenced or heard again.
+    Mute,
 }
 
 /// Where the bar is, and whether the island may show there.
@@ -340,6 +344,8 @@ pub struct LiveIsland {
     answers_by: Option<Instant>,
     /// Asked, not seen: a click on the resting island asks again.
     waiting: Option<Care>,
+    /// The microphone was silenced here.
+    muted: bool,
 }
 
 impl LiveIsland {
@@ -400,6 +406,7 @@ impl LiveIsland {
             shade,
             answers_by: None,
             waiting: None,
+            muted: false,
         };
         island.attach()?;
         island.rest(gfx)?;
@@ -484,10 +491,22 @@ impl LiveIsland {
             }
         }
         self.greet(gfx)?;
+        let watched = (reading.microphone, reading.camera);
+        if !reading.microphone && std::mem::take(&mut self.muted) {
+            // Nobody listens any more: the next call must not begin unheard.
+            let _ = veluna_shell::status::set_microphone(true);
+        }
         if self.reading == reading {
             return Ok(());
         }
         let before = std::mem::replace(&mut self.reading, reading);
+        if watched != (before.microphone, before.camera) && matches!(self.scene, Scene::Idle { .. }) {
+            let size = self.size();
+            self.spring(size)?;
+            self.light(size);
+            self.fit();
+            self.draw(gfx, false)?;
+        }
         if let Some(activity) = news(&before, &self.reading) {
             // Better asleep than empty.
             if arrange::awake() && matches!(activity, Activity::LowBattery(_)) {
@@ -573,9 +592,11 @@ impl LiveIsland {
         };
         match &self.scene {
             Scene::Hidden | Scene::Idle { .. } if self.ends.is_some() => resting(COUNTING),
-            Scene::Hidden | Scene::Idle { hovered: false } => resting(IDLE),
+            Scene::Hidden | Scene::Idle { hovered: false } => {
+                resting((IDLE.0 + self.watchers(), IDLE.1))
+            }
             Scene::Idle { hovered: true } => {
-                let (width, height) = resting(HOVERED);
+                let (width, height) = resting((HOVERED.0 + self.watchers(), HOVERED.1));
                 (width, if self.place.hangs() { height + 3.0 } else { height })
             }
             Scene::Pill(Activity::News(news)) => (news.width, news::HEIGHT),
@@ -856,7 +877,69 @@ impl LiveIsland {
         Ok(())
     }
 
-    fn draw_idle(&self, pen: &Pen, size: (f32, f32)) -> Result<()> {
+    /// Room beside the word for who listens and who looks.
+    fn watchers(&self) -> f32 {
+        let on = |on: bool, room: f32| if on { room } else { 0.0 };
+        on(self.reading.microphone, WAVE) + on(self.reading.camera, 18.0)
+    }
+
+    /// The microphone as a wave that a click silences, the camera as the
+    /// green light it has everywhere.
+    fn draw_watchers(&mut self, pen: &Pen, size: (f32, f32)) -> Result<()> {
+        let middle = pen.px(size.1 / 2.0);
+        let mut right = pen.px(size.0 - 13.0);
+        if self.reading.camera {
+            let dot = pen.px(8.0);
+            pen.boxed((right - dot, (middle - dot / 2.0).round(), dot, dot), dot / 2.0, GREEN, None)?;
+            right -= pen.px(18.0);
+        }
+        if !self.reading.microphone {
+            return Ok(());
+        }
+        let area = (right - pen.px(WAVE - 6.0), 0.0, pen.px(WAVE - 2.0), pen.px(size.1));
+        self.hits.push((Hit::Mute, area));
+        if self.muted {
+            let sign = pen.gfx.glyph_brush(&[('\u{F781}', 1.0)], pen.scale * 0.82, Ink::Light)?;
+            let round = pen.px(24.0);
+            let left = area.0 + (area.2 - round) / 2.0;
+            pen.boxed((left.round(), (middle - round / 2.0).round(), round, round), round / 2.0, RED, None)?;
+            pen.put(&sign, left + (round - sign.width) / 2.0, middle)?;
+            return Ok(());
+        }
+        let c = &pen.gfx.compositor;
+        let ease = c.CreateCubicBezierEasingFunction(Vector2::new(0.4, 0.0), Vector2::new(0.6, 1.0))?;
+        for (index, (tall, long)) in [(9.0, 620), (16.0, 480), (12.0, 700), (18.0, 540), (8.0, 660)].into_iter().enumerate() {
+            let bar = c.CreateContainerVisual()?;
+            let (width, height) = (pen.px(2.6).max(2.0), pen.px(tall));
+            bar.SetSize(Vector2::new(width, height))?;
+            bar.SetCenterPoint(Vector3::new(width / 2.0, height / 2.0, 0.0))?;
+            bar.SetOffset(Vector3::new(
+                (area.0 + pen.px(4.0 + 5.0 * index as f32)).round(),
+                (middle - height / 2.0).round(),
+                0.0,
+            ))?;
+            pen.layers.InsertAtTop(&bar)?;
+            let inside = Pen { gfx: pen.gfx, layers: bar.Children()?, scale: pen.scale };
+            inside.boxed((0.0, 0.0, width, height), width / 2.0, ORANGE, None)?;
+            if system::animations_enabled() {
+                let sway = c.CreateScalarKeyFrameAnimation()?;
+                for (at, size) in [(0.0, 0.42), (0.5, 1.0), (1.0, 0.42)] {
+                    sway.InsertKeyFrameWithEasingFunction(at, size, &ease)?;
+                }
+                sway.SetDuration(TimeSpan { Duration: long * 10_000 })?;
+                sway.SetIterationBehavior(windows::UI::Composition::AnimationIterationBehavior::Forever)?;
+                bar.StartAnimation(h!("Scale.Y"), &sway)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn draw_idle(&mut self, pen: &Pen, size: (f32, f32)) -> Result<()> {
+        if self.ends.is_none() {
+            self.draw_watchers(pen, size)?;
+        }
+        // What is left of it is the word's, as if it were alone.
+        let size = if self.ends.is_none() { (size.0 - self.watchers(), size.1) } else { size };
         let middle = pen.px(size.1 / 2.0);
         let Some(ends) = self.ends else {
             let word = pen.text(
@@ -1021,6 +1104,14 @@ impl LiveIsland {
             self.rest(gfx)?;
             return Ok(Outcome::Stay);
         }
+        if matches!(self.scene, Scene::Idle { .. }) && self.hit(x, y) == Some(Hit::Mute) {
+            self.stop(OPEN);
+            if veluna_shell::status::set_microphone(self.muted) {
+                self.muted = !self.muted;
+            }
+            self.draw(gfx, false)?;
+            return Ok(Outcome::Stay);
+        }
         // At rest it says what a click does; a running timer opens its card.
         if matches!(self.scene, Scene::Idle { .. }) && self.ends.is_none() {
             self.stop(OPEN);
@@ -1036,7 +1127,7 @@ impl LiveIsland {
             return Ok(Outcome::Stay);
         }
         match self.hit(x, y) {
-            Some(Hit::Install | Hit::Later | Hit::Answer(_)) => {}
+            Some(Hit::Install | Hit::Later | Hit::Answer(_) | Hit::Mute) => {}
             Some(Hit::Ask) => {
                 self.rest(gfx)?;
                 return Ok(Outcome::Ask);
