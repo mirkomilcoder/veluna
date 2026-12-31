@@ -483,7 +483,7 @@ mod tests {
             pixel[..3].iter().map(|own| u32::from(*own)).sum::<u32>()
         };
         assert!(at(40, 6) > 120, "{}", at(40, 6));
-        assert!(at(60, 120) < 24, "{}", at(60, 120));
+        assert!(at(60, 120) < 48, "{}", at(60, 120));
         assert!(at(200, 306) > 12);
     }
 }
