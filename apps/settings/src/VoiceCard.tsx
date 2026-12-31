@@ -6,7 +6,9 @@ import type { Texts } from "./i18n";
 const NOTHING: VoiceState = { light: false, strong: false, taught: false, lightPart: 0, strongPart: 0 };
 
 /** How Veluna hears: which recognizer, its name, and the voice it knows. */
-export function VoiceCard({ config, t, onChange, reload }: {
+export function VoiceCard({ config, t, gemini, onChange, reload }: {
+  /** Google's service is connected: it can hear, too. */
+  gemini: boolean;
   config: Config; t: Texts; onChange: (patch: Partial<Config>) => void; reload: () => Promise<void>;
 }) {
   const [state, setState] = useState<VoiceState | null>(null);
@@ -38,7 +40,9 @@ export function VoiceCard({ config, t, onChange, reload }: {
 
   const { light, strong, taught, lightPart, strongPart } = state ?? NOTHING;
   const ask = (what: Parameters<typeof voiceDo>[0]) => void voiceDo(what).catch(logError("voice"));
-  const strongOn = strong && (config.voiceStrong ?? false);
+  const cloudOn = gemini && (config.voiceCloud ?? false);
+  const strongOn = !cloudOn && strong && (config.voiceStrong ?? false);
+  const lightOn = !cloudOn && !strongOn;
   const fetched = (part: number) => <span className="value" role="progressbar" aria-valuenow={Math.floor(part * 100)}>{Math.floor(part * 100)}%</span>;
   if (!state) return null;
   return (
@@ -46,15 +50,20 @@ export function VoiceCard({ config, t, onChange, reload }: {
       <Row label={t.voiceLight} hint={t.voiceLightHint}>
         {!light ? coming.light ? fetched(lightPart) : (
           <button type="button" className="push" onClick={() => { setComing({ ...coming, light: true }); still.current = 0; ask("fetch"); }}>{t.voiceGet}</button>
-        ) : strongOn ? (
-          <button type="button" className="push" onClick={() => onChange({ voiceStrong: false })}>{t.voiceUse}</button>
-        ) : <span className="value">{t.voiceUsed}</span>}
+        ) : lightOn ? <span className="value">{t.voiceUsed}</span> : (
+          <button type="button" className="push" onClick={() => onChange({ voiceStrong: false, voiceCloud: false })}>{t.voiceUse}</button>
+        )}
       </Row>
       <Row label={t.voiceStrong} hint={t.voiceStrongHint}>
         {!strong ? coming.strong ? fetched(strongPart) : (
           <button type="button" className="push" disabled={!light} onClick={() => { setComing({ ...coming, strong: true }); still.current = 0; ask("fetchStrong"); }}>{t.voiceGet}</button>
         ) : strongOn ? <span className="value">{t.voiceUsed}</span> : (
-          <button type="button" className="push" onClick={() => onChange({ voiceStrong: true })}>{t.voiceUse}</button>
+          <button type="button" className="push" onClick={() => onChange({ voiceStrong: true, voiceCloud: false })}>{t.voiceUse}</button>
+        )}
+      </Row>
+      <Row label={t.voiceCloud} hint={gemini ? t.voiceCloudHint : t.voiceCloudNeeds}>
+        {cloudOn ? <span className="value">{t.voiceUsed}</span> : (
+          <button type="button" className="push" disabled={!light || !gemini} onClick={() => onChange({ voiceCloud: true })}>{t.voiceUse}</button>
         )}
       </Row>
       <Row label={t.voiceWake} hint={t.voiceWakeHint}>
@@ -75,7 +84,7 @@ export function VoiceCard({ config, t, onChange, reload }: {
       <SubRow label={t.voiceTry} open={light}>
         <button type="button" className="push" onClick={() => ask("listen")}>{t.voiceTryNow}</button>
       </SubRow>
-      <p className="card-note row-hint">{t.voiceNote}</p>
+      <p className="card-note row-hint">{cloudOn ? t.voiceNoteCloud : t.voiceNote}</p>
     </Card>
   );
 }

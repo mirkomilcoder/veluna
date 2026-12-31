@@ -4,6 +4,7 @@ Til yuklanadi va tekshiriladi, keyin haqiqiy odamlarning FLEURS yozuvlari
 mikrofon o'rniga (faqat debug yig'ishda, VELUNA_EAR_WAV) beriladi.
 """
 
+import atexit
 import csv
 import json
 import os
@@ -20,6 +21,10 @@ import numpy
 import soundfile
 
 EXE = sys.argv[1]
+sys.stdout.reconfigure(line_buffering=True)
+OCHIQ = []
+# Xato chiqsa ham hech bir jarayon qolmaydi: ish cheksiz kutib turmasin.
+atexit.register(lambda: [bir.kill() for bir in OCHIQ if bir.poll() is None])
 FLEURS = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/uz_uz/"
 
 
@@ -31,6 +36,7 @@ def fetch(address, to):
 def start(wav=None):
     env = dict(os.environ, **({"VELUNA_EAR_WAV": wav} if wav else {}))
     ear = subprocess.Popen([EXE, "--ear", "0"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8")
+    OCHIQ.append(ear)
     heard = queue.Queue()
 
     def read():

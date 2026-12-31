@@ -46,9 +46,11 @@ pub const RATE: usize = 16_000;
 /// Not a word for this long.
 const SILENT: usize = RATE * 7;
 /// Longer than anybody speaks to a machine in one breath.
-const LONGEST: usize = RATE * 18;
-/// The words have stood still for this long: the sentence is over.
-const STEADY: usize = RATE * 11 / 10;
+const LONGEST: usize = RATE * 28;
+/// The words have stood still for this long: whatever it is, it is over.
+const STEADY: usize = RATE * 17 / 10;
+/// A plain command that is whole need not wait that long.
+const CLEAR: usize = RATE * 6 / 10;
 
 /// What the ear tells.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -300,6 +302,8 @@ struct Sentence {
     /// Where the words last changed.
     moved: usize,
     words: String,
+    /// What came before a pause, already settled.
+    before: String,
     /// It begins with its name.
     called: bool,
 }
@@ -454,7 +458,8 @@ impl Mind {
                     // Unplugged, or the recording is over.
                     Err(RecvTimeoutError::Disconnected) => {
                         if let Mode::Hears(sentence) = mode {
-                            let last = listener.last();
+                            let mut last = std::mem::take(&mut sentence.before);
+                            join(&mut last, &listener.last());
                             self.told(std::mem::take(sentence), &last);
                         }
                         return Ends::Failed;
@@ -593,33 +598,36 @@ impl Mind {
                     say(&Heard::Level { v: level });
                     sentence.heard += samples.len();
                     sentence.sound.extend_from_slice(&samples);
-                    let ended = listener.accept(&samples);
-                    let now = if ended { listener.result() } else { listener.partial() };
-                    let now = self.after_name(sentence.called, &now);
-                    let last = if ended && !now.is_empty() {
-                        now
-                    } else if ended {
-                        // Only its name so far, or a cough.
+                    // The recognizer ends a sentence at every breath; people
+                    // breathe in the middle of theirs.
+                    if listener.accept(&samples) {
+                        let part = listener.result();
+                        let part = self.after_name(sentence.called, &part);
+                        if part.is_empty() && sentence.before.is_empty() {
+                            // Only its name so far, or a cough.
+                            sentence.sound.clear();
+                        }
                         sentence.called = false;
-                        sentence.words.clear();
-                        sentence.sound.clear();
-                        continue;
+                        join(&mut sentence.before, &part);
+                    }
+                    let mut now = sentence.before.clone();
+                    join(&mut now, &self.after_name(sentence.called, &listener.partial()));
+                    if now != sentence.words {
+                        sentence.words = now;
+                        sentence.moved = sentence.heard;
+                        say(&Heard::Part { t: sentence.words.clone() });
+                    }
+                    let still = sentence.heard - sentence.moved;
+                    let over = if sentence.words.is_empty() {
+                        still > SILENT
                     } else {
-                        if now != sentence.words {
-                            sentence.words = now;
-                            sentence.moved = sentence.heard;
-                            say(&Heard::Part { t: sentence.words.clone() });
-                        }
-                        let still = sentence.heard - sentence.moved;
-                        if !sentence.words.is_empty() && still > STEADY || sentence.heard > LONGEST {
-                            let last = listener.last();
-                            self.after_name(sentence.called, &last)
-                        } else if sentence.words.is_empty() && still > SILENT {
-                            String::new()
-                        } else {
-                            continue;
-                        }
+                        still > STEADY || still > CLEAR && is_whole(&sentence.words)
                     };
+                    if !over && sentence.heard <= LONGEST {
+                        continue;
+                    }
+                    let mut last = std::mem::take(&mut sentence.before);
+                    join(&mut last, &self.after_name(sentence.called, &listener.last()));
                     let sentence = std::mem::take(sentence);
                     self.told(sentence, &last);
                     if !self.wakes {
@@ -650,16 +658,32 @@ impl Mind {
         let mut words = last.to_owned();
         if sentence.sound.len() > RATE / 2
             && needs_care(last)
-            && let Some(strong) = &mut self.strong
         {
-            say(&Heard::Weighing);
-            match strong.hear(&sentence.sound) {
-                Ok(better) if !better.is_empty() => words = self.after_name(true, &better),
-                Ok(_) => {}
-                Err(error) => {
-                    veluna_shell::log::line(&format!("ear: the large recognizer: {error:#}"));
-                    self.strong = None;
+            // Asked for in the settings, or no recording leaves this PC.
+            let config = veluna_config::load(&veluna_config::default_path()).ok().flatten().unwrap_or_default();
+            let far = config.voice_cloud && crate::wise::hears(&config);
+            if far || self.strong.is_some() {
+                say(&Heard::Weighing);
+            }
+            let from_far = far
+                .then(|| crate::wise::heard(&config, &strong::wav(&sentence.sound)))
+                .and_then(|heard| {
+                    heard.inspect_err(|error| veluna_shell::log::line(&format!("ear: from afar: {error:#}"))).ok()
+                })
+                .filter(|heard| !heard.is_empty());
+            let better = from_far.or_else(|| {
+                let strong = self.strong.as_mut()?;
+                match strong.hear(&sentence.sound) {
+                    Ok(better) => Some(better),
+                    Err(error) => {
+                        veluna_shell::log::line(&format!("ear: the large recognizer: {error:#}"));
+                        self.strong = None;
+                        None
+                    }
                 }
+            });
+            if let Some(better) = better.filter(|better| !better.is_empty()) {
+                words = self.after_name(true, &better);
             }
         }
         say(&if words.is_empty() { Heard::Silent } else { Heard::Said { t: words } });
@@ -671,6 +695,18 @@ fn join(all: &mut String, more: &str) {
         all.push(' ');
     }
     all.push_str(more);
+}
+
+/// Nothing more has to come: it is a command, and it has its verb.
+fn is_whole(words: &str) -> bool {
+    use veluna_voice::{
+        mind::{Intent, understand},
+        when::Now,
+    };
+    match understand(words, Now { hour: 12, minute: 0, weekday: 0 }) {
+        Intent::Open { what } | Intent::Close { what } => !what.is_empty(),
+        _ => !needs_care(words),
+    }
 }
 
 /// A plain command is done at once. What carries somebody's own words, or is

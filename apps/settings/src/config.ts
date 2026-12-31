@@ -332,6 +332,8 @@ export interface Config {
   /** It listens for "Hey Veluna". */
   voiceWake?: boolean;
   voiceStrong?: boolean;
+  /** What is said goes to Google to be written down. */
+  voiceCloud?: boolean;
   /** It goes on listening after an answer. */
   voiceFollow?: boolean;
   /** Each call begins a chat of its own. */

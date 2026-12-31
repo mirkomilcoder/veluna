@@ -67,7 +67,7 @@ export function AiSection({ config, t, onChat, onChange, flush, reload }: {
           <p className="card-note row-hint">{t.chatConnectNote}</p>
         </Card>
       )}
-      <VoiceCard config={config} t={t} onChange={onChange} reload={reload} />
+      <VoiceCard config={config} t={t} gemini={ready && url.startsWith("https://generativelanguage.googleapis.com/")} onChange={onChange} reload={reload} />
       <Card title={t.aiMay}>
         <Row label={t.buddyHands} hint={t.buddyHandsHint}>
           <Toggle label={t.buddyHands} checked={config.buddyApiHands ?? false} onChange={(buddyApiHands) => onChange({ buddyApiHands })} />

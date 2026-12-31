@@ -153,7 +153,7 @@ fn clean(text: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ").trim_matches(['.', ',', ' ', '-']).to_owned()
 }
 
-fn wav(sound: &[i16]) -> Vec<u8> {
+pub fn wav(sound: &[i16]) -> Vec<u8> {
     let bytes = sound.len() as u32 * 2;
     let mut out = Vec::with_capacity(44 + bytes as usize);
     out.extend_from_slice(b"RIFF");

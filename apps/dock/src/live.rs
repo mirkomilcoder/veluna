@@ -233,7 +233,7 @@ enum Scene {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hit {
-    /// The search, which also answers.
+    /// Calls Veluna, as a click on the resting island does.
     Ask,
     Start(u32),
     Stop,
@@ -305,8 +305,6 @@ pub enum Outcome {
     /// The screens changed: made again at the next reading.
     Gone,
     Install,
-    /// Open the search, which also answers.
-    Ask,
     /// Open what the news was about.
     Open(news::Target),
     /// What was asked, what was answered, and which rows were on.
@@ -959,7 +957,7 @@ impl LiveIsland {
         let middle = pen.px(size.1 / 2.0);
         let Some(ends) = self.ends else {
             let word = pen.text(
-                crate::strings::island(crate::strings::IslandWord::Ask),
+                "Veluna",
                 13.5,
                 true,
                 size.0 - 44.0,
@@ -1137,8 +1135,9 @@ impl LiveIsland {
             self.draw(gfx, false)?;
             return Ok(Outcome::Stay);
         }
-        // At rest a click is a call; a running timer opens its card.
-        if matches!(self.scene, Scene::Idle { .. }) && self.ends.is_none() {
+        // At rest a click is a call, always. The card with the clock and the
+        // timers is the other button's.
+        if matches!(self.scene, Scene::Idle { .. }) {
             self.stop(OPEN);
             if let Some(care) = self.waiting.take() {
                 self.say_care(gfx, care)?;
@@ -1155,7 +1154,7 @@ impl LiveIsland {
             Some(Hit::Install | Hit::Later | Hit::Answer(_) | Hit::Voice(_) | Hit::Mute) => {}
             Some(Hit::Ask) => {
                 self.rest(gfx)?;
-                return Ok(Outcome::Ask);
+                return Ok(Outcome::Voice(voice::Act::Start));
             }
             Some(Hit::Quick(quick)) => self.quick(gfx, quick)?,
             Some(Hit::Start(minutes)) => {

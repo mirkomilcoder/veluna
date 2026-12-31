@@ -277,8 +277,6 @@ pub enum IslandWord {
     Breath,
     BreatheIn,
     BreatheOut,
-    /// What the resting island offers: find, reckon, ask.
-    Ask,
     /// The user goes away from the PC.
     Leave,
 }
@@ -362,21 +360,21 @@ pub fn chosen() -> Language {
 /// What the island says it is there for.
 pub fn ask_line() -> &'static str {
     match language() {
-        Language::Es => "Busca, pide o pregunta",
-        Language::Fr => "Chercher, agir, demander",
-        Language::De => "Suchen, machen, fragen",
-        Language::Zh => "查找、执行或提问",
-        Language::ZhTw => "尋找、執行或提問",
-        Language::Hi => "खोजें, करें या पूछें",
-        Language::Ar => "ابحث أو نفّذ أو اسأل",
-        Language::Bn => "খুঁজুন, করুন বা জিজ্ঞাসা করুন",
-        Language::Pt => "Buscar, fazer, perguntar",
-        Language::Ru => "Найти, сделать, спросить",
-        Language::Ko => "찾기, 실행, 질문",
-        Language::Fa => "جستجو، انجام یا پرسش",
-        Language::Tr => "Bul, yap veya sor",
-        Language::Uz => "Top, buyur yoki so‘ra",
-        Language::En | Language::Auto => "Find, do or ask",
+        Language::Es => "Habla con Veluna",
+        Language::Fr => "Parler à Veluna",
+        Language::De => "Mit Veluna sprechen",
+        Language::Zh => "和 Veluna 说话",
+        Language::ZhTw => "和 Veluna 說話",
+        Language::Hi => "Veluna से बात करें",
+        Language::Ar => "تحدث مع Veluna",
+        Language::Bn => "Veluna-র সাথে কথা বলুন",
+        Language::Pt => "Fale com a Veluna",
+        Language::Ru => "Сказать Veluna",
+        Language::Ko => "Veluna에게 말하기",
+        Language::Fa => "با Veluna حرف بزنید",
+        Language::Tr => "Veluna ile konuş",
+        Language::Uz => "Velunaga gapiring",
+        Language::En | Language::Auto => "Talk to Veluna",
     }
 }
 
@@ -423,7 +421,7 @@ pub fn stop_word() -> &'static str {
 }
 
 pub fn island(word: IslandWord) -> &'static str {
-    let words: [&str; 8] = match language() {
+    let words: [&str; 7] = match language() {
         Language::Es => [
             "Al frente",
             "Lado a lado",
@@ -431,7 +429,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "Respirar",
             "Inspira",
             "Espira",
-            "Preguntar",
             "Me voy",
         ],
         Language::Fr => [
@@ -441,7 +438,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "Respirer",
             "Inspirez",
             "Expirez",
-            "Demander",
             "Je pars",
         ],
         Language::De => [
@@ -451,7 +447,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "Atmen",
             "Einatmen",
             "Ausatmen",
-            "Fragen",
             "Ich gehe",
         ],
         Language::Zh => [
@@ -461,7 +456,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "呼吸",
             "吸气",
             "呼气",
-            "提问",
             "我走了",
         ],
         Language::ZhTw => [
@@ -471,7 +465,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "呼吸",
             "吸氣",
             "吐氣",
-            "提問",
             "我走了",
         ],
         Language::Hi => [
@@ -481,7 +474,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "साँस",
             "साँस लें",
             "साँस छोड़ें",
-            "पूछें",
             "मैं चला",
         ],
         Language::Ar => [
@@ -491,7 +483,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "تنفّس",
             "شهيق",
             "زفير",
-            "اسأل",
             "أنا ذاهب",
         ],
         Language::Bn => [
@@ -501,7 +492,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "শ্বাস",
             "শ্বাস নিন",
             "শ্বাস ছাড়ুন",
-            "জিজ্ঞাসা",
             "আমি গেলাম",
         ],
         Language::Pt => [
@@ -511,7 +501,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "Respirar",
             "Inspire",
             "Expire",
-            "Perguntar",
             "Vou sair",
         ],
         Language::Ru => [
@@ -521,7 +510,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "Дыхание",
             "Вдох",
             "Выдох",
-            "Спросить",
             "Я ушёл",
         ],
         Language::Ko => [
@@ -531,7 +519,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "호흡",
             "들이쉬기",
             "내쉬기",
-            "묻기",
             "나갈게요",
         ],
         Language::Fa => [
@@ -541,7 +528,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "نفس",
             "دم",
             "بازدم",
-            "بپرس",
             "من رفتم",
         ],
         Language::Tr => [
@@ -551,7 +537,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "Nefes",
             "Nefes al",
             "Nefes ver",
-            "Sor",
             "Ben gittim",
         ],
         Language::Uz => [
@@ -561,7 +546,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "Nafas olish",
             "Nafas ol",
             "Nafas chiqar",
-            "So‘rash",
             "Ketdim",
         ],
         Language::En | Language::Auto => [
@@ -571,7 +555,6 @@ pub fn island(word: IslandWord) -> &'static str {
             "Breathe",
             "Breathe in",
             "Breathe out",
-            "Ask",
             "I’m off",
         ],
     };

@@ -154,7 +154,9 @@ impl MenuBar {
                 }
                 .round() as i32,
             notch: self.widgets.island_style == veluna_config::IslandStyle::Notch,
-            hover_opens: self.widgets.island_hover_expand,
+            // Only a click does something: a card that came by itself was in
+            // the way. The song's and the AI plan's own islands may still open.
+            hover_opens: false,
         };
         let reading = crate::live::Reading {
             volume: self.status.volume.map(|volume| (volume.percent, volume.muted)),

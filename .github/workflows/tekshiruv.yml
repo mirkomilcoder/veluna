@@ -191,6 +191,7 @@ jobs:
       - run: "cargo test -p veluna -- --test-threads=1 voice:: wise:: 'ear::'"
       - run: pip install numpy soundfile
       - run: python tools/quloq_sinovi.py target/debug/veluna.exe
+        timeout-minutes: 22
         env:
           PYTHONIOENCODING: utf-8
 

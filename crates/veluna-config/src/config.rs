@@ -376,6 +376,9 @@ pub struct Config {
     pub voice_wake: bool,
     /// What is said is written down by the large recognizer, once it is here.
     pub voice_strong: bool,
+    /// The recording goes to Google with the user's own key, to be written
+    /// down there: the best ears, and the only ones off this PC.
+    pub voice_cloud: bool,
     /// After an answer it goes on listening for a while, without its name.
     pub voice_follow: bool,
     /// Each call begins a conversation of its own; otherwise the last goes on.
@@ -794,6 +797,7 @@ impl Default for Config {
             check_updates: true,
             voice_wake: false,
             voice_strong: false,
+            voice_cloud: false,
             voice_follow: true,
             voice_new_chat: true,
             live_wallpaper: false,
