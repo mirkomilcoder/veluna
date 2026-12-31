@@ -169,6 +169,9 @@ fn tour() -> Result<()> {
     }
     shoot_area(area, "p4-qayta")?;
     // Somebody listens and looks: a wave and a green light beside the word.
+    // The timer of before would have the place.
+    island.ends = None;
+    island.stop(SECOND);
     island.rest(&gfx)?;
     let listened = Reading { microphone: true, camera: true, ..Reading::default() };
     island.follow(&gfx, place, listened)?;
