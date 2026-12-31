@@ -14,6 +14,7 @@
 //! - [`reply`]: what it says back
 //! - [`place`]: the app or the site a name stands for
 //! - [`due`]: alarms and reminders
+//! - [`sounds`]: a text as the sounds of a voice
 
 pub mod due;
 pub mod mind;
@@ -21,6 +22,7 @@ pub mod numbers;
 pub mod owner;
 pub mod place;
 pub mod reply;
+pub mod sounds;
 pub mod tools;
 pub mod wake;
 pub mod when;
