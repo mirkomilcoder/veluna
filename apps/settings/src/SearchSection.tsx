@@ -15,7 +15,7 @@ import {
   rebuildSearchIndex,
   suspendSearchHotkey,
 } from "./config";
-import { Card, Row, Select, Slider, SubRow, Toggle, VisualChoices } from "./controls";
+import { Card, Fold, Row, Select, Slider, SubRow, Toggle, VisualChoices } from "./controls";
 import { LaunchStylePreview } from "./visuals";
 import type { Texts } from "./i18n";
 
@@ -309,7 +309,7 @@ export function SearchSection({ t, search, onChange, flush }: SearchSectionProps
       {failed ? <p className="error" role="alert">{t.searchActionError}</p> : null}
       {search.enabled ? (
         <>
-          <Card title={t.searchGroupAppearance}>
+          <Fold title={t.searchGroupAppearance} about={[t.searchTheme, t.searchGlass, t.searchCorners]}>
             <Row label={t.searchTheme}>
               <Select<SearchTheme>
                 label={t.searchTheme}
@@ -332,8 +332,8 @@ export function SearchSection({ t, search, onChange, flush }: SearchSectionProps
               <Slider label={t.searchCorners} value={search.corners} {...SEARCH_LIMITS.corners}
                 onChange={(corners) => onChange({ corners })} />
             </Row>
-          </Card>
-          <Card title={t.searchGroupWindow}>
+          </Fold>
+          <Fold title={t.searchGroupWindow} about={[t.searchWidth, t.searchPosition, t.searchRows]}>
             {toggle("keepQuery", t.searchKeepQuery)}
             {toggle("closeOnBlur", t.searchCloseOnBlur)}
             <Row label={t.searchWidth}>
@@ -351,8 +351,8 @@ export function SearchSection({ t, search, onChange, flush }: SearchSectionProps
             {toggle("compact", t.searchCompact)}
             {toggle("headers", t.searchHeaders)}
             <p className="card-note row-hint">{t.searchWindowHint}</p>
-          </Card>
-          <Card title={t.searchGroupResults}>
+          </Fold>
+          <Fold title={t.searchGroupResults} about={[t.searchShowApps, t.searchShowFiles, t.searchHistory]}>
             {toggle("showApps", t.searchShowApps)}
             {toggle("showSystemSettings", t.searchShowSystemSettings)}
             {toggle("showFolders", t.searchShowFolders)}
@@ -375,8 +375,8 @@ export function SearchSection({ t, search, onChange, flush }: SearchSectionProps
                 {t.searchHistoryClear}
               </button>
             </Row>
-          </Card>
-          <Card title={t.searchGroupFiles}>
+          </Fold>
+          <Fold title={t.searchGroupFiles} about={[t.searchFolders, t.searchExcluded]}>
             {standard.map(([key, label]) => (
               <Row label={label} key={key}>
                 <Toggle label={label} checked={search.standardFolders[key]}
@@ -402,8 +402,8 @@ export function SearchSection({ t, search, onChange, flush }: SearchSectionProps
                 {t.searchRebuildAction}
               </button>
             </Row>
-          </Card>
-          <Card title={t.searchGroupWeb}>
+          </Fold>
+          <Fold title={t.searchGroupWeb} about={[t.searchEngine, t.searchKeywords]}>
             <Row label={t.searchEngine}>
               <Select<SearchEngine>
                 label={t.searchEngine}
@@ -421,7 +421,7 @@ export function SearchSection({ t, search, onChange, flush }: SearchSectionProps
               <KeywordList t={t} keywords={search.keywords}
                 onChange={(keywords) => onChange({ keywords })} />
             ) : null}
-          </Card>
+          </Fold>
         </>
       ) : null}
     </>

@@ -1,50 +1,12 @@
-import { type CSSProperties, useState } from "react";
 import { Card, Row, Slider, Toggle, VisualChoices } from "./controls";
 import { ICON_SIZE, WALLPAPER_WORLDS, type Config, type Performance, type WallpaperWorld } from "./config";
 import { SettingIcon } from "./visuals";
 import type { Texts } from "./i18n";
 import { STILLS } from "./LivingWallpapers";
-import { DockItemPreview } from "./visuals";
+import { Stage } from "./Stage";
 
 /** The worlds offered here; the rest are one click further. */
 const FIRST: readonly WallpaperWorld[] = ["day", "evening", "ocean", "violet", "silver"];
-/** How far the wave reaches on the stage's dock, in resting icons. */
-const REACH = 2.4;
-/** The stage is a third of a screen; its dock is drawn larger, to be seen. */
-const STAGE = 0.62;
-
-/** The desktop as it will be: what is changed below changes here at once. */
-function Stage({ config, wallpaper, title }: { config: Config; wallpaper: string; title: string }) {
-  const [at, setAt] = useState<number | null>(null);
-  const rest = config.iconSize * STAGE;
-  const most = Math.max(1, config.magnifiedSize / config.iconSize);
-  const glass = Boolean(config.iconTiles) && config.iconTileStyle === "glass";
-  const items = ["start-logo", config.explorerIcon === "native" ? "explorer" : "finder", "downloads", "trash"] as const;
-  const large = (index: number) => {
-    if (at === null || !config.magnification) return 1;
-    const far = Math.abs(index + 0.5 - at) / REACH;
-    return far >= 1 ? 1 : 1 + (most - 1) * (0.5 + 0.5 * Math.cos(Math.PI * far));
-  };
-  return <div className="stage" style={{ backgroundImage: `url("${wallpaper}")` }} role="img" aria-label={title}>
-    <span className="stage-bar" aria-hidden="true">
-      <span className="stage-pill"><DockItemPreview item="start-logo" /><b>Veluna</b></span>
-      <span className="stage-island" />
-      <span className="stage-pill"><i /><i /><i /><b>12:30</b></span>
-    </span>
-    <span className="stage-dock" aria-hidden="true"
-      onPointerMove={(event) => {
-        const box = event.currentTarget.getBoundingClientRect();
-        setAt((event.clientX - box.left) / box.width * items.length);
-      }}
-      onPointerLeave={() => setAt(null)}>
-      {items.map((item, index) => <span className="stage-icon" key={item}
-        style={{ "--side": `${(rest * large(index)).toFixed(1)}px` } as CSSProperties}>
-        <DockItemPreview item={item} glass={glass} />
-      </span>)}
-    </span>
-  </div>;
-}
-
 /** One effect more at each step: none, a soft one, all. */
 function PerformancePreview({ kind }: { kind: Performance }) {
   return <span className="gauge" data-kind={kind}><i /><i /><i /></span>;
@@ -63,7 +25,7 @@ export function HomeSection({ config, texts: t, wallpaper, onChange, onAllWallpa
   const shown = config.liveWallpaper ? STILLS[world] : wallpaper ?? STILLS.evening;
   const worlds = config.liveWallpaper && !FIRST.includes(world) ? [...FIRST.slice(0, 4), world] : FIRST;
   return <>
-    <Stage config={config} wallpaper={shown} title={t.home} />
+    <Stage part="home" config={config} wallpaper={shown} title={t.home} texts={t} />
     <div className="worlds">
       {worlds.map((id) => {
         const name = t.wallpaperWorlds[WALLPAPER_WORLDS.indexOf(id)];

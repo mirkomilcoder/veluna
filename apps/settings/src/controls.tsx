@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 interface CardProps {
   /** Heading above the group, as macOS System Settings labels its groups. */
@@ -16,21 +16,81 @@ export function Card({ title, children }: CardProps) {
   );
 }
 
+interface FoldProps {
+  title: string;
+  /** What is inside, said while it is closed. */
+  about?: readonly string[];
+  children: ReactNode;
+}
+
+/**
+ * Settings few people change, behind their name. They stay mounted, `inert`
+ * while closed, so that the search can find them and open the group.
+ */
+export function Fold({ title, about, children }: FoldProps) {
+  const [open, setOpen] = useState(false);
+  const body = useId();
+  return (
+    <section className="fold" data-open={open} aria-label={title}>
+      <button type="button" className="fold-head" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+        <span className="fold-text">
+          <span className="fold-title">{title}</span>
+          {about?.length ? <span className="fold-about">{about.join(", ")}</span> : null}
+        </span>
+        <svg viewBox="0 0 12 8" width="12" height="8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1.500 1.500 6 6l4.500-4.500" /></svg>
+      </button>
+      <div className="fold-body" id={body} inert={!open}><div className="fold-clip">{children}</div></div>
+    </section>
+  );
+}
+
+/** A hint longer than this is asked for instead of being always there. */
+const SHORT = 58;
+
+/** The long explanation of a setting, one press away. */
+function Why({ label, text }: { label: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const bubble = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: Event) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !button.current?.parentElement?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", away);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", away);
+    };
+  }, [open]);
+  return (
+    <span className="why">
+      <button type="button" ref={button} className="why-button" aria-expanded={open} aria-controls={bubble} aria-label={`${label}: ?`} onClick={() => setOpen(!open)}>?</button>
+      <span className="why-bubble row-hint" id={bubble} role="note" hidden={!open}>{text}</span>
+    </span>
+  );
+}
+
 interface RowProps {
   label: string;
   hint?: string;
   icon?: ReactNode;
   stacked?: boolean;
+  /** Says what has just happened: always in sight. */
+  live?: boolean;
   children: ReactNode;
 }
 
-export function Row({ label, hint, icon, stacked, children }: RowProps) {
+export function Row({ label, hint, icon, stacked, live, children }: RowProps) {
+  const long = Boolean(hint) && !live && !stacked && hint!.length > SHORT;
   return (
     <div className={stacked ? "row row-stacked" : "row"}>
       {icon ? <span className="row-icon">{icon}</span> : null}
       <div className="row-text">
-        <span className="row-label">{label}</span>
-        {hint ? <span className="row-hint">{hint}</span> : null}
+        {long ? <span className="row-line"><span className="row-label">{label}</span><Why label={label} text={hint!} /></span>
+          : <span className="row-label">{label}</span>}
+        {hint && !long ? <span className="row-hint">{hint}</span> : null}
       </div>
       <div className="row-control">{children}</div>
     </div>

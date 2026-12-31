@@ -201,7 +201,7 @@ test("desktop previews retry on focus and follow a changed Windows wallpaper", a
   const cleanup = await view.mount();
   try {
     assert.equal(reads, 1);
-    assert.ok(!renderToStaticMarkup(view.body()).includes("preview-wallpaper"));
+    assert.ok(!renderToStaticMarkup(view.body()).includes("base64,"));
     image = "data:image/png;base64,FIRST";
     await view.focus();
     assert.ok(renderToStaticMarkup(view.body()).includes(image));
@@ -532,7 +532,8 @@ test("a late initial wallpaper read cannot overwrite an explicit successful choi
 test("Bluetooth has no duplicate setting even with an old saved visibility override", () => {
   for (const language of Object.keys(texts)) for (const menuBarBluetooth of [false, true]) {
     const view = fixture("menubar", { language, menuBar: true, menuBarBluetooth });
-    assert.doesNotMatch(renderToStaticMarkup(view.body()), /Bluetooth/i);
+    // The switch for every sign names it; it has none of its own.
+    assert.doesNotMatch(renderToStaticMarkup(view.body()).replace(/<span class="[^"]*row-hint[^]*?<\/span>/g, ""), /Bluetooth/i);
   }
 });
 
@@ -549,17 +550,19 @@ test("retired Windows status-item overrides expose no controls and create no sav
       texts[language].menuBarMusic, texts[language].aiUsage,
       texts[language].accessoryBattery, texts[language].menuBarSystemMonitor,
       texts[language].menuBarNotifications, texts[language].menuBarAllDisplays,
-      texts[language].menuBarDimInactive,
-      texts[language].menuBarLocalMusic,
+      texts[language].menuBarSigns,
       texts[language].menuBarCircle, texts[language].menuBarCircleMenu,
-      texts[language].menuBarCircleExtraActions]);
+      texts[language].menuBarCircleExtraActions,
+      texts[language].menuBarLocalMusic,
+      texts[language].menuBarDimInactive]);
       const island = fixture("island", {
         language, menuBarMusic: true, aiUsage: true, menuBarSearch: old, menuBarTaskView: old,
         menuBarWidgets: old, menuBarBatteryPercent: old, menuBarIconAnimation: old, menuBarIslandShadow: old
       });
       assert.deepEqual([...elements(island.body())].filter((node) => "checked" in node.props).map((node) => node.props.label),
-        [texts[language].islandShow, texts[language].menuBarIslandAiNotices, texts[language].menuBarShelf, texts[language].menuBarUsageSeparate, texts[language].islandHoverExpand,
-        texts[language].musicVisualizer, texts[language].menuBarIslandMerged, texts[language].menuBarIslandCoverTint, texts[language].menuBarIslandDarkPopups, texts[language].menuBarUsagePercent, texts[language].menuBarUsageWeekly, texts[language].menuBarUsageManualSpacing]);
+        [texts[language].islandShow, texts[language].islandHoverExpand, texts[language].menuBarShelf,
+        texts[language].musicVisualizer, texts[language].menuBarIslandCoverTint, texts[language].menuBarIslandMerged, texts[language].menuBarIslandDarkPopups,
+        texts[language].menuBarIslandAiNotices, texts[language].menuBarUsageSeparate, texts[language].menuBarUsagePercent, texts[language].menuBarUsageWeekly, texts[language].menuBarUsageManualSpacing]);
       view.fire(32);
       await settle();
       assert.deepEqual(view.calls, []);
@@ -599,21 +602,18 @@ test("the Island section explains what it needs instead of going blank", () => {
         const t = texts[language];
         const view = fixture("island", { language, menuBar, menuBarMusic, aiUsage, menuBarIslandStyle });
         const nodes = [...elements(view.body())];
-        const shown = menuBar && (menuBarMusic || aiUsage);
+        // At rest it is there with nothing to play or to count.
+        const shown = menuBar;
         assert.equal(nodes.some((node) => node.props.children === t.islandNeeds), !shown);
         const row = (label) => nodes.find((node) => node.props.label === label && "open" in node.props);
         const open = (label) => row(label).props.open;
         assert.deepEqual(nodes.filter((node) => node.props.title).map((node) => node.props.title),
-          shown ? [t.groupBehavior, t.appearance] : [t.groupBehavior]);
-        if (shown) {
-          assert.equal(open(t.islandStyle), true);
-        } else {
-          assert.equal(row(t.islandStyle), undefined);
-        }
+          shown ? [t.island, t.menuBarMusic, t.aiUsage] : [t.island]);
+        assert.equal(open(t.islandStyle), shown);
         assert.equal(open(t.islandHoverExpand), shown);
-        assert.equal(open(t.musicVisualizer), menuBar && menuBarMusic);
+        assert.equal(Boolean(row(t.musicVisualizer)?.props.open), menuBar && menuBarMusic);
         // The Claude notices need only the menu bar.
-        assert.equal(open(t.menuBarIslandAiNotices), menuBar);
+        assert.equal(Boolean(row(t.menuBarIslandAiNotices)?.props.open), menuBar);
         // So does the shelf: files can be dropped on the bar without an island.
         assert.equal(open(t.menuBarShelf), menuBar);
       }
@@ -641,7 +641,6 @@ test("the AI usage controls show only where they apply, with or without the isla
           assert.equal(open(t.menuBarUsagePosition), separate, state);
           assert.equal(open(t.menuBarUsageGrouping), separate, state);
           assert.equal(open(t.menuBarUsageGauge), available && (separate || islandShown), state);
-          assert.equal(nodes.some((node) => node.props.title === t.appearance), islandShown || separate, state);
           if (open(t.menuBarUsageGauge)) {
             const gauge = nodes.find((node) => node.props.label === t.menuBarUsageGauge && "options" in node.props);
             const border = separate && menuBarUsageGrouping === "capsules";
@@ -771,7 +770,7 @@ test("the player design and the merged island show only where they apply, and ea
         const state = JSON.stringify(config);
         const view = fixture("island", config);
         const player = menuBar && menuBarMusic && menuBarIsland;
-        const islandShown = menuBar && (menuBarMusic || aiUsage) && menuBarIsland;
+        const islandShown = menuBar && menuBarIsland;
         const usageSeparate = menuBar && aiUsage && menuBarUsageSeparate;
         assert.equal(Boolean(row(view, t.menuBarPlayerStyle)?.props.open), player, state);
         assert.equal(Boolean(row(view, t.menuBarIslandMerged)?.props.open), islandShown && menuBarIslandStyle !== "bubble", state);

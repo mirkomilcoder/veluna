@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { type ApiFormat, type BuddyChat, type BuddySize, type Config, chatModels, chatPrograms, hasChatKey, logError, setChatKey } from "./config";
-import { Card, Row, Segmented, Select, SubRow, Toggle } from "./controls";
+import { Card, Fold, Row, Segmented, Select, SubRow, Toggle } from "./controls";
 import { SettingIcon } from "./visuals";
 import { Robot } from "./chat/Robot";
 import type { Texts } from "./i18n";
@@ -49,14 +49,14 @@ export function BuddySection({ config, t, onChange, flush }: {
           <Toggle label={t.buddyWeight} checked={config.buddyWeight ?? true} onChange={(buddyWeight) => onChange({ buddyWeight })} />
         </SubRow>
       </Card>
-      <Card title={t.buddyConnect}>
+      <Fold title={t.buddyConnect} about={["Claude Code", "Codex"]}>
         <Row label="Claude Code" hint={hint(0, t.buddyClaudeHint)}>
           <Toggle label="Claude Code" checked={config.buddyClaude ?? false} onChange={(buddyClaude) => onChange({ buddyClaude })} />
         </Row>
         <Row label="Codex" hint={hint(1, t.buddyCodexHint)}>
           <Toggle label="Codex" checked={config.buddyCodex ?? false} onChange={(buddyCodex) => onChange({ buddyCodex })} />
         </Row>
-      </Card>
+      </Fold>
       <Card>
         <Row label={t.buddyChat} hint={t.buddyChatHint} stacked>
           <Segmented<BuddyChat> label={t.buddyChat} value={config.buddyChat ?? "claude"}
@@ -65,7 +65,7 @@ export function BuddySection({ config, t, onChange, flush }: {
         </Row>
         {config.buddyChat === "api" ? <OwnApi config={config} t={t} onChange={onChange} flush={flush} /> : null}
       </Card>
-      <Card title={t.buddyHelps}>
+      <Fold title={t.buddyHelps} about={[t.buddyFocusGuard, t.buddyCleanLinks, t.buddyWelcomeBack]}>
         <Row label={t.buddyFocusGuard} hint={t.buddyFocusGuardHint}>
           <Toggle label={t.buddyFocusGuard} checked={config.buddyFocusGuard ?? true} onChange={(buddyFocusGuard) => onChange({ buddyFocusGuard })} />
         </Row>
@@ -75,7 +75,7 @@ export function BuddySection({ config, t, onChange, flush }: {
         <Row label={t.buddyWelcomeBack} hint={t.buddyWelcomeBackHint}>
           <Toggle label={t.buddyWelcomeBack} checked={config.buddyWelcomeBack ?? true} onChange={(buddyWelcomeBack) => onChange({ buddyWelcomeBack })} />
         </Row>
-      </Card>
+      </Fold>
     </>
   );
 }

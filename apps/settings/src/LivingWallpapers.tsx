@@ -1,4 +1,4 @@
-import { Card } from "./controls";
+import { Card, Row, Toggle } from "./controls";
 import { WALLPAPER_WORLDS, type WallpaperWorld } from "./config";
 import day from "./assets/wallpapers/silk-day.jpg";
 import dawn from "./assets/wallpapers/silk-dawn.jpg";
@@ -19,17 +19,21 @@ interface LivingWallpaperTexts {
   wallpaperLiving: string;
   wallpaperLivingHint: string;
   wallpaperApplyLabel: string;
+  glassFolders: string;
+  glassFoldersHint: string;
   /** In the order of `WALLPAPER_WORLDS`. */
   wallpaperWorlds: readonly string[];
 }
 
 /** The wallpapers that move, chosen like any other: a click puts one behind
  * the icons, and a click on a picture below takes it away again. */
-export function LivingWallpapers({ texts, value, onChoose }: {
+export function LivingWallpapers({ texts, value, onChoose, folders, onFolders }: {
   texts: LivingWallpaperTexts;
   /** `null` while the wallpaper is a picture. */
   value: WallpaperWorld | null;
   onChoose: (world: WallpaperWorld) => void;
+  folders: boolean;
+  onFolders: (on: boolean) => void;
 }) {
   return <Card title={texts.wallpaperLiving}>
     <p className="card-note row-hint">{texts.wallpaperLivingHint}</p>
@@ -50,5 +54,8 @@ export function LivingWallpapers({ texts, value, onChoose }: {
         </button>;
       })}
     </div>
+    {value ? <Row label={texts.glassFolders} hint={texts.glassFoldersHint}>
+      <Toggle label={texts.glassFolders} checked={folders} onChange={onFolders} />
+    </Row> : null}
   </Card>;
 }

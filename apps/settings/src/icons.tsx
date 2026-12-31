@@ -1,6 +1,7 @@
 /**
  * Sidebar icons in the style of macOS System Settings: a white glyph on a
- * rounded tile of the section's colour. Static markup, so it lives outside
+ * rounded tile. All tiles are of the same glass, as the Dock's are: a colour
+ * for each would say nothing and tire the eye. Static markup, so it lives outside
  * the components that use it.
  */
 
@@ -13,18 +14,6 @@ export const VELUNA_MARK = <>
   <path opacity=".45" d="M700 312C740 372 830 438 945 438C1040 438 1120 385 1180 312C1145 370 1110 415 1075 455C1030 505 980 533 920 533C800 533 760 410 700 312z" />
   <path d="M32 36C153 36 274 36 395 36C480 36 535 75 575 135C620 200 660 255 700 312C760 410 800 533 920 533C980 533 1030 505 1075 455C1010 535 960 605 890 652C850 685 800 708 745 708C660 708 600 675 550 620C470 530 420 455 375 395C330 335 290 285 250 235C180 130 130 70 32 36z" />
 </>;
-
-const TILES: Record<SectionId, [string, string]> = {
-  home: ["#8f7bff", "#4636c8"],
-  appearance: ["#5c5c62", "#1c1c1e"],
-  dock: ["#4aa3ff", "#0a6cf0"],
-  windows: ["#b57bff", "#7d3ff0"],
-  menubar: ["#ff9f45", "#f0640a"],
-  island: ["#ff6b8f", "#e0245e"],
-  buddy: ["#e89070", "#c4623f"],
-  search: ["#4fd08a", "#17944f"],
-  system: ["#a1a1a6", "#6e6e73"],
-};
 
 const GLYPHS: Record<SectionId, ReactNode> = {
   // Veluna's mark.
@@ -60,7 +49,7 @@ const GLYPHS: Record<SectionId, ReactNode> = {
     <>
       <rect x="4" y="5" width="16" height="14" rx="2" fill="#fff" opacity="0.55" />
       <rect x="4" y="5" width="16" height="3.6" rx="1.6" fill="#fff" />
-      <circle cx="16.8" cy="6.8" r="0.9" fill="#f0640a" />
+      <circle cx="16.8" cy="6.8" r="0.9" fill="#46567c" />
     </>
   ),
   // The notch hanging from the top edge of a screen.
@@ -74,7 +63,7 @@ const GLYPHS: Record<SectionId, ReactNode> = {
   buddy: (
     <>
       <path d="M5.5 6h13v3H20v2.6h-1.5V18H17v-3.4h-1.300V18h-1.500v-3.400H9.800V18H8.300v-3.400H7V18H5.500v-6.400H4V9h1.500z" fill="#fff" />
-      <path d="M7.700 8.400h1.500V11H7.700zM14.800 8.400h1.500V11h-1.500z" fill="#8a3d22" />
+      <path d="M7.700 8.400h1.500V11H7.700zM14.800 8.400h1.500V11h-1.500z" fill="#46567c" />
     </>
   ),
   // A magnifying glass.
@@ -95,17 +84,17 @@ const GLYPHS: Record<SectionId, ReactNode> = {
 };
 
 export function SectionIcon({ section, size = 22 }: { section: SectionId; size?: number }) {
-  const [top, bottom] = TILES[section];
   const gradient = `tile-${section}-${size}`;
   return (
     <svg className="nav-icon" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
       <defs>
         <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={top} />
-          <stop offset="1" stopColor={bottom} />
+          <stop offset="0" style={{ stopColor: "var(--tile-top)" }} />
+          <stop offset="1" style={{ stopColor: "var(--tile-bottom)" }} />
         </linearGradient>
       </defs>
-      <rect width="24" height="24" rx="5.5" fill={`url(#${gradient})`} />
+      <rect width="24" height="24" rx="6.5" fill={`url(#${gradient})`} />
+      <rect x=".5" y=".5" width="23" height="23" rx="6" fill="none" stroke="#fff" strokeOpacity=".3" />
       {GLYPHS[section]}
     </svg>
   );

@@ -1,4 +1,3 @@
-import { type RefObject, useEffect, useState } from "react";
 import type { SectionId } from "./icons";
 import type { Texts } from "./i18n";
 
@@ -9,7 +8,7 @@ type Name = { [K in keyof Texts]: Texts[K] extends string ? K : never }[keyof Te
 export const NAMES: Record<SectionId, readonly Name[]> = {
   home: ["homeWinKey"],
   appearance: [
-    "theme", "menuBarThemeSame", "menuBarTheme", "menuBarWindowTint", "wallpaperLiving", "wallpaperGalleryTitle",
+    "theme", "menuBarThemeSame", "menuBarTheme", "menuBarWindowTint", "wallpaperLiving", "glassFolders", "wallpaperGalleryTitle",
     "wallpaperAutomatic", "wallpaperInterval", "ownWallpapers",
   ],
   dock: [
@@ -24,7 +23,7 @@ export const NAMES: Record<SectionId, readonly Name[]> = {
   ],
   windows: ["genie", "genieSpeed", "showMinimized", "windowPreviews", "clickShowsWindows", "showOtherWorkspaces"],
   menubar: [
-    "menuBarShow", "menuBarHidingMode", "menuBarContent", "menuBarMusic", "aiUsage", "accessoryBattery",
+    "menuBarShow", "menuBarHidingMode", "menuBarContent", "menuBarSigns", "menuBarMusic", "aiUsage", "accessoryBattery",
     "menuBarSystemMonitor", "menuBarNotifications", "menuBarAllDisplays", "menuBarDimInactive", "clockTarget",
     "menuBarIconSize", "menuBarIconSpacing", "menuBarClockFormat", "menuBarClockSize", "menuBarCircle",
     "menuBarIconStyle", "menuBarIconFile", "menuBarCircleMenu", "menuBarCircleExtraActions", "quotesShow",
@@ -72,64 +71,27 @@ export function findSettings(t: Texts, typed: string): Found[] {
 
 /** Scrolls to the setting of that name and lights it up for a moment. */
 export function showSetting(page: HTMLElement, name: string) {
-  const labels = page.querySelectorAll<HTMLElement>(".row-label, .visual-legend, .feature-name, .card-title");
+  const labels = page.querySelectorAll<HTMLElement>(".row-label, .visual-legend, .feature-name, .card-title, .fold-title");
   let row = [...labels].find((label) => label.textContent === name)
-    ?.closest<HTMLElement>(".row-sub, .row, .visual-setting, .feature-tile, .card-group") ?? null;
+    ?.closest<HTMLElement>(".row-sub, .row, .visual-setting, .feature-tile, .card-group, .fold") ?? null;
   // One that is folded away belongs to the switch above it.
-  while (row?.closest("[inert]")) row = row.closest("[inert]")!.previousElementSibling as HTMLElement | null;
+  while (row?.closest(".row-sub[inert]")) row = row.closest(".row-sub[inert]")!.previousElementSibling as HTMLElement | null;
   if (!row) return;
-  row.scrollIntoView({ block: "center" });
-  row.classList.remove("found");
-  void row.offsetWidth;
-  row.classList.add("found");
-  row.querySelector<HTMLElement>("button, input, select")?.focus({ preventScroll: true });
+  const shown = row;
+  openFolds(shown, () => {
+    shown.scrollIntoView({ block: "center" });
+    shown.classList.remove("found");
+    void shown.offsetWidth;
+    shown.classList.add("found");
+    shown.querySelector<HTMLElement>(".row-control button, button:not(.why-button), input, select")?.focus({ preventScroll: true });
+  });
 }
 
-/** The groups of a long page, read from its headings. */
-export function Jumps({ page }: { page: RefObject<HTMLDivElement | null> }) {
-  const [titles, setTitles] = useState<string[]>([]);
-  const [current, setCurrent] = useState(0);
-  const groups = () => [...page.current?.querySelectorAll<HTMLElement>(":scope > .card-group") ?? []];
-  useEffect(() => {
-    const body = page.current;
-    if (!body) return;
-    const read = () => {
-      const next = groups().map((group) => group.querySelector(".card-title")?.textContent ?? "");
-      setTitles((old) => old.join("\n") === next.join("\n") ? old : next);
-    };
-    const scrolled = () => {
-      const edge = body.getBoundingClientRect().top + 40;
-      const passed = groups().filter((group) => group.getBoundingClientRect().top <= edge).length;
-      setCurrent(body.scrollTop + body.clientHeight >= body.scrollHeight - 2 && body.scrollTop > 0
-        ? groups().length - 1 : Math.max(0, passed - 1));
-    };
-    read();
-    scrolled();
-    const watch = new MutationObserver(read);
-    watch.observe(body, { childList: true });
-    body.addEventListener("scroll", scrolled, { passive: true });
-    return () => {
-      watch.disconnect();
-      body.removeEventListener("scroll", scrolled);
-    };
-  }, [page]);
-  if (titles.length < 3) return null;
-  return (
-    <div className="jumps">
-      {titles.map((title, index) => (
-        <button
-          type="button"
-          key={title}
-          className="jump"
-          aria-current={index === current || undefined}
-          onClick={() => page.current?.scrollTo({
-            top: page.current.scrollTop + groups()[index].getBoundingClientRect().top - page.current.getBoundingClientRect().top - 4,
-            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-          })}
-        >
-          {title}
-        </button>
-      ))}
-    </div>
-  );
+/** Opens the closed group something is in, and goes on once it is there. */
+export function openFolds(element: HTMLElement, then: () => void) {
+  const fold = element.closest<HTMLElement>('.fold[data-open="false"]');
+  if (!fold) return then();
+  fold.querySelector<HTMLButtonElement>(".fold-head")?.click();
+  // As long as it takes to unfold.
+  window.setTimeout(then, 260);
 }
