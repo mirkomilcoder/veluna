@@ -136,6 +136,8 @@
   "islandStyleBubble": "버블",
   "islandHoverExpand": "마우스 오버 시 펼치기",
   "islandHoverExpandHint": "노치나 버블에 포인터를 올리면 자동으로 펼쳐집니다.",
+  "islandNews": "일어난 일 알리기",
+  "islandNewsHint": "복사, 다운로드, 스크린샷, 드라이브, 메시지가 아일랜드에 표시됩니다. 아무것도 저장하지 않습니다.",
   "glassFolders": "유리 폴더",
   "glassFoldersHint": "바탕 화면의 폴더가 라이브 배경 색의 유리로 바뀝니다. 끄면 이전 모습으로 돌아갑니다.",
   "menuBarSigns": "모든 아이콘",

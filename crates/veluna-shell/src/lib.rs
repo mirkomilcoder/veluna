@@ -19,6 +19,7 @@ pub mod files;
 pub mod fit;
 pub mod folder;
 pub mod folder_look;
+pub mod happenings;
 pub mod icon_cache;
 pub mod icons;
 pub mod imagery;

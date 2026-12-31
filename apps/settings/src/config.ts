@@ -221,6 +221,7 @@ export interface Config {
   desktopMenu?: boolean;
   /** Expand the music or AI usage island automatically on pointer hover. */
   menuBarIslandHoverExpand?: boolean;
+  menuBarIslandNews?: boolean;
   /** A bell at the right end of the menu bar that opens the notification center. */
   menuBarNotifications: boolean;
   menuBarExtras?: boolean;

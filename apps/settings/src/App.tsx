@@ -1394,6 +1394,13 @@ export function App() {
                     onChange={(menuBarIslandHoverExpand) => update({ menuBarIslandHoverExpand })}
                   />
                 </SubRow>
+                <SubRow label={t.islandNews} hint={t.islandNewsHint} open={islandShown}>
+                  <Toggle
+                    label={t.islandNews}
+                    checked={config.menuBarIslandNews ?? true}
+                    onChange={(menuBarIslandNews) => update({ menuBarIslandNews })}
+                  />
+                </SubRow>
                 <SubRow label={t.menuBarShelf} hint={t.menuBarShelfHint} open={config.menuBar}>
                   <Toggle
                     label={t.menuBarShelf}

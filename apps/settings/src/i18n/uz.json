@@ -136,6 +136,8 @@
   "islandStyleBubble": "Pufak",
   "islandHoverExpand": "Kursor ostida ochilsin",
   "islandHoverExpandHint": "Kursor to‘xtaganda orol yoki pufak ochiladi.",
+  "islandNews": "Hodisalarni aytsin",
+  "islandNewsHint": "Nusxa olish, yuklab olingan fayl, ekran rasmi, disk va xabarlar orolda ko‘rinadi. Hech narsa saqlanmaydi.",
   "glassFolders": "Shisha papkalar",
   "glassFoldersHint": "Ish stolidagi papkalar jonli fon rangidagi shishaga aylanadi. O‘chirilsa, avvalgi holiga qaytadi.",
   "menuBarSigns": "Hamma belgilar",

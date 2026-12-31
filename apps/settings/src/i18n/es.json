@@ -136,6 +136,8 @@
   "islandStyleBubble": "Burbuja",
   "islandHoverExpand": "Expandir al pasar el cursor",
   "islandHoverExpandHint": "Abre la muesca o burbuja al reposar el cursor sobre ella.",
+  "islandNews": "Contar lo que pasa",
+  "islandNewsHint": "Copias, descargas, capturas, unidades y mensajes se ven en la isla. No se guarda nada.",
   "glassFolders": "Carpetas de cristal",
   "glassFoldersHint": "Las carpetas del escritorio se vuelven de cristal con los colores del fondo vivo. Al desactivarlo, vuelven a ser como antes.",
   "menuBarSigns": "Todos los iconos",

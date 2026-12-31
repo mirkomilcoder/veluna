@@ -309,6 +309,43 @@ pub fn items(count: usize) -> String {
     format!("{count} {word}")
 }
 
+/// What the island tells of (`live::news`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewsWord {
+    Copied,
+    PictureCopied,
+    Downloaded,
+    Screenshot,
+    DriveCame,
+    DriveGone,
+    Saver,
+    Microphone,
+    Camera,
+    On,
+    Off,
+}
+
+pub fn news(word: NewsWord) -> &'static str {
+    let words: [&str; 11] = match language() {
+        Language::Es => ["Copiado", "Imagen copiada", "Descargado", "Captura guardada", "Unidad conectada", "Unidad retirada", "Ahorro de energía", "Micrófono en uso", "Cámara en uso", "Activado", "Desactivado"],
+        Language::Fr => ["Copié", "Image copiée", "Téléchargé", "Capture enregistrée", "Lecteur connecté", "Lecteur retiré", "Économie d’énergie", "Micro utilisé", "Caméra utilisée", "Activé", "Désactivé"],
+        Language::De => ["Kopiert", "Bild kopiert", "Heruntergeladen", "Screenshot gespeichert", "Laufwerk verbunden", "Laufwerk entfernt", "Energiesparmodus", "Mikrofon in Benutzung", "Kamera in Benutzung", "Ein", "Aus"],
+        Language::Zh => ["已复制", "图片已复制", "下载完成", "截图已保存", "驱动器已连接", "驱动器已移除", "节电模式", "正在使用麦克风", "正在使用摄像头", "开", "关"],
+        Language::ZhTw => ["已複製", "圖片已複製", "下載完成", "截圖已儲存", "磁碟機已連接", "磁碟機已移除", "省電模式", "正在使用麥克風", "正在使用相機", "開", "關"],
+        Language::Hi => ["कॉपी हुआ", "चित्र कॉपी हुआ", "डाउनलोड पूरा", "स्क्रीनशॉट सहेजा गया", "ड्राइव जुड़ी", "ड्राइव हटाई गई", "बैटरी सेवर", "माइक्रोफ़ोन चालू है", "कैमरा चालू है", "चालू", "बंद"],
+        Language::Ar => ["تم النسخ", "تم نسخ الصورة", "اكتمل التنزيل", "حُفظت لقطة الشاشة", "تم توصيل القرص", "أُزيل القرص", "توفير الطاقة", "الميكروفون قيد الاستخدام", "الكاميرا قيد الاستخدام", "تشغيل", "إيقاف"],
+        Language::Bn => ["কপি হয়েছে", "ছবি কপি হয়েছে", "ডাউনলোড শেষ", "স্ক্রিনশট সংরক্ষিত", "ড্রাইভ যুক্ত হয়েছে", "ড্রাইভ সরানো হয়েছে", "ব্যাটারি সেভার", "মাইক্রোফোন চালু", "ক্যামেরা চালু", "চালু", "বন্ধ"],
+        Language::Pt => ["Copiado", "Imagem copiada", "Baixado", "Captura salva", "Unidade conectada", "Unidade removida", "Economia de energia", "Microfone em uso", "Câmera em uso", "Ativado", "Desativado"],
+        Language::Ru => ["Скопировано", "Картинка скопирована", "Загружено", "Снимок сохранён", "Диск подключён", "Диск извлечён", "Экономия заряда", "Микрофон используется", "Камера используется", "Включено", "Выключено"],
+        Language::Ko => ["복사됨", "이미지 복사됨", "다운로드 완료", "스크린샷 저장됨", "드라이브 연결됨", "드라이브 제거됨", "절전 모드", "마이크 사용 중", "카메라 사용 중", "켜짐", "꺼짐"],
+        Language::Fa => ["کپی شد", "تصویر کپی شد", "دانلود شد", "اسکرین‌شات ذخیره شد", "درایو وصل شد", "درایو جدا شد", "صرفه‌جویی باتری", "میکروفون در حال استفاده", "دوربین در حال استفاده", "روشن", "خاموش"],
+        Language::Tr => ["Kopyalandı", "Resim kopyalandı", "İndirildi", "Ekran görüntüsü kaydedildi", "Sürücü takıldı", "Sürücü çıkarıldı", "Pil tasarrufu", "Mikrofon kullanılıyor", "Kamera kullanılıyor", "Açık", "Kapalı"],
+        Language::Uz => ["Nusxa olindi", "Rasm nusxalandi", "Yuklab olindi", "Ekran rasmi saqlandi", "Disk ulandi", "Disk uzildi", "Quvvat tejash", "Mikrofon ishlayapti", "Kamera ishlayapti", "Yoqildi", "O‘chirildi"],
+        Language::En | Language::Auto => ["Copied", "Picture copied", "Downloaded", "Screenshot saved", "Drive connected", "Drive removed", "Battery saver", "Microphone in use", "Camera in use", "On", "Off"],
+    };
+    words[word as usize]
+}
+
 /// The language chosen in Settings; `Auto` follows Windows.
 static CHOSEN: AtomicU8 = AtomicU8::new(0);
 

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use veluna_shell::{
     arrange,
+    happenings::Happening,
     system,
 };
 use windows::{
@@ -88,6 +89,11 @@ pub struct Reading {
     /// `Some(true)` on Wi-Fi, `Some(false)` on a cable, `None` offline.
     pub network: Option<bool>,
     pub bluetooth: bool,
+    pub caps: bool,
+    /// Windows' battery saver.
+    pub saver: bool,
+    pub microphone: bool,
+    pub camera: bool,
     pub input: Option<String>,
     /// How often the user has changed it (`keyboard::Language`).
     pub input_switches: u32,
@@ -106,6 +112,8 @@ pub enum Activity {
     TimerDone,
     /// A new version is downloaded and checked, waiting for a click.
     Update(String),
+    /// Something happened: told in two lines.
+    News(News),
 }
 
 impl Activity {
@@ -115,6 +123,7 @@ impl Activity {
             Self::Volume(..) => 1.6,
             Self::TimerDone => 8.0,
             Self::LowBattery(_) => 5.0,
+            Self::News(news) => news.seconds,
             _ => 2.6,
         }
     }
@@ -126,6 +135,7 @@ impl Activity {
             Self::LowBattery(_) | Self::Offline => [1.0, 0.2, 0.2, 0.7],
             Self::TimerDone => [1.0, 0.62, 0.2, 0.85],
             Self::Update(_) => [0.55, 0.5, 1.0, 0.6],
+            Self::News(news) => news.glow(),
             Self::Bluetooth(true) | Self::Online(_) => [0.35, 0.6, 1.0, 0.45],
             _ => [0.0; 4],
         }
@@ -136,6 +146,7 @@ impl Activity {
             Self::Volume(..) => 320.0,
             Self::Input(_) => 116.0,
             Self::Update(_) => 344.0,
+            Self::News(news) => news.width,
             Self::Online(_) | Self::Offline | Self::Bluetooth(_) => 184.0,
             _ => 164.0,
         }
@@ -166,6 +177,21 @@ fn news(before: &Reading, now: &Reading) -> Option<Activity> {
     }
     if now.bluetooth != before.bluetooth {
         return Some(Activity::Bluetooth(now.bluetooth));
+    }
+    if now.caps != before.caps {
+        return Some(Activity::News(News::caps(now.caps)));
+    }
+    if now.saver != before.saver && now.battery.is_some() {
+        return Some(Activity::News(News::saver(now.saver)));
+    }
+    // Who listens or looks is told when it begins; the bar's dot stays after.
+    for (camera, now, before) in [
+        (true, now.camera, before.camera),
+        (false, now.microphone, before.microphone),
+    ] {
+        if now && !before {
+            return Some(Activity::News(News::watched(camera, &veluna_shell::status::listening())));
+        }
     }
     // Another window may come with a language of its own: that is no news.
     if now.input_switches == before.input_switches {
@@ -261,7 +287,7 @@ impl Place {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Outcome {
     Stay,
     /// The screens changed: made again at the next reading.
@@ -269,6 +295,8 @@ pub enum Outcome {
     Install,
     /// Open the search, which also answers.
     Ask,
+    /// Open what the news was about.
+    Open(news::Target),
 }
 
 pub struct LiveIsland {
@@ -296,6 +324,8 @@ pub struct LiveIsland {
     /// What rises under the pointer, and what is under it now.
     buttons: Vec<(Hit, ContainerVisual)>,
     over: Option<Hit>,
+    /// A browser is writing a file into Downloads.
+    downloading: bool,
     /// The shade it throws on windows.
     shade: SpriteVisual,
 }
@@ -353,6 +383,7 @@ impl LiveIsland {
             wash: None,
             buttons: Vec::new(),
             over: None,
+            downloading: false,
             shade,
         };
         island.attach()?;
@@ -467,7 +498,26 @@ impl LiveIsland {
         Ok(())
     }
 
+    /// What the PC told of (`veluna_shell::happenings`), the latest last.
+    pub fn hear(&mut self, gfx: &Gfx, happenings: Vec<Happening>) -> Result<()> {
+        for happening in happenings {
+            if let Happening::Downloading(on) = happening {
+                self.downloading = on;
+                if matches!(self.scene, Scene::Idle { .. }) {
+                    self.draw(gfx, false)?;
+                }
+            } else if let Some(news) = News::of(happening) {
+                self.tell(gfx, Activity::News(news))?;
+            }
+        }
+        Ok(())
+    }
+
     fn tell(&mut self, gfx: &Gfx, activity: Activity) -> Result<()> {
+        let activity = match activity {
+            Activity::News(news) => Activity::News(news.measured(gfx)?),
+            other => other,
+        };
         // An open card is in use; it already shows the time and the battery.
         if !self.place.visible || matches!(self.scene, Scene::Card | Scene::Breath) {
             return Ok(());
@@ -510,6 +560,7 @@ impl LiveIsland {
                 let (width, height) = resting(HOVERED);
                 (width, if self.place.hangs() { height + 3.0 } else { height })
             }
+            Scene::Pill(Activity::News(news)) => (news.width, news::HEIGHT),
             Scene::Pill(activity) => (activity.width(), PILL_HEIGHT),
             Scene::Card => CARD,
             Scene::Breath => quick::BREATH,
@@ -542,7 +593,7 @@ impl LiveIsland {
             self.timer(SHRINK, 620);
         }
         self.light(after);
-        self.shed(matches!(self.scene, Scene::Card | Scene::Breath | Scene::Hello(_)))?;
+        self.shed(self.open())?;
         if self.scene == Scene::Hidden {
             self.stop(SHRINK);
             self.fit();
@@ -558,6 +609,13 @@ impl LiveIsland {
     /// The language changed: what it says now is said in the new one.
     pub fn redraw(&mut self, gfx: &Gfx) -> Result<()> {
         if self.scene == Scene::Hidden { Ok(()) } else { self.draw(gfx, false) }
+    }
+
+    fn open(&self) -> bool {
+        matches!(
+            self.scene,
+            Scene::Card | Scene::Breath | Scene::Hello(_) | Scene::Pill(Activity::News(_))
+        )
     }
 
     /// Open, it stands over the windows and throws a shade on them.
@@ -616,6 +674,7 @@ impl LiveIsland {
     fn radius(&self, height: f32) -> f32 {
         match self.scene {
             Scene::Card => 34.0,
+            Scene::Pill(Activity::News(_)) => news::HEIGHT / 2.0,
             Scene::Hello(_) => 32.0,
             _ if self.place.hangs() => (height * 0.42).min(16.0),
             _ => height / 2.0,
@@ -659,7 +718,7 @@ impl LiveIsland {
             let Place { bar, scale, taken, align, at, .. } = self.place;
             let size = self.size();
             let px = |value: f32| (value * scale).round() as i32;
-            let open = matches!(self.scene, Scene::Card | Scene::Hello(_) | Scene::Breath);
+            let open = self.open();
             let height = px(size.1 + TOP + if open { BELOW } else { TOP });
             let width = px(CANVAS);
             // Only the shape answers, not the shade under it.
@@ -718,6 +777,7 @@ impl LiveIsland {
         match self.scene.clone() {
             Scene::Hidden => {}
             Scene::Idle { .. } => self.draw_idle(&pen, size)?,
+            Scene::Pill(Activity::News(news)) => news.draw(&pen, fade)?,
             Scene::Pill(activity) => {
                 self.hits = draw_pill(&pen, &activity, size)?;
             }
@@ -730,7 +790,8 @@ impl LiveIsland {
         let over = self.over.take().filter(|_| !fade);
         self.hover(over)?;
         // The card's rows arrive by themselves.
-        if fade && self.scene != Scene::Card && system::animations_enabled() {
+        let own = matches!(self.scene, Scene::Card | Scene::Pill(Activity::News(_)));
+        if fade && !own && system::animations_enabled() {
             let c = &gfx.compositor;
             let visual: Visual = content.cast()?;
             visual.SetCenterPoint(Vector3::new(size.0 * scale / 2.0, size.1 * scale / 2.0, 0.0))?;
@@ -761,14 +822,18 @@ impl LiveIsland {
                 size.0 - 44.0,
             )?;
             let (orb, gap) = (pen.px(ORB), pen.px(9.0));
-            let left = ((pen.px(size.0) - orb - gap - word.width) / 2.0).max(pen.px(8.0));
+            let beside = if self.downloading { pen.px(18.0) } else { 0.0 };
+            let left = ((pen.px(size.0) - beside - orb - gap - word.width) / 2.0).max(pen.px(8.0));
             let ball = orb::put(pen, ORB, (left + orb / 2.0, middle))?;
             // It wakes up under the pointer, and costs nothing otherwise.
             if self.scene == (Scene::Idle { hovered: true }) {
                 orb::breathe(pen, &ball)?;
             }
             pen.put(&word, left + orb + gap, middle)?;
-            if arrange::awake() {
+            if self.downloading {
+                // Something is on its way: a ring that goes round until it is here.
+                card::waits(pen, (pen.px(size.0 - 15.0), middle))?;
+            } else if arrange::awake() {
                 let cup = pen.gfx.glyph_brush(&[(quick::CUP, 1.0)], pen.scale * 0.62, Ink::Light)?;
                 pen.put(&cup, pen.px(size.0 - 5.0) - cup.width, middle)?.SetOpacity(0.7)?;
             }
@@ -883,6 +948,11 @@ impl LiveIsland {
                 // Beside them the island opens as it always does.
                 _ => {}
             }
+        }
+        if let Scene::Pill(Activity::News(news)) = &self.scene {
+            let opens = news.opens.clone();
+            self.rest(gfx)?;
+            return Ok(opens.map_or(Outcome::Stay, Outcome::Open));
         }
         if self.scene == Scene::Breath || matches!(self.scene, Scene::Hello(_)) {
             self.stop(BREATHED);
@@ -1043,6 +1113,8 @@ fn draw_pill(
             marked('\u{E702}', if *on { BLUE } else { GREY }, "Bluetooth", *on)
         }
         Activity::Input(input) => labelled('\u{E765}', VIOLET, input),
+        // Two lines of its own (`News::draw`).
+        Activity::News(_) => Ok(()),
         Activity::TimerDone => labelled('\u{EA8F}', ORANGE, "0:00"),
         Activity::Update(version) => {
             let end = badge(pen, left, middle, '\u{E74A}', VIOLET)?;
@@ -1081,6 +1153,10 @@ mod tests {
             battery: Some((55, false)),
             network: Some(true),
             bluetooth: true,
+            caps: false,
+            saver: false,
+            microphone: false,
+            camera: false,
             input: Some("EN".into()),
             input_switches: 0,
         }
@@ -1130,6 +1206,8 @@ mod tests {
 
 #[path = "live/hello.rs"]
 mod hello;
+#[path = "live/news.rs"]
+pub(crate) mod news;
 #[path = "live/orb.rs"]
 mod orb;
 #[path = "live/card.rs"]
@@ -1138,6 +1216,7 @@ mod card;
 mod quick;
 
 use card::CARD;
+use news::News;
 use quick::Quick;
 
 #[cfg(test)]

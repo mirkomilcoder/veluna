@@ -573,6 +573,7 @@ impl App {
             return Ok(());
         };
         let toasts = watch.toasts();
+        veluna_shell::happenings::look_for_message();
         if self.attention_enabled {
             self.badge_counts = watch.badges();
             self.sync_badge_visuals()?;

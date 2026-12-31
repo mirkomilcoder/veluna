@@ -136,6 +136,8 @@
   "islandStyleBubble": "氣泡",
   "islandHoverExpand": "懸停展開",
   "islandHoverExpandHint": "將指標停留在劉海或氣泡上時自動展開。",
+  "islandNews": "顯示動態",
+  "islandNewsHint": "複製、下載、截圖、磁碟機和訊息會顯示在島上。不會儲存任何內容。",
   "glassFolders": "玻璃資料夾",
   "glassFoldersHint": "桌面上的資料夾會變成動態桌布配色的玻璃。關閉後恢復原樣。",
   "menuBarSigns": "顯示所有圖示",

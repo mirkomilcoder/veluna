@@ -136,6 +136,8 @@
   "islandStyleBubble": "Bolha",
   "islandHoverExpand": "Expandir ao passar o cursor",
   "islandHoverExpandHint": "Abre o recorte ou bolha ao repousar o cursor sobre ele.",
+  "islandNews": "Contar o que acontece",
+  "islandNewsHint": "Cópias, downloads, capturas, unidades e mensagens aparecem na ilha. Nada é guardado.",
   "glassFolders": "Pastas de vidro",
   "glassFoldersHint": "As pastas da área de trabalho viram vidro nas cores do papel de parede vivo. Desativado, voltam a ser como antes.",
   "menuBarSigns": "Todos os ícones",

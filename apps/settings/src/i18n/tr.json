@@ -136,6 +136,8 @@
   "islandStyleBubble": "Baloncuk",
   "islandHoverExpand": "Üzerine gelince genişlet",
   "islandHoverExpandHint": "İşaretçi üzerinde beklediğinde çentiği veya baloncuğu açar.",
+  "islandNews": "Olanları söylesin",
+  "islandNewsHint": "Kopyalama, indirmeler, ekran görüntüleri, sürücüler ve mesajlar adada görünür. Hiçbir şey saklanmaz.",
   "glassFolders": "Cam klasörler",
   "glassFoldersHint": "Masaüstündeki klasörler canlı duvar kâğıdının renginde cama dönüşür. Kapatılınca eski hâline döner.",
   "menuBarSigns": "Tüm simgeler",

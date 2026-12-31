@@ -653,7 +653,8 @@ pub fn privacy() -> Privacy {
 
 /// File names, in lower case, of the desktop programs that use the microphone
 /// or camera now.
-pub(crate) fn listening() -> Vec<String> {
+#[must_use]
+pub fn listening() -> Vec<String> {
     let mut names = programs_using("microphone");
     names.extend(programs_using("webcam"));
     names

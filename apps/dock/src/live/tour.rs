@@ -55,6 +55,27 @@ fn tour() -> Result<()> {
         settle(Duration::from_millis(550));
         shoot_area(area, &format!("o{}", index + 1))?;
     }
+    // What happened on the PC, in two lines each.
+    use veluna_shell::happenings::Happening;
+    for (index, happening) in [
+        Happening::Copied("Ertaga soat 10:00 da uchrashamizmi?".into()),
+        Happening::CopiedFiles("hisobot.xlsx".into(), 3),
+        Happening::Downloaded("C:\\Downloads\\Veluna-0.4.5.exe".into()),
+        Happening::Screenshot("C:\\Pictures\\Ekran 1.png".into()),
+        Happening::Drive("KINGSTON".into(), "E:\\".into()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        island.hear(&gfx, vec![happening])?;
+        settle(Duration::from_millis(700));
+        shoot_area(area, &format!("n{}", index + 1))?;
+    }
+    island.hear(&gfx, vec![Happening::Downloading(true)])?;
+    island.rest(&gfx)?;
+    settle(Duration::from_millis(700));
+    shoot_area(area, "n6-yuklanmoqda")?;
+    island.hear(&gfx, vec![Happening::Downloading(false)])?;
     // The bar puts itself on top; the island comes back right in front of it.
     let cover = Overlay::new(&gfx, w!("Veluna Bar"))?;
     // Whichever of the two comes first from the top of all windows.

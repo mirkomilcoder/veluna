@@ -30,7 +30,7 @@ export const NAMES: Record<SectionId, readonly Name[]> = {
   ],
   island: [
     "islandShow", "islandPosition", "menuBarIslandAiNotices", "menuBarShelf", "menuBarUsageSeparate",
-    "menuBarUsagePosition", "islandHoverExpand", "musicVisualizer", "islandStyle", "menuBarIslandMerged",
+    "menuBarUsagePosition", "islandHoverExpand", "islandNews", "musicVisualizer", "islandStyle", "menuBarIslandMerged",
     "menuBarIslandCoverTint", "menuBarIslandDarkPopups", "menuBarPlayerStyle", "menuBarUsageGrouping",
     "menuBarUsageGauge", "menuBarUsagePercent", "menuBarUsageWeekly", "menuBarUsageManualSpacing",
     "menuBarUsageSpacing", "menuBarUsageInnerSpacing",

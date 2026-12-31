@@ -136,6 +136,8 @@
   "islandStyleBubble": "气泡",
   "islandHoverExpand": "悬停展开",
   "islandHoverExpandHint": "将指针停留在刘海或气泡上时自动展开。",
+  "islandNews": "显示动态",
+  "islandNewsHint": "复制、下载、截图、驱动器和消息会显示在岛上。不会保存任何内容。",
   "glassFolders": "玻璃文件夹",
   "glassFoldersHint": "桌面上的文件夹会变成动态壁纸配色的玻璃。关闭后恢复原样。",
   "menuBarSigns": "显示所有图标",

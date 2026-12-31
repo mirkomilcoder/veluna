@@ -9,7 +9,19 @@ use crate::{
     overlay::Event,
 };
 
+/// There is something to `happenings::take`.
+pub(super) const HAPPENED: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 59;
+
 impl App {
+    pub(super) fn on_happenings(&mut self) -> Result<()> {
+        let happenings = veluna_shell::happenings::take();
+        let gfx = self.gfx.clone();
+        match &mut self.live {
+            Some(live) => live.hear(&gfx, happenings),
+            None => Ok(()),
+        }
+    }
+
     /// After every event: compares the bar's last readings, asks nothing.
     pub(super) fn sync_live(&mut self) -> Result<()> {
         if self.config.live_wallpaper {
@@ -38,6 +50,11 @@ impl App {
             .and_then(crate::menubar::MenuBar::live_reading);
         // Windows' own volume flyout stands in while ours cannot be seen.
         veluna_shell::osd::take_over(seen.as_ref().is_some_and(|(place, _)| place.visible));
+        veluna_shell::happenings::listen(
+            super::lifecycle::main_window().0 as isize,
+            HAPPENED,
+            seen.is_some() && self.config.menu_bar_island_news,
+        );
         let Some((place, reading)) = seen else {
             self.live = None;
             return Ok(());
@@ -77,6 +94,7 @@ impl App {
             Outcome::Gone => self.live = None,
             Outcome::Install => crate::update::install(),
             Outcome::Ask => crate::search_worker::open(),
+            Outcome::Open(target) => crate::live::news::open(target),
         }
         Ok(true)
     }

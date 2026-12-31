@@ -136,6 +136,8 @@
   "islandStyleBubble": "Kapsel",
   "islandHoverExpand": "Beim Darüberfahren erweitern",
   "islandHoverExpandHint": "Öffnet die Aussparung oder Kapsel, wenn der Mauszeiger darauf verweilt.",
+  "islandNews": "Ereignisse anzeigen",
+  "islandNewsHint": "Kopien, Downloads, Screenshots, Laufwerke und Nachrichten erscheinen in der Insel. Nichts wird gespeichert.",
   "glassFolders": "Glasordner",
   "glassFoldersHint": "Ordner auf dem Desktop werden zu Glas in den Farben des lebenden Hintergrunds. Ausgeschaltet sehen sie aus wie zuvor.",
   "menuBarSigns": "Alle Symbole",

@@ -136,6 +136,8 @@
   "islandStyleBubble": "Bubble",
   "islandHoverExpand": "Expand on hover",
   "islandHoverExpandHint": "Open the notch or bubble when resting the pointer on it.",
+  "islandNews": "Tell what happens",
+  "islandNewsHint": "Copies, finished downloads, screenshots, drives and messages show in the island. Nothing is kept.",
   "glassFolders": "Glass folders",
   "glassFoldersHint": "Folders on the desktop turn into glass in the living wallpaper’s colours. Turned off, they look as before.",
   "menuBarSigns": "Every sign",

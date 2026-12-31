@@ -347,7 +347,7 @@ fn draw_clock(pen: &Pen, arrives: bool) -> Result<()> {
 }
 
 /// A round button of glass; `lit` makes it glow.
-fn lit_round(pen: &Pen, side: f32, lit: Option<(Color, Color)>) -> Result<()> {
+pub(super) fn lit_round(pen: &Pen, side: f32, lit: Option<(Color, Color)>) -> Result<()> {
     let c = &pen.gfx.compositor;
     let (above, below) = lit.unwrap_or((white(52), white(22)));
     let shine = c.CreateLinearGradientBrush()?;
@@ -425,6 +425,27 @@ fn ring(
         }
     }
     pen.layers.InsertAtTop(&visual)?;
+    Ok(())
+}
+
+/// A small ring that goes round: something is on its way.
+pub(super) fn waits(pen: &Pen, at: (f32, f32)) -> Result<()> {
+    let c = &pen.gfx.compositor;
+    let whole = c.CreateContainerVisual()?;
+    let side = pen.px(18.0);
+    whole.SetSize(Vector2::new(side, side))?;
+    whole.SetCenterPoint(Vector3::new(side / 2.0, side / 2.0, 0.0))?;
+    whole.SetOffset(Vector3::new((at.0 - side / 2.0).round(), (at.1 - side / 2.0).round(), 0.0))?;
+    pen.layers.InsertAtTop(&whole)?;
+    let inside = Pen { gfx: pen.gfx, layers: whole.Children()?, scale: pen.scale };
+    ring(&inside, (side / 2.0, side / 2.0), 6.2, 2.0, 0.32, rgba(178, 152, 255, 255), None)?;
+    if system::animations_enabled() {
+        let turn = c.CreateScalarKeyFrameAnimation()?;
+        turn.InsertKeyFrameWithEasingFunction(1.0, 360.0, &c.CreateLinearEasingFunction()?)?;
+        turn.SetDuration(TimeSpan { Duration: 11_000_000 })?;
+        turn.SetIterationBehavior(windows::UI::Composition::AnimationIterationBehavior::Forever)?;
+        whole.StartAnimation(h!("RotationAngleInDegrees"), &turn)?;
+    }
     Ok(())
 }
 

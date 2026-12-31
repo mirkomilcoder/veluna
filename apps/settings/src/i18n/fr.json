@@ -136,6 +136,8 @@
   "islandStyleBubble": "Bulle",
   "islandHoverExpand": "Déplier au survol",
   "islandHoverExpandHint": "Ouvre l'encoche ou la bulle lorsque le pointeur reste dessus.",
+  "islandNews": "Dire ce qui se passe",
+  "islandNewsHint": "Copies, téléchargements, captures, lecteurs et messages s’affichent dans l’îlot. Rien n’est conservé.",
   "glassFolders": "Dossiers en verre",
   "glassFoldersHint": "Les dossiers du bureau deviennent du verre aux couleurs du fond vivant. Désactivé, ils redeviennent comme avant.",
   "menuBarSigns": "Toutes les icônes",

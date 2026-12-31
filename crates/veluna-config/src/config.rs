@@ -186,6 +186,9 @@ pub struct Config {
     /// mouse's battery, the switches. Off, only what is looked at every day
     /// shows: language, search, sound, network, battery.
     pub menu_bar_extras: bool,
+    /// The island tells what just happened: something copied, a finished
+    /// download, a screenshot, a drive, a message.
+    pub menu_bar_island_news: bool,
     /// Folders on the desktop wear a glass icon in the living wallpaper's
     /// colours. Written into the folders themselves, so only when asked for.
     pub glass_folders: bool,
@@ -711,6 +714,7 @@ impl Default for Config {
             menu_bar_island_hover_expand: false,
             menu_bar_notifications: false,
             menu_bar_extras: false,
+            menu_bar_island_news: true,
             glass_folders: false,
             menu_bar_system_monitor: false,
             menu_bar_all_displays: true,
