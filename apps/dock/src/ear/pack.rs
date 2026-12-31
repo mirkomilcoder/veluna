@@ -26,8 +26,8 @@ pub const MODEL: &str = "vosk-model-small-uz-0.22";
 pub const VOICES: &str = "vosk-model-spk-0.4";
 pub const ENGINE: &str = "whisper-b5907";
 pub const STRONG_MODEL: &str = "uzbek-medium-q5.bin";
-const CALL: &str = "call.json";
-const OWNER: &str = "owner.json";
+const CALL: &str = "name.json";
+const OWNER: &str = "voice.json";
 
 #[derive(Clone, Copy)]
 enum Inside {

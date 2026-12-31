@@ -48,7 +48,7 @@ pub fn voice_state() -> VoiceState {
     // It hears without the last one, which only tells voices apart.
     let (light, _) = there(&folder, &LIGHT[..2]);
     let (strong, strong_part) = there(&folder, &STRONG);
-    VoiceState { light, strong, taught: folder.join("call.json").is_file(), light_part, strong_part }
+    VoiceState { light, strong, taught: folder.join("name.json").is_file(), light_part, strong_part }
 }
 
 /// The island does it: it has the microphone and shows how it goes.

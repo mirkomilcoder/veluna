@@ -87,10 +87,6 @@ impl Gate {
     pub fn take(&mut self) -> Vec<i16> {
         std::mem::take(&mut self.whole)
     }
-
-    pub fn forget(&mut self) {
-        self.whole = Vec::new();
-    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! What Hey Veluna understands.
+//! What Veluna understands.
 //!
 //! No microphone, no window and no network here: words come in, and what to
 //! do goes out. So it answers at once, works offline, and every phrase it is
@@ -23,6 +23,7 @@ pub mod owner;
 pub mod place;
 pub mod reply;
 pub mod sounds;
+pub mod spot;
 pub mod tools;
 pub mod wake;
 pub mod when;

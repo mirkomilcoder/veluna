@@ -1,4 +1,4 @@
-//! Hey Veluna: the island is pressed, listens, does what was said and says
+//! Veluna is called: the island is pressed, listens, does what was said and says
 //! what it did. The words are understood on this PC (`veluna_voice`); only
 //! what that does not know goes to the AI the user connected, as text.
 
@@ -374,7 +374,7 @@ impl App {
         if !self.with_ear(Ear::teach) {
             return self.voice_failed(Why::Broken);
         }
-        self.voice_say(teaching(0, false), None)
+        self.voice_say(teaching(0, None), None)
     }
 
     /// It is spoken to: whatever it asked or rang for gives way.
@@ -448,19 +448,11 @@ impl App {
             Why::Network => ("Yuklab bo‘lmadi", "Internetni tekshirib, qayta urinib ko‘ring."),
             Why::Broken => ("Tinglash ishga tushmadi", "Qayta yuklab ko‘ring."),
             Why::Disk => ("Diskka yozib bo‘lmadi", "Joy borligini tekshiring."),
-            Why::Unlike => (
-                "Har safar boshqacha eshitildi",
-                "Jimroq joyda, mikrofonga yaqinroq turib, qayta urinib ko‘ring.",
-            ),
         };
         if why == Why::Broken {
             // The next press fetches it again instead of failing again.
             self.voice.ear = None;
             ear::pack::remove_light();
-        }
-        if why == Why::Unlike {
-            let again = Voice::new(Stage::Telling, title).line(line).button(Act::Teach, "Qayta").button(Act::Over, "Keyin");
-            return self.voice_say(again, Some(20.0));
         }
         self.voice_say(Voice::new(Stage::Telling, title).line(line), Some(6.0))
     }
@@ -515,9 +507,9 @@ impl App {
                 }
                 Heard::Taught { n } if listens => {
                     ring(false);
-                    self.voice_say(teaching(n, false), None)?;
+                    self.voice_say(teaching(n, None), None)?;
                 }
-                Heard::Again { n } if listens => self.voice_say(teaching(n, true), None)?,
+                Heard::Again { n, name } if listens => self.voice_say(teaching(n, Some(name)), None)?,
                 Heard::Learned { owner } => {
                     self.voice_keep("voiceWake", true)?;
                     let told = if owner {
@@ -1032,24 +1024,26 @@ fn fetching(share: f32) -> Voice {
 
 fn ready(wakes: bool) -> Voice {
     let line = if wakes {
-        "Istalgan payt “Hey Veluna” yoki “YouTube’ni och, Veluna” deng. Orolchani bossangiz ham eshitaman."
+        "Istalgan payt “Veluna” yoki “Salom Veluna” deng. Orolchani bossangiz ham eshitaman."
     } else {
         "Orolchani bosing va gapiring."
     };
     Voice::new(Stage::Telling, "Tayyor! Endi sizni taniyman").line(line)
 }
 
-/// What is to be said next, after `done` of them.
-fn teaching(done: u8, again: bool) -> Voice {
+/// What is to be said next, after `done` of them. `again`: that was not it,
+/// but its name may have been there.
+fn teaching(done: u8, again: Option<bool>) -> Voice {
     use veluna_voice::wake::LESSONS;
     // The last one is done: it only thinks now.
     let Some(lesson) = LESSONS.get(usize::from(done)) else {
         return Voice::new(Stage::Thinking, "Ovozingizni eslab qolyapman…");
     };
     let how = match (again, done) {
-        (true, _) => "Yaxshi eshitmadim, yana bir marta.",
-        (false, 0) => "Odatdagi ovozingizda ayting.",
-        (false, _) => "Yaxshi! Endi buni ayting.",
+        (Some(false), _) => "“Veluna” degan so‘zni eshitmadim. Qayta ayting.",
+        (Some(true), _) => "Boshqacharoq eshitildi. Aynan shuni qayta ayting.",
+        (None, 0) => "Odatdagi ovozingizda ayting.",
+        (None, _) => "Yaxshi! Endi buni ayting.",
     };
     Voice::new(Stage::Listening, format!("“{}”", lesson.say)).line(format!("{} / {}. {how}", done + 1, LESSONS.len()))
 }

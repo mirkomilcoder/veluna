@@ -7,7 +7,7 @@ on:
       nima:
         description: Nima kerak
         type: choice
-        options: [hammasi, rasmlar, ornatuvchi, tezlik, sozlamalar, ovoz, quloq, kuchli]
+        options: [hammasi, rasmlar, ornatuvchi, tezlik, sozlamalar, ovoz, quloq, kuchli, ism]
         default: hammasi
 
 permissions:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   sozlamalar:
-    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik' && inputs.nima != 'sozlamalar' && inputs.nima != 'ovoz' && inputs.nima != 'quloq' && inputs.nima != 'kuchli'
+    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik' && inputs.nima != 'sozlamalar' && inputs.nima != 'ovoz' && inputs.nima != 'quloq' && inputs.nima != 'kuchli' && inputs.nima != 'ism'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -35,7 +35,7 @@ jobs:
       - run: npm test
 
   windows:
-    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik' && inputs.nima != 'sozlamalar' && inputs.nima != 'ovoz' && inputs.nima != 'quloq' && inputs.nima != 'kuchli'
+    if: inputs.nima != 'rasmlar' && inputs.nima != 'ornatuvchi' && inputs.nima != 'tezlik' && inputs.nima != 'sozlamalar' && inputs.nima != 'ovoz' && inputs.nima != 'quloq' && inputs.nima != 'kuchli' && inputs.nima != 'ism'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -176,6 +176,17 @@ jobs:
           python-version: '3.12'
       - run: pip install vosk==0.3.45 numpy soundfile
       - run: python tools/ega_sinovi.py
+
+  # Ismi: soatlab begona gapda necha marta adashadi.
+  ism:
+    if: inputs.nima == 'ism'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: which ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
+      - run: tools/ism/sinov.sh
 
   # Quloq: til yuklanadi, haqiqiy odam ovozi mikrofon o'rniga beriladi.
   quloq:

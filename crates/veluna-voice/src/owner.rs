@@ -12,15 +12,17 @@ use serde::{Deserialize, Serialize};
 /// Sentences the voice is learned from, at least.
 pub const LEAST: usize = 4;
 /// How alike the owner's own sentences have to be, or the room is too loud.
-const STEADY: f32 = 0.30;
-/// Never surer or less sure than this, whatever the sentences were like.
-const BAR: (f32, f32) = (0.36, 0.55);
+const STEADY: f32 = 0.16;
+/// Never surer or less sure than this, whatever the sentences were like. On
+/// sixty recordings (`tools/ega_sinovi.py`) others come to 0.24 in one of a
+/// hundred, and the voice's own sentences are under 0.34 in one of twenty.
+const BAR: (f32, f32) = (0.24, 0.38);
 /// Its name alone is a second of speech: its print is rougher, and more is
 /// heard before anything is done.
 const BRIEF: u32 = 170;
-const ROUGH: f32 = 0.06;
+const ROUGH: f32 = 0.05;
 /// So much surer than needed, a sentence teaches it more of the voice.
-const SURE: f32 = 0.14;
+const SURE: f32 = 0.18;
 /// Shorter speech says too little of a voice (frames of 10 ms).
 const SHORT: u32 = 60;
 
@@ -92,7 +94,13 @@ impl Owner {
             return Err(Trouble::Uneven);
         }
         // A tired or a distant voice is a little less like itself.
-        Ok(Self { print, bar: (worst - 0.12).clamp(BAR.0, BAR.1) })
+        Ok(Self { print, bar: (worst - 0.2).clamp(BAR.0, BAR.1) })
+    }
+
+    /// How alike it is, 1 for the very same.
+    #[must_use]
+    pub fn likeness(&self, print: &[f32]) -> f32 {
+        even(print).map_or(-1.0, |print| alike(&print, &self.print))
     }
 
     /// Whose voice `print` is, taken from `frames` hundredths of a second.

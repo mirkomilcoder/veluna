@@ -116,6 +116,21 @@ impl Model {
         Some((print, whole.get("spk_frames")?.as_u64()? as u32))
     }
 
+    /// All that is said in `sound`.
+    pub fn words(&self, sound: &[i16]) -> String {
+        let Some(mut listener) = self.listener().filter(|_| !sound.is_empty()) else {
+            return String::new();
+        };
+        let mut all = String::new();
+        for piece in sound.chunks(super::RATE / 4) {
+            if listener.accept(piece) {
+                super::join(&mut all, &listener.result());
+            }
+        }
+        super::join(&mut all, &listener.last());
+        all
+    }
+
     pub fn listener(&self) -> Option<Listener<'_>> {
         // SAFETY: The model outlives the listener.
         let listener = unsafe { (self.calls.listener_new)(self.model, super::RATE as f32) };

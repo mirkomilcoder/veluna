@@ -8,7 +8,7 @@
 //! leaves the PC. It goes when it has had nothing to hear for a while, or
 //! when the dock goes.
 //!
-//! With "Hey Veluna" on it stays. A quiet room costs next to nothing then:
+//! With "Veluna" on it stays. A quiet room costs next to nothing then:
 //! the recognizer is only given what is louder than the room.
 
 mod gate;
@@ -37,6 +37,7 @@ use windows::Win32::{
 };
 
 use gate::{Gate, Passed, Room};
+use veluna_voice::{spot, wake::LESSONS};
 
 pub const FLAG: &str = "--ear";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -69,8 +70,9 @@ pub enum Heard {
     Weighing,
     /// Its name was heard for the `n`th time while it learns.
     Taught { n: u8 },
-    /// That was not what it had to be: once more, `n` are done.
-    Again { n: u8 },
+    /// That was not what it had to be: once more, `n` are done. `name`: its
+    /// name was in it at least.
+    Again { n: u8, name: bool },
     /// It knows how it is called, and by whom.
     Learned { owner: bool },
     /// It was called, but not by its owner.
@@ -105,8 +107,6 @@ pub enum Why {
     Broken,
     /// No room on the disk, or it cannot be written.
     Disk,
-    /// Its name sounded different every time.
-    Unlike,
 }
 
 // ---- In the dock ----
@@ -242,9 +242,6 @@ fn order(line: &str) -> Option<Order> {
     })
 }
 
-/// Its name is said by now, or this is talk that is not for it. It may come
-/// after a short command, and the quiet around that counts too.
-const NAMED: usize = RATE * 9 / 2;
 /// A breath within what it is told is not longer.
 const BREATH: usize = RATE;
 /// After the microphone could not be opened, it is tried again this much
@@ -322,11 +319,18 @@ struct Sentence {
     words: String,
     /// What came before a pause, already settled.
     before: String,
-    /// It begins with its name.
-    called: bool,
     /// It was called by its name, not by a click: then whose voice it is
-    /// matters.
-    by_name: bool,
+    /// matters. The call itself, as it sounded.
+    call: Vec<i16>,
+    /// A command that was said before its name: "YouTube'ni och, Veluna".
+    earlier: String,
+}
+
+impl Sentence {
+    /// The words without the end of its name, if it was called by it.
+    fn own<'a>(&self, words: &'a str) -> &'a str {
+        if self.call.is_empty() || !self.before.is_empty() { words } else { veluna_voice::wake::after_name(words) }
+    }
 }
 
 enum Mode {
@@ -340,41 +344,63 @@ enum Mode {
 /// What its owner has said of the lessons.
 #[derive(Default)]
 struct Lessons {
-    heard: Vec<String>,
+    /// How surely its name was heard in each.
+    names: Vec<f32>,
     prints: Vec<Vec<f32>>,
     /// Of the one that is being said.
-    text: String,
     sound: Vec<i16>,
+    /// How surely its name is in it, and where it ends.
+    name: (f32, usize),
     missed: u8,
 }
 
 impl Lessons {
+    fn listen(&mut self, sound: &[i16], sure: f32) {
+        self.sound.extend_from_slice(sound);
+        if sure > self.name.0 {
+            self.name = (sure, self.sound.len().saturating_sub(spot::LATE));
+        }
+    }
+
     /// Whether what was said so far is the lesson. `ended`: nothing follows.
-    fn hear(&mut self, model: &vosk::Model, ended: bool) {
-        use veluna_voice::wake::{LESSONS, Told};
-        let Some(lesson) = LESSONS.get(self.heard.len()).filter(|_| !self.text.is_empty()) else {
+    fn judge(&mut self, model: &vosk::Model, ended: bool) {
+        // Shorter is a cough, or the lesson's own bell.
+        let Some(lesson) = LESSONS.get(self.names.len()).filter(|_| self.sound.len() > RATE) else {
+            if ended {
+                self.sound.clear();
+                self.name = Default::default();
+            }
             return;
         };
-        let right = match lesson.told(&self.text) {
-            Told::Whole => true,
-            Told::Part if !ended => return,
-            // Heard badly again and again: the others will do.
-            _ => self.missed >= 2 && self.text.chars().filter(|c| c.is_alphabetic()).count() > 4,
+        let named = self.name.0 >= spot::LIKELY;
+        let right = named && {
+            let (before, after) = self.sound.split_at(self.name.1);
+            let before = &before[..before.len().saturating_sub(spot::LONG)];
+            let (before, after) = (model.words(before), model.words(after));
+            let fits = lesson.fits(&before, &after);
+            if !fits {
+                veluna_shell::log::line(&format!("ear: instead of {:?}: {before:?}, its name, {after:?}", lesson.say));
+            }
+            // Its name is there; the rest may be heard badly again and again.
+            fits || ended && self.missed >= 2
         };
-        let (text, sound) = (std::mem::take(&mut self.text), std::mem::take(&mut self.sound));
+        if !right && !ended {
+            return;
+        }
+        let (sound, name) = (std::mem::take(&mut self.sound), std::mem::take(&mut self.name));
         if right {
             self.missed = 0;
-            self.heard.push(text);
+            self.names.push(name.0);
             self.prints.extend(model.print(&sound).map(|(print, _)| print));
-            say(&Heard::Taught { n: self.heard.len() as u8 });
+            say(&Heard::Taught { n: self.names.len() as u8 });
         } else {
             self.missed += 1;
-            say(&Heard::Again { n: self.heard.len() as u8 });
+            say(&Heard::Again { n: self.names.len() as u8, name: named });
         }
     }
 
     fn are_over(&self) -> bool {
-        self.heard.len() >= veluna_voice::wake::LESSONS.len()
+        self.names.len() >= LESSONS.len()
     }
 }
 
@@ -506,13 +532,9 @@ impl Mind {
         let mut gate = Gate::default();
         let mut next = Some(first);
         let mut silence = 0usize;
-        // What came so far of what the gate let in.
-        let mut said = String::new();
-        // Talk that did not begin with its name: not listened to until it ends.
-        let mut others = false;
-        let mut spoken = 0usize;
+        let mut spotter = spot::Spotter::default();
         // What was said just before a breath: its name may follow.
-        let mut held: (String, Vec<i16>) = Default::default();
+        let mut held: Vec<i16> = Vec::new();
         if matches!(mode, Mode::Hears(_)) {
             self.ready_strong();
         }
@@ -533,7 +555,8 @@ impl Mind {
                         if let Mode::Hears(sentence) = mode {
                             let mut last = std::mem::take(&mut sentence.before);
                             join(&mut last, &listener.last());
-                            self.told(std::mem::take(sentence), &last);
+                            let by_name = !sentence.call.is_empty();
+                            self.told(std::mem::take(sentence), &last, by_name);
                         }
                         return Ends::Failed;
                     }
@@ -549,8 +572,8 @@ impl Mind {
                 Ok(Order::Teach) => {
                     listener.reset();
                     gate = Gate::default();
+                    spotter.forget();
                     silence = 0;
-                    said.clear();
                     say(&Heard::Open);
                     *mode = Mode::Learns(Lessons::default());
                 }
@@ -581,20 +604,17 @@ impl Mind {
                     if matches!(mode, Mode::Learns(..)) {
                         say(&Heard::Level { v: level });
                     }
-                    let (fed, over) = match gate.pass(samples, level) {
-                        Passed::Nothing => {
-                            silence += RATE / 16;
+                    let heard = samples.clone();
+                    let passed = gate.pass(samples, level);
+                    // The quiet before a word belongs to how it sounds.
+                    let sure = spotter.hear(&heard, !matches!(passed, Passed::Nothing));
+                    match (passed, &mut *mode) {
+                        (Passed::Nothing, _) => {
+                            silence += heard.len();
                             if silence > BREATH {
-                                held = Default::default();
+                                held.clear();
                                 if let Mode::Learns(lessons) = mode {
-                                    lessons.hear(model, true);
-                                    if lessons.are_over() {
-                                        self.learned(lessons);
-                                        if !self.wakes {
-                                            return Ends::Over;
-                                        }
-                                        *mode = Mode::Waits;
-                                    }
+                                    lessons.judge(model, true);
                                 }
                             }
                             if matches!(mode, Mode::Learns(..)) && silence > SILENT * 2 {
@@ -604,99 +624,57 @@ impl Mind {
                                     return Ends::Over;
                                 }
                             }
-                            continue;
                         }
-                        Passed::Sound(fed) => (fed, false),
-                        Passed::End => (Vec::new(), true),
-                    };
-                    silence = 0;
-                    if !over && !others {
-                        spoken += fed.len();
-                        if listener.accept(&fed) {
-                            let part = listener.result();
-                            join(&mut said, &part);
+                        (Passed::Sound(fed), Mode::Learns(lessons)) => {
+                            silence = 0;
+                            lessons.listen(&fed, sure);
                         }
-                    }
-                    let now = if over {
-                        let last = listener.last();
-                        join(&mut said, &last);
-                        said.clone()
-                    } else {
-                        let mut now = said.clone();
-                        join(&mut now, &listener.partial());
-                        now
-                    };
-                    match mode {
-                        Mode::Waits if !others && self.call.hear(&now).is_some() => {
-                            let sound = gate.take();
+                        (Passed::End, Mode::Learns(lessons)) => {
+                            silence = 0;
+                            lessons.judge(model, false);
+                        }
+                        (Passed::Sound(_), _) if sure >= self.call.bar => {
+                            silence = 0;
+                            let mut sound = std::mem::take(&mut held);
+                            sound.extend(gate.take());
+                            gate = Gate::default();
+                            spotter.forget();
                             if self.is_stranger(model, &sound) {
-                                // It stays asleep, whatever else they say.
-                                others = true;
-                                if !over {
-                                    continue;
-                                }
-                                listener.reset();
-                                said.clear();
-                                spoken = 0;
-                                others = false;
+                                veluna_shell::log::line("ear: called, but not by its owner");
                                 continue;
                             }
                             say(&Heard::Called);
                             self.ready_strong();
-                            let mut sentence = Sentence { called: true, by_name: true, sound, ..Sentence::default() };
-                            // Said in one breath with what it is for: the
-                            // recognizer goes on where it is.
-                            if over || !said.is_empty() {
-                                listener.reset();
-                                sentence.called = false;
-                                sentence.sound.clear();
+                            let after = sound.len().saturating_sub(spot::LATE);
+                            // A command may stand before the name.
+                            let before = &sound[..after.saturating_sub(spot::LONG)];
+                            let earlier = if before.len() > RATE { model.words(before) } else { String::new() };
+                            let mut sentence = Sentence { sound: sound[after..].to_vec(), ..Sentence::default() };
+                            if is_whole(&earlier) {
+                                say(&Heard::Part { t: earlier.clone() });
+                                sentence.earlier = earlier;
                             }
+                            listener.reset();
+                            listener.accept(&sound[after..]);
+                            sentence.call = sound;
                             *mode = Mode::Hears(sentence);
-                            said.clear();
-                            spoken = 0;
-                            gate = Gate::default();
-                            continue;
                         }
-                        Mode::Waits if over && !others => {
-                            let mut whole = std::mem::take(&mut held.0);
-                            join(&mut whole, &now);
-                            let mut sound = std::mem::take(&mut held.1);
-                            sound.extend(gate.take());
-                            // Only what is surely a command: people talk
-                            // about it, too.
-                            let before = self.call.hear_last(&whole).filter(|before| is_whole(before)).map(str::to_owned);
-                            match before {
-                                Some(before) if !self.is_stranger(model, &sound) => {
-                                    say(&Heard::Called);
-                                    say(&Heard::Said { t: before });
-                                }
-                                Some(_) => {}
-                                None => held = (now, sound),
-                            }
+                        (Passed::Sound(_), _) => silence = 0,
+                        (Passed::End, _) => {
+                            silence = 0;
+                            held = gate.take();
                         }
-                        Mode::Waits if spoken > NAMED && !others => {
-                            others = true;
-                            gate.forget();
-                        }
-                        Mode::Learns(lessons) if over => {
-                            join(&mut lessons.text, &now);
-                            lessons.sound.extend(gate.take());
-                            lessons.hear(model, false);
-                            if lessons.are_over() {
-                                self.learned(lessons);
-                                if !self.wakes {
-                                    return Ends::Over;
-                                }
-                                *mode = Mode::Waits;
-                            }
-                        }
-                        _ => {}
                     }
-                    if over {
-                        listener.reset();
-                        said.clear();
-                        spoken = 0;
-                        others = false;
+                    if let Mode::Learns(lessons) = mode
+                        && lessons.are_over()
+                    {
+                        self.learned(lessons);
+                        if !self.wakes {
+                            return Ends::Over;
+                        }
+                        gate = Gate::default();
+                        spotter.forget();
+                        *mode = Mode::Waits;
                     }
                 }
                 Mode::Hears(sentence) => {
@@ -708,16 +686,15 @@ impl Mind {
                     // breathe in the middle of theirs.
                     if listener.accept(&samples) {
                         let part = listener.result();
-                        let part = self.after_name(sentence.called, &part);
+                        let part = sentence.own(&part);
                         if part.is_empty() && sentence.before.is_empty() {
-                            // Only its name so far, or a cough.
+                            // Only the end of its name so far, or a cough.
                             sentence.sound.clear();
                         }
-                        sentence.called = false;
-                        join(&mut sentence.before, &part);
+                        join(&mut sentence.before, part);
                     }
                     let mut now = sentence.before.clone();
-                    join(&mut now, &self.after_name(sentence.called, &listener.partial()));
+                    join(&mut now, sentence.own(&listener.partial()));
                     if now != sentence.words {
                         sentence.words = now;
                         sentence.moved = sentence.heard;
@@ -725,7 +702,8 @@ impl Mind {
                     }
                     let still = sentence.heard - sentence.moved;
                     let over = if sentence.words.is_empty() {
-                        still > SILENT
+                        // A command was there before the name: nothing more is waited for long.
+                        still > if sentence.earlier.is_empty() { SILENT } else { RATE }
                     } else {
                         still > STUCK
                             || still > STEADY && sentence.hush > HUSH
@@ -735,12 +713,19 @@ impl Mind {
                         continue;
                     }
                     let mut last = std::mem::take(&mut sentence.before);
-                    join(&mut last, &self.after_name(sentence.called, &listener.last()));
-                    let sentence = std::mem::take(sentence);
-                    if sentence.by_name && !last.is_empty() && self.is_stranger(model, &sentence.sound) {
+                    join(&mut last, sentence.own(&listener.last()));
+                    let mut sentence = std::mem::take(sentence);
+                    if last.is_empty() && !sentence.earlier.is_empty() {
+                        last = std::mem::take(&mut sentence.earlier);
+                        sentence.sound.clear();
+                    }
+                    let mut whole = std::mem::take(&mut sentence.call);
+                    let by_name = !whole.is_empty();
+                    whole.extend_from_slice(&sentence.sound);
+                    if by_name && !last.is_empty() && self.is_stranger(model, &whole) {
                         say(&Heard::Stranger);
                     } else {
-                        self.told(sentence, &last);
+                        self.told(sentence, &last, by_name);
                     }
                     if !self.wakes {
                         return Ends::Over;
@@ -749,6 +734,7 @@ impl Mind {
                     while sound.try_recv().is_ok() {}
                     listener.reset();
                     gate = Gate::default();
+                    spotter.forget();
                     *mode = Mode::Waits;
                 }
             }
@@ -757,10 +743,8 @@ impl Mind {
 
     /// The lessons are over: how it is called, and by whom.
     fn learned(&mut self, lessons: &Lessons) {
-        let Some(call) = veluna_voice::wake::Call::learn(&lessons.heard) else {
-            veluna_shell::log::line(&format!("ear: its name was heard as {:?}", lessons.heard));
-            return say(&Heard::Failed { why: Why::Unlike });
-        };
+        let call = veluna_voice::wake::Call::learn(&lessons.names);
+        veluna_shell::log::line(&format!("ear: its name was heard this surely: {:?}", lessons.names));
         if pack::keep_call(&call).is_err() {
             return say(&Heard::Failed { why: Why::Disk });
         }
@@ -783,6 +767,7 @@ impl Mind {
             return false;
         };
         if owner.whose(&print, frames) == Voice::Other {
+            veluna_shell::log::line(&format!("ear: another voice, {:.2} alike", owner.likeness(&print)));
             return true;
         }
         if owner.hear(&print, frames) {
@@ -791,19 +776,9 @@ impl Mind {
         false
     }
 
-    /// The words without its name, if it was called in the same breath.
-    fn after_name(&self, called: bool, words: &str) -> String {
-        let rest = if called { self.call.hear(words).unwrap_or(words) } else { words };
-        // The end of its name, heard as a word of its own: "hey vel u na".
-        if called && !rest.contains(' ') && rest.chars().filter(|c| c.is_alphabetic()).count() < 4 {
-            return String::new();
-        }
-        rest.to_owned()
-    }
-
     /// Says what was said, written again by the large recognizer when the
     /// small one's words are not surely a command.
-    fn told(&mut self, sentence: Sentence, last: &str) {
+    fn told(&mut self, sentence: Sentence, last: &str, by_name: bool) {
         if last.is_empty() {
             say(&Heard::Silent);
             return;
@@ -836,7 +811,7 @@ impl Mind {
                 }
             });
             if let Some(better) = better.filter(|better| !better.is_empty()) {
-                words = self.after_name(true, &better);
+                words = if by_name { veluna_voice::wake::after_name(&better).to_owned() } else { better };
             }
         }
         say(&if words.is_empty() { Heard::Silent } else { Heard::Said { t: words } });

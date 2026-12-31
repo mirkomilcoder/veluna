@@ -376,7 +376,7 @@ pub struct Config {
     pub voice_on: bool,
     /// Called by its name, it answers its owner's voice only.
     pub voice_owner: bool,
-    /// It listens all the time for "Hey Veluna", on this PC. Off until its
+    /// It listens all the time for "Veluna", on this PC. Off until its
     /// owner has taught it their voice.
     pub voice_wake: bool,
     /// What is said is written down by the large recognizer, once it is here.

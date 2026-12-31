@@ -333,7 +333,7 @@ export interface Config {
   voiceOn?: boolean;
   /** Called by its name, it answers its owner's voice only. */
   voiceOwner?: boolean;
-  /** It listens for "Hey Veluna". */
+  /** It listens for "Veluna". */
   voiceWake?: boolean;
   voiceStrong?: boolean;
   /** What is said goes to Google to be written down. */

@@ -1,6 +1,6 @@
 [package]
 name = "veluna-voice"
-description = "What Hey Veluna understands: Uzbek commands turned into things to do"
+description = "What Veluna understands: Uzbek commands turned into things to do"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
