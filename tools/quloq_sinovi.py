@@ -125,34 +125,70 @@ for tovush, matn in gaplar:
     print(f"- aytilgan: {matn}\n  eshitgan: {one}  ({parts} ta oraliq, gapdan keyin {after:.1f} s)")
     assert one["e"] == "said" and parts > 1
 
-# Chaqiruv: "ism" o'rnida bitta odamning gap boshi, to'rt marta.
-ovozli = numpy.flatnonzero(numpy.abs(gaplar[0][0]) > 1500)[0]
-ism = gaplar[0][0][max(0, ovozli - 1600): ovozli + 19000]
-jim = lambda soniya: numpy.random.default_rng(1).integers(-12, 12, int(16000 * soniya)).astype(numpy.int16)
-xona = numpy.random.default_rng(2)
-marta = [numpy.clip(ism * kuch, -32000, 32000).astype(numpy.int16) for kuch in (1.0, 0.8, 1.15, 0.9)]
-ear, heard = start(yoz("orgat.wav", numpy.concatenate([jim(1.0), *[bolak for bir in marta for bolak in (bir, jim(1.4))]])))
-tell(ear, "teach")
-one, seen = until(heard, {"learned", "failed", "silent"}, 60)
-print("o'rgatish:", [each for each in seen if each["e"] != "level"])
-assert one["e"] == "learned"
-tell(ear, "quit")
-ear.wait(timeout=10)
-print("egasi:", one)
-print("eslab qolgani:", (Path(os.environ["LOCALAPPDATA"]) / "Veluna/voice/call.json").read_text(encoding="utf-8"))
+# Sozlash va chaqiruv: gaplarni sun'iy ovozlar aytadi. O'zbekchasi yo'q, turkchasi
+# eng yaqini, shuning uchun yozuvi turkcha.
+from piper import PiperVoice, SynthesisConfig
 
-egasi = gaplar[0][0][max(0, ovozli - 1600):]
-for nom, tovush, chaqiradi, faqat in [
-    ("egasi, faqat egasiga", numpy.concatenate([jim(1.5), egasi]), True, True),
-    ("begona gapirdi, faqat egasiga", numpy.concatenate([jim(1.5), ism, jim(0.15), gaplar[4][0]]), None, True),
-    ("bir nafasda", numpy.concatenate([jim(1.5), ism, jim(0.15), gaplar[4][0]]), True, False),
-    ("chaqirib, kutib", numpy.concatenate([jim(1.5), ism, jim(1.6), gaplar[4][0]]), True, False),
-    ("begona gap", numpy.concatenate([jim(1.5), gaplar[3][0], jim(1.5), gaplar[5][0]]), False, False),
+PIPER = "https://huggingface.co/rhasspy/piper-voices/resolve/main/tr/tr_TR/"
+ovozlar = {}
+for kim in ("dfki", "fahrettin"):
+    for oxiri in (".onnx", ".onnx.json"):
+        fetch(f"{PIPER}{kim}/medium/tr_TR-{kim}-medium{oxiri}", f"{kim}{oxiri}")
+    ovozlar[kim] = PiperVoice.load(f"{kim}.onnx")
+
+
+def ayt(kim, gap, tezlik=1.0):
+    bolaklar = list(ovozlar[kim].synthesize(gap, SynthesisConfig(length_scale=tezlik)))
+    tovush = numpy.concatenate([bir.audio_int16_array for bir in bolaklar]).astype(numpy.float32)
+    eski = bolaklar[0].sample_rate
+    joy = numpy.arange(int(len(tovush) * 16000 / eski)) * eski / 16000
+    # Quyi chastotalar qoladi: 16000 ga o'tganda shovqin chiqmaydi.
+    tovush = numpy.convolve(tovush, numpy.hanning(5) / numpy.hanning(5).sum(), "same")
+    return numpy.interp(joy, numpy.arange(len(tovush)), tovush).astype(numpy.int16)
+
+
+jim = lambda soniya: numpy.random.default_rng(1).integers(-12, 12, int(16000 * soniya)).astype(numpy.int16)
+DARSLAR = ["Hey Veluna!", "Salom Veluna!", "Veluna, oç!", "Hey Veluna, yutubni oç!", "Yutubni oç, Veluna!"]
+XATO = []
+
+
+def orgat(nom, gaplar):
+    ear, heard = start(yoz("orgat.wav", numpy.concatenate([jim(1.0), *[bolak for gap in gaplar for bolak in (gap, jim(2.2))]])))
+    tell(ear, "teach")
+    one, seen = until(heard, {"learned", "failed", "silent"}, 90)
+    print(f"{nom}:", [each for each in seen if each["e"] != "level"])
+    tell(ear, "quit")
+    ear.wait(timeout=10)
+    xotira = Path(os.environ["LOCALAPPDATA"]) / "Veluna/voice/call.json"
+    print("  eslab qolgani:", xotira.read_text(encoding="utf-8") if xotira.exists() else None)
+    if one != {"e": "learned", "owner": True}:
+        XATO.append(nom)
+    return seen
+
+
+sekin = 1.15
+darslar = [ayt("dfki", gap, sekin) for gap in DARSLAR]
+for gap, tovush in zip(DARSLAR, darslar):
+    print(f"  {gap} -> {eshit(tovush)[0]}")
+# Birinchi gap yarmida to'xtatildi: hisobga olinmaydi, yana so'raladi.
+seen = orgat("o'rgatish, bittasi chala", [darslar[0][: len(darslar[0]) // 3], *darslar])
+orgat("o'rgatish", darslar)
+
+for nom, tovush, chaqiradi, aytadi, faqat in [
+    ("hey", ayt("dfki", "Hey Veluna, telegramni oç!", sekin), True, True, True),
+    ("salom, kutib", numpy.concatenate([ayt("dfki", "Salom Veluna!", sekin), jim(1.4), ayt("dfki", "Yutubni oç!", sekin)]), True, True, True),
+    ("ismi oxirida", ayt("dfki", "Yutubni oç, Veluna!", sekin), True, True, True),
+    ("ismi oxirida, nafas olib", numpy.concatenate([ayt("dfki", "Telegramni oç!", sekin), jim(0.5), ayt("dfki", "Veluna!", sekin)]), True, True, True),
+    ("begona, faqat egasiga", ayt("fahrettin", "Hey Veluna, telegramni oç!", sekin), None, False, True),
+    ("begona, ismi oxirida", ayt("fahrettin", "Yutubni oç, Veluna!", sekin), None, False, True),
+    ("begona, hammaga", ayt("fahrettin", "Hey Veluna, telegramni oç!", sekin), None, None, False),
+    ("ismisiz buyruq", ayt("dfki", "Yutubni oç!", sekin), False, False, True),
+    ("begona gap", numpy.concatenate([gaplar[3][0], jim(1.5), gaplar[5][0]]), False, False, False),
 ]:
-    ear, heard = start(yoz("chaqir.wav", tovush))
+    ear, heard = start(yoz("chaqir.wav", numpy.concatenate([jim(1.5), tovush, jim(1.5)])))
     tell(ear, "owner on" if faqat else "owner off")
     tell(ear, "wake on")
-    seen, by = [], time.time() + len(tovush) / 16000 + 9
+    seen, by = [], time.time() + len(tovush) / 16000 + 12
     while time.time() < by:
         try:
             one = heard.get(timeout=0.5)
@@ -164,11 +200,14 @@ for nom, tovush, chaqiradi, faqat in [
             seen.append(one)
     kinds = [each["e"] for each in seen]
     print(f"{nom}: {[each for each in seen if each['e'] in ('called', 'said', 'silent', 'stranger')]}")
-    if chaqiradi is not None:
-        assert ("called" in kinds) == chaqiradi, nom
-    assert not chaqiradi or "said" in kinds, nom
+    for bormi, kerak in (("called" in kinds, chaqiradi), ("said" in kinds, aytadi)):
+        if kerak is not None and bormi != kerak:
+            XATO.append(nom)
     tell(ear, "quit")
     ear.wait(timeout=10)
+print("xatolar:", XATO)
+if XATO:
+    raise SystemExit(f"chaqiruv: {XATO}")
 
 # Kuchli tinglash: yuklanadi, bo'lingan joyidan davom etadi, shubhali gapni qayta yozadi.
 ear, heard = start()

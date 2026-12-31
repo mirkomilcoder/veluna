@@ -189,7 +189,7 @@ jobs:
           shared-key: rasmlar
       - run: cargo build -p veluna
       - run: "cargo test -p veluna -- --test-threads=1 voice:: wise:: 'ear::'"
-      - run: pip install numpy soundfile
+      - run: pip install numpy soundfile piper-tts
       - run: python tools/quloq_sinovi.py target/debug/veluna.exe
         timeout-minutes: 22
         env:

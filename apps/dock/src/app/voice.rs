@@ -374,7 +374,7 @@ impl App {
         if !self.with_ear(Ear::teach) {
             return self.voice_failed(Why::Broken);
         }
-        self.voice_say(teaching(0), None)
+        self.voice_say(teaching(0, false), None)
     }
 
     /// It is spoken to: whatever it asked or rang for gives way.
@@ -395,7 +395,7 @@ impl App {
         self.voice_takes_over();
         if !self.config.voice_on || !ear::pack::is_here() {
             let offer = Voice::new(Stage::Telling, "Veluna AI hali yoqilmagan")
-                .line("Yoqsangiz, o‘zbekcha tinglashni yuklaydi (80 MB) va “Hey Veluna” deganingizdan ovozingizni tanib oladi. Keyin faqat sizga javob beradi.")
+                .line("Yoqsangiz, o‘zbekcha tinglashni yuklaydi (80 MB), keyin 5 ta qisqa gapingizdan ovozingizni tanib oladi. Keyin faqat sizga javob beradi.")
                 .button(Act::Enable, "Yoqish")
                 .button(Act::Over, "Hozir emas");
             return self.voice_say(offer, Some(40.0));
@@ -515,8 +515,9 @@ impl App {
                 }
                 Heard::Taught { n } if listens => {
                     ring(false);
-                    self.voice_say(teaching(n), None)?;
+                    self.voice_say(teaching(n, false), None)?;
                 }
+                Heard::Again { n } if listens => self.voice_say(teaching(n, true), None)?,
                 Heard::Learned { owner } => {
                     self.voice_keep("voiceWake", true)?;
                     let told = if owner {
@@ -546,7 +547,7 @@ impl App {
                 Heard::Failed { why } => self.voice_failed(why)?,
                 // Whatever is still said after the island was closed.
                 _ if !listens => {}
-                Heard::Open | Heard::Called | Heard::Weighing | Heard::Taught { .. } => {}
+                Heard::Open | Heard::Called | Heard::Weighing | Heard::Taught { .. } | Heard::Again { .. } => {}
                 // A question keeps its buttons while its answer is spoken.
                 Heard::Part { .. } | Heard::Silent if self.voice.asks => {}
                 // Nothing more to say: the answer stays its time.
@@ -1031,19 +1032,26 @@ fn fetching(share: f32) -> Voice {
 
 fn ready(wakes: bool) -> Voice {
     let line = if wakes {
-        "Istalgan payt “Hey Veluna” deb chaqiring. Orolchani bossangiz ham eshitaman."
+        "Istalgan payt “Hey Veluna” yoki “YouTube’ni och, Veluna” deng. Orolchani bossangiz ham eshitaman."
     } else {
         "Orolchani bosing va gapiring."
     };
     Voice::new(Stage::Telling, "Tayyor! Endi sizni taniyman").line(line)
 }
 
-fn teaching(done: u8) -> Voice {
-    let line = match done {
-        0 => "Odatdagi ovozingizda, bir marta.".to_owned(),
-        done => format!("{done} / {}. Yana bir marta.", ear::TIMES),
+/// What is to be said next, after `done` of them.
+fn teaching(done: u8, again: bool) -> Voice {
+    use veluna_voice::wake::LESSONS;
+    // The last one is done: it only thinks now.
+    let Some(lesson) = LESSONS.get(usize::from(done)) else {
+        return Voice::new(Stage::Thinking, "Ovozingizni eslab qolyapman…");
     };
-    Voice::new(Stage::Listening, "“Hey Veluna” deng").line(line)
+    let how = match (again, done) {
+        (true, _) => "Yaxshi eshitmadim, yana bir marta.",
+        (false, 0) => "Odatdagi ovozingizda ayting.",
+        (false, _) => "Yaxshi! Endi buni ayting.",
+    };
+    Voice::new(Stage::Listening, format!("“{}”", lesson.say)).line(format!("{} / {}. {how}", done + 1, LESSONS.len()))
 }
 
 fn tell(late: &Mutex<Vec<Late>>, window: isize, one: Late) {
