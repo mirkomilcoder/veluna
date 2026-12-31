@@ -37,7 +37,8 @@ use windows::{
                 ShellWindows,
             },
             WindowsAndMessaging::{
-                CallNextHookEx, FindWindowExW, GUITHREADINFO, GetClassNameW, GetForegroundWindow,
+                CallNextHookEx, FindWindowExW, GUI_INMENUMODE,
+                GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO, GetClassNameW, GetForegroundWindow,
                 GetGUIThreadInfo, GetMessageW, GetWindowThreadProcessId, HC_ACTION,
                 KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW,
                 PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
@@ -114,6 +115,8 @@ fn on_files() -> bool {
         };
         GetGUIThreadInfo(GetWindowThreadProcessId(front, None), &mut info).is_ok()
             && info.hwndCaret.is_invalid()
+            // Not while a menu is open: Space chooses there.
+            && info.flags.0 & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE).0 == 0
             && is_list(&class_of(info.hwndFocus))
     }
 }
@@ -274,7 +277,7 @@ fn view_of(front: HWND) -> Option<IFolderView2> {
         for index in 0..windows.Count().ok()? {
             let Ok(found) = windows.Item(&VARIANT::from(index)) else { continue };
             let Ok(window) = found.cast::<IWebBrowser2>() else { continue };
-            if !window.HWND().is_ok_and(|hwnd| hwnd.0 as isize == front.0 as isize) {
+            if !window.HWND().is_ok_and(|hwnd| hwnd.0 == front.0 as isize) {
                 continue;
             }
             let Some(browser) = found
