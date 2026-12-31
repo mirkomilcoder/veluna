@@ -80,6 +80,8 @@ export interface WeatherCity { label: string; latitudeE2: number; longitudeE2: n
 
 export type SearchMonitor = "mouse" | "active" | "primary";
 export type SearchEngine = "google" | "bing" | "duckduckgo" | "brave" | "ecosia" | "startpage" | "custom";
+export type Guardian = "off" | "on" | "full";
+
 export type SearchStyle = "spotlight" | "launchpad" | "both";
 export type SearchTheme = "dock" | "windows" | "light" | "dark";
 export interface SearchKeyword {
@@ -222,6 +224,15 @@ export interface Config {
   /** Expand the music or AI usage island automatically on pointer hover. */
   menuBarIslandHoverExpand?: boolean;
   menuBarIslandNews?: boolean;
+  /** Looks after pauses and sleep; "full" begins them itself. */
+  guardian?: Guardian;
+  guardianEvery?: number;
+  /** Minutes since midnight; null for never. */
+  guardianNight?: number | null;
+  /** Minutes a day, by the app's id. */
+  guardianLimits?: Record<string, number>;
+  noticeLeaving?: boolean;
+  reopen?: boolean;
   /** A bell at the right end of the menu bar that opens the notification center. */
   menuBarNotifications: boolean;
   menuBarExtras?: boolean;
@@ -406,6 +417,19 @@ export const pickMenuIcon = (current: string | null, images: string) =>
   invoke<string | null>("pick_menu_icon", { current, images });
 export const menuIconPreview = (path: string) => invoke<string | null>("menu_icon_preview", { path });
 /** Version, Windows build, displays and settings without location or user name. */
+/** Mirrors `Day` of crates/veluna-shell/src/activity.rs. */
+export interface ActivityDay {
+  day: number;
+  minutes: number;
+  night: number;
+  pauses: number;
+  apps: Record<string, { name: string; minutes: number }>;
+}
+export const activityDays = () => invoke<ActivityDay[]>("activity_days");
+export const activityForget = () => invoke<void>("activity_forget");
+/** Windows Hello; null when this PC has none. */
+export const askWho = (reason: string) => invoke<boolean | null>("ask_who", { reason });
+
 export const diagnostics = () => invoke<string>("diagnostics");
 /** Applies a pasted report or config.json; pinned and recent apps stay. */
 export const importSettings = (text: string) => invoke<Config>("import_settings", { text });

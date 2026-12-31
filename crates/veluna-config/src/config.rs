@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     ApiFormat, Appearance, BuddyChat, BuddySize, ClockFormat, DEFAULT_ICON_TILE_SCALE,
     DOCK_EDGE_GAP_RANGE, DOCK_WINDOW_GAP_RANGE, DockApps, DockAutoHideSpeed, DockDensity,
-    DockGroup, DockPosition, DockWidget, ExplorerIcon, GenieSpeed, ICON_SIZE_RANGE,
+    DockGroup, DockPosition, DockWidget, ExplorerIcon, GenieSpeed, Guardian, ICON_SIZE_RANGE,
     ICON_TILE_SCALE_RANGE, IconPlate, IconTileStyle, IslandPosition, IslandStyle,
     MAX_ICON_TILE_COLORS, MAX_MAGNIFIED_SIZE, MAX_QUOTE_CHARS, MAX_QUOTES, MascotCharacter,
     MenuBarIcon, Performance, PinnedFolder, PlayerStyle, QuoteChange, SearchConfig, StartIcon,
@@ -189,6 +189,19 @@ pub struct Config {
     /// The island tells what just happened: something copied, a finished
     /// download, a screenshot, a drive, a message.
     pub menu_bar_island_news: bool,
+    /// Looks after pauses and sleep. Off by default.
+    pub guardian: Guardian,
+    /// Minutes at the PC before a pause is due.
+    pub guardian_every: u32,
+    /// When it is time to sleep, in minutes since midnight; `None` for never.
+    pub guardian_night: Option<u32>,
+    /// How many minutes a day an app may have, by its id.
+    pub guardian_limits: std::collections::BTreeMap<String, u32>,
+    /// Asks whether the user left once nobody has been at the PC for a while,
+    /// and locks it when there is no answer.
+    pub notice_leaving: bool,
+    /// After the PC was off, offers to open again what was open before.
+    pub reopen: bool,
     /// Folders on the desktop wear a glass icon in the living wallpaper's
     /// colours. Written into the folders themselves, so only when asked for.
     pub glass_folders: bool,
@@ -510,6 +523,9 @@ impl Config {
     /// Brings out-of-range values (a hand-edited file) back into range.
     #[must_use]
     pub fn sanitized(mut self) -> Self {
+        self.guardian_every = self.guardian_every.clamp(20, 180);
+        self.guardian_night = self.guardian_night.filter(|at| *at < 24 * 60);
+        self.guardian_limits.retain(|_, minutes| (5..=24 * 60).contains(minutes));
         self.icon_size = self.icon_size.clamp(ICON_SIZE_RANGE.0, ICON_SIZE_RANGE.1);
         self.icon_tile_scale = self
             .icon_tile_scale
@@ -718,6 +734,12 @@ impl Default for Config {
             menu_bar_notifications: false,
             menu_bar_extras: false,
             menu_bar_island_news: true,
+            guardian: Guardian::Off,
+            guardian_every: 60,
+            guardian_night: Some(23 * 60),
+            guardian_limits: std::collections::BTreeMap::new(),
+            notice_leaving: false,
+            reopen: true,
             glass_folders: false,
             menu_bar_system_monitor: false,
             menu_bar_all_displays: true,

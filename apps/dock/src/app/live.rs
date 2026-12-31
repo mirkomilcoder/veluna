@@ -96,6 +96,9 @@ impl App {
             Outcome::Install => crate::update::install(),
             Outcome::Ask => crate::search_worker::open(),
             Outcome::Open(target) => crate::live::news::open(target),
+            Outcome::Care(subject, answer, picked) => {
+                self.care_answered(subject, answer, &picked)?;
+            }
         }
         Ok(true)
     }

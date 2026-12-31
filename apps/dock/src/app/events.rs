@@ -1284,10 +1284,13 @@ pub(super) unsafe extern "system" fn wndproc(
         WM_TIMER if w.0 == super::COMPANION_TIMER => with_app("idle mascot", App::companion_tick),
         WM_TIMER if w.0 == WELCOME_TIMER => with_app("welcome", App::welcome),
         WM_TIMER if w.0 == BREAK_TIMER => with_app("break", App::break_tick),
+        WM_TIMER if w.0 == super::care::CARE_TIMER => with_app("guardian", App::care_minute),
+        WM_TIMER if w.0 == super::care::REOPEN_TIMER => with_app("reopen", App::offer_reopening),
         // Unlocked: maybe the first time today (see `App::welcome`).
         WM_WTSSESSION_CHANGE if w.0 == WTS_SESSION_LOCK as usize => {
             with_app("pause mascot", |app| {
                 app.companion_locked(true);
+                app.care_locked(true);
                 app.weather_locked(true);
                 app.pause_local_music();
                 Ok(())
@@ -1299,6 +1302,7 @@ pub(super) unsafe extern "system" fn wndproc(
                 // Explorer has not finished showing/hiding the taskbar yet.
                 app.invalidate_appbars();
                 app.companion_locked(false);
+                app.care_locked(false);
                 app.weather_locked(false);
                 app.weather_resumed()?;
                 app.arm_welcome();
@@ -1463,6 +1467,7 @@ pub(super) unsafe extern "system" fn wndproc(
         0x0011 => {
             with_app("save before shutdown", |app| {
                 app.save_local_music();
+                app.care_ends();
                 Ok(())
             });
             return LRESULT(1);

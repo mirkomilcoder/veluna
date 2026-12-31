@@ -35,6 +35,7 @@ export const NAMES: Record<SectionId, readonly Name[]> = {
     "menuBarUsageGauge", "menuBarUsagePercent", "menuBarUsageWeekly", "menuBarUsageManualSpacing",
     "menuBarUsageSpacing", "menuBarUsageInnerSpacing",
   ],
+  care: ["careMode", "careEvery", "careNight", "careApps", "careLeaving", "careReopen"],
   buddy: [
     "buddy", "buddyWeight", "buddyConnect", "buddyChat", "buddyHelps", "buddyFocusGuard", "buddyCleanLinks",
     "buddyWelcomeBack",

@@ -661,7 +661,7 @@ impl Drop for Watch {
     }
 }
 
-fn complete<T: RuntimeType>(operation: IAsyncOperation<T>) -> Option<T> {
+pub(crate) fn complete<T: RuntimeType>(operation: IAsyncOperation<T>) -> Option<T> {
     complete_with_timeout(operation, TIMEOUT)
 }
 

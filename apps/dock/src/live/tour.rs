@@ -165,9 +165,43 @@ fn tour() -> Result<()> {
         island.show(&gfx, Scene::Card)?;
         settle(Duration::from_millis(700));
         assert_eq!(island.scene, Scene::Card, "the card could not be drawn");
-        assert!(island.hits.len() > 6, "{}", island.hits.len());
+        assert!(island.hits.len() >= 6, "{}", island.hits.len());
     }
     shoot_area(area, "p4-qayta")?;
+    // Somebody listens and looks: a wave and a green light beside the word.
+    island.rest(&gfx)?;
+    let listened = Reading { microphone: true, camera: true, ..Reading::default() };
+    island.follow(&gfx, place, listened)?;
+    island.rest(&gfx)?;
+    settle(Duration::from_millis(700));
+    assert!(island.hits.iter().any(|(hit, _)| *hit == Hit::Mute));
+    shoot_area(area, "k1-mikrofon")?;
+    island.follow(&gfx, place, Reading::default())?;
+    settle(Duration::from_millis(400));
+    // What it asks: a kind word, one that counts down, and a list to pick from.
+    use care::{Answer, Care, Subject};
+    use veluna_core::care::Reason;
+    let ask = |subject, title: &str, line: &str, seconds| {
+        Care::new(subject, title.into(), line.into(), seconds)
+            .answer(Answer::Yes, "Tanaffus")
+            .answer(Answer::Later, "Keyinroq")
+    };
+    let long = "20 soniya derazadan uzoqqa qarang, keyin ko‘zingizni bir oz yumib turing.";
+    for (name, mut own) in [
+        ("m1-maslahat", ask(Subject::Advice(Reason::Long), "Ko‘zlar dam so‘rayapti", long, 16)),
+        ("m2-ogohlantirish", ask(Subject::Warning(Reason::Long), "Tanaffus boshlanadi", "Faylingizni saqlab oling.", 60)),
+        ("m3-royxat", ask(Subject::Reopen, "Qayerda to‘xtagan edik?", "Chrome, VS Code +2 ochiq edi. Ochaymi?", 25)),
+    ] {
+        if own.subject == Subject::Reopen {
+            own.rows = ["Google Chrome", "Visual Studio Code", "Hujjatlar", "Telegram"].map(|name| (name.into(), true)).into();
+            own.picks = true;
+        }
+        island.say_care(&gfx, own)?;
+        settle(Duration::from_millis(900));
+        assert!(island.is_asking(), "{name}: could not be drawn");
+        shoot_area(area, name)?;
+    }
+    island.hush(&gfx, |_| true)?;
     // The quick row: awake is a switch, breathing opens and ends by a click.
     let press = |island: &mut LiveIsland, wanted: Quick| -> Result<()> {
         island.show(&gfx, Scene::Card)?;

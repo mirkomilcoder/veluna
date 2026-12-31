@@ -183,6 +183,29 @@ fn open_animation_settings() -> Result<(), String> {
     launcher::open(page).map_err(|error| error.to_string())
 }
 
+/// The days the guardian has written down, for its page.
+#[tauri::command]
+async fn activity_days() -> Result<Vec<veluna_shell::activity::Day>, String> {
+    tauri::async_runtime::spawn_blocking(|| veluna_shell::activity::Log::load().days)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn activity_forget() -> Result<(), String> {
+    veluna_shell::activity::Log::forget().map_err(|error| error.to_string())
+}
+
+/// Windows asks who is there: a face, a finger or the PIN. `None` when this PC
+/// has none of them.
+#[tauri::command]
+async fn ask_who(window: tauri::WebviewWindow, reason: String) -> Result<Option<bool>, String> {
+    let owner = window.hwnd().map(|hwnd| hwnd.0 as isize).unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || veluna_shell::who::ask(owner, &reason))
+        .await
+        .map_err(|error| error.to_string())
+}
+
 /// Asks for the folder the dock shows as a menu, opened at `current`;
 /// `None` if the user cancels. The dialog runs on its own thread, so the
 /// window keeps drawing behind it.
@@ -448,6 +471,9 @@ fn main() {
             windows_preferences,
             open_animation_settings,
             pick_folder,
+            activity_days,
+            activity_forget,
+            ask_who,
             pick_clock_target,
             pick_menu_icon,
             menu_icon_preview,
