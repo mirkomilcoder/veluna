@@ -19,6 +19,7 @@ veluna-config = { path = "crates/veluna-config" }
 veluna-core = { path = "crates/veluna-core" }
 veluna-search = { path = "crates/veluna-search" }
 veluna-shell = { path = "crates/veluna-shell" }
+veluna-voice = { path = "crates/veluna-voice" }
 
 [workspace.lints.clippy]
 perf = { level = "deny", priority = -1 }

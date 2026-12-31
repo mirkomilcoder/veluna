@@ -1285,6 +1285,7 @@ pub(super) unsafe extern "system" fn wndproc(
         WM_TIMER if w.0 == WELCOME_TIMER => with_app("welcome", App::welcome),
         WM_TIMER if w.0 == BREAK_TIMER => with_app("break", App::break_tick),
         WM_TIMER if w.0 == super::care::CARE_TIMER => with_app("guardian", App::care_minute),
+        WM_TIMER if w.0 == super::voice::DUE_TIMER => with_app("reminder", App::promises_tick),
         WM_TIMER if w.0 == super::care::REOPEN_TIMER => with_app("reopen", App::offer_reopening),
         // Unlocked: maybe the first time today (see `App::welcome`).
         WM_WTSSESSION_CHANGE if w.0 == WTS_SESSION_LOCK as usize => {
@@ -1512,6 +1513,7 @@ pub(super) unsafe extern "system" fn wndproc(
                 }))
             });
         }
+        super::voice::HEARD => with_app("voice", App::voice_heard),
         super::live::HAPPENED => with_app("what happened", App::on_happenings),
         super::peek::ASKED => with_app("peek", |app| app.on_peek_key(w.0)),
         super::peek::READ => with_app("peek", |app| app.on_peek_read()),

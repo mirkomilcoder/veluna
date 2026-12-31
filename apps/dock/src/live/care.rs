@@ -39,6 +39,8 @@ pub enum Subject {
     Reopen,
     /// Nobody seems to be here.
     Away,
+    /// Asked for by the user: an alarm or a reminder.
+    Reminder,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +121,7 @@ impl Care {
             Subject::Warning(_) => [1.0, 0.62, 0.24, 0.9],
             Subject::Reopen => [0.62, 0.52, 1.0, 0.9],
             Subject::Away => [0.42, 0.62, 1.0, 0.8],
+            Subject::Reminder => [1.0, 0.74, 0.36, 0.9],
         }
     }
 
@@ -196,13 +199,17 @@ impl LiveIsland {
         }
         let care = care.clone();
         self.stop(super::ANSWER);
-        if care.subject == Subject::Reopen {
+        let subject = care.subject;
+        if matches!(subject, Subject::Reopen | Subject::Reminder) {
             // Waits in the island, for whoever did not see it.
             self.waiting = Some(*care);
             self.rest(gfx)?;
-            return Ok(Outcome::Stay);
+            return Ok(if subject == Subject::Reminder {
+                Outcome::Care(subject, Answer::Silence, Vec::new())
+            } else {
+                Outcome::Stay
+            });
         }
-        let subject = care.subject;
         self.rest(gfx)?;
         Ok(Outcome::Care(subject, Answer::Silence, Vec::new()))
     }

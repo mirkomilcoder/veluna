@@ -17,6 +17,7 @@ veluna-config.workspace = true
 veluna-core.workspace = true
 veluna-search.workspace = true
 veluna-shell.workspace = true
+veluna-voice.workspace = true
 veluna-weather = { path = "../../crates/veluna-weather" }
 png = "0.18"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls", "system-proxy"] }
@@ -57,6 +58,9 @@ windows = { workspace = true, features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_Multimedia",
+    "Win32_System_Com_StructuredStorage",
     "Win32_Security",
     "Win32_Security_Cryptography",
     "Win32_System_Com",

@@ -53,6 +53,7 @@ const LEAVE: usize = 4;
 const OPEN: usize = 5;
 const BREATHED: usize = 6;
 const ANSWER: usize = 7;
+const SPOKEN: usize = 8;
 /// How long the pointer rests on the island before it opens by itself.
 const OPEN_MS: u32 = 350;
 
@@ -226,6 +227,8 @@ enum Scene {
     Hello(hello::Hello),
     /// It asks, and waits for an answer.
     Care(Box<Care>),
+    /// It listens, or says what it did.
+    Voice(Box<Voice>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,6 +243,7 @@ enum Hit {
     /// Close the offer until the next start.
     Later,
     Answer(Answer),
+    Voice(voice::Act),
     /// The microphone, silenced or heard again.
     Mute,
 }
@@ -307,6 +311,7 @@ pub enum Outcome {
     Open(news::Target),
     /// What was asked, what was answered, and which rows were on.
     Care(Subject, Answer, Vec<usize>),
+    Voice(voice::Act),
 }
 
 pub struct LiveIsland {
@@ -346,6 +351,7 @@ pub struct LiveIsland {
     waiting: Option<Care>,
     /// The microphone was silenced here.
     muted: bool,
+    moving: voice::Moving,
 }
 
 impl LiveIsland {
@@ -407,6 +413,7 @@ impl LiveIsland {
             answers_by: None,
             waiting: None,
             muted: false,
+            moving: voice::Moving::default(),
         };
         island.attach()?;
         island.rest(gfx)?;
@@ -479,7 +486,7 @@ impl LiveIsland {
                     self.draw(gfx, false)?;
                 }
             }
-            if matches!(self.scene, Scene::Care(_)) {
+            if matches!(self.scene, Scene::Care(_) | Scene::Voice(_)) {
                 // Asked over whatever fills the screen.
                 self.fit();
             } else if !place.visible {
@@ -556,7 +563,7 @@ impl LiveIsland {
             other => other,
         };
         // An open card is in use; it already shows the time and the battery.
-        if !self.place.visible || matches!(self.scene, Scene::Card | Scene::Breath | Scene::Care(_)) {
+        if !self.place.visible || matches!(self.scene, Scene::Card | Scene::Breath | Scene::Care(_) | Scene::Voice(_)) {
             return Ok(());
         }
         self.told = Some(Instant::now());
@@ -605,6 +612,7 @@ impl LiveIsland {
             Scene::Breath => quick::BREATH,
             Scene::Hello(hello) => (hello.width, hello::HEIGHT),
             Scene::Care(care) => (care::WIDTH, care.height()),
+            Scene::Voice(voice) => voice.size(),
         }
     }
 
@@ -675,7 +683,7 @@ impl LiveIsland {
     fn open(&self) -> bool {
         matches!(
             self.scene,
-            Scene::Card | Scene::Breath | Scene::Hello(_) | Scene::Care(_) | Scene::Pill(Activity::News(_))
+            Scene::Card | Scene::Breath | Scene::Hello(_) | Scene::Care(_) | Scene::Voice(_) | Scene::Pill(Activity::News(_))
         )
     }
 
@@ -710,6 +718,7 @@ impl LiveIsland {
             Scene::Card => [0.52, 0.55, 1.0, 0.95],
             Scene::Hello(hello) => hello.glow(),
             Scene::Care(care) => care.glow(),
+            Scene::Voice(voice) => voice.glow(),
             _ => [0.0; 4],
         };
         glass_board::glow([red, green, blue], strength);
@@ -738,7 +747,7 @@ impl LiveIsland {
             Scene::Card => 34.0,
             Scene::Pill(Activity::News(_)) => news::HEIGHT / 2.0,
             Scene::Hello(_) => 32.0,
-            Scene::Care(_) => 32.0,
+            Scene::Care(_) | Scene::Voice(_) => 32.0,
             _ if self.place.hangs() => (height * 0.42).min(16.0),
             _ => height / 2.0,
         }
@@ -816,6 +825,7 @@ impl LiveIsland {
     fn clear(&mut self, _gfx: &Gfx) -> Result<()> {
         self.hits.clear();
         self.buttons.clear();
+        self.moving = voice::Moving { level: self.moving.level, ..voice::Moving::default() };
         // Closing the scene closes its pictures with it; the card's light is
         // made once and used again, and without this the card opened black
         // from the second time on.
@@ -854,6 +864,7 @@ impl LiveIsland {
             Scene::Breath => quick::draw_breath(&pen, size)?,
             Scene::Hello(hello) => hello::draw(&pen, &hello)?,
             Scene::Care(care) => self.draw_care(&pen, &care, fade)?,
+            Scene::Voice(voice) => self.draw_voice(&pen, &voice, fade)?,
         }
         self.stage.Children()?.InsertAtTop(&content)?;
         // Drawn again under the pointer, it is where it was.
@@ -1017,6 +1028,10 @@ impl LiveIsland {
             }
             Event::Timer(SECOND) => self.second(gfx)?,
             Event::Timer(ANSWER) => return self.care_tick(gfx),
+            Event::Timer(SPOKEN) => {
+                self.stop(SPOKEN);
+                return Ok(if self.is_voice() { Outcome::Voice(voice::Act::Over) } else { Outcome::Stay });
+            }
             Event::Timer(BREATHED) => {
                 self.stop(BREATHED);
                 if self.scene == Scene::Breath {
@@ -1027,7 +1042,7 @@ impl LiveIsland {
             Event::Move(x, y) => {
                 self.stop(LEAVE);
                 self.care_held(true);
-                if matches!(self.scene, Scene::Card | Scene::Care(_)) {
+                if matches!(self.scene, Scene::Card | Scene::Care(_) | Scene::Voice(_)) {
                     let over = self.hit(x, y);
                     self.hover(over)?;
                 }
@@ -1051,10 +1066,11 @@ impl LiveIsland {
                     self.hover(None)?;
                     self.care_held(false);
                 }
+                Scene::Voice(_) => self.hover(None)?,
                 _ => {}
             },
             Event::Click(x, y) => return self.click(gfx, x, y),
-            Event::Menu(..) if matches!(self.scene, Scene::Care(_)) => {}
+            Event::Menu(..) if matches!(self.scene, Scene::Care(_) | Scene::Voice(_)) => {}
             // The card with the clock and the timers, whatever a click does.
             Event::Menu(..) => {
                 self.stop(BACK);
@@ -1083,6 +1099,9 @@ impl LiveIsland {
     fn click(&mut self, gfx: &Gfx, x: f32, y: f32) -> Result<Outcome> {
         if matches!(self.scene, Scene::Care(_)) {
             return self.care_click(gfx, x, y);
+        }
+        if self.is_voice() {
+            return Ok(self.voice_click(x, y));
         }
         if matches!(self.scene, Scene::Pill(Activity::Update(_))) {
             // A click already on its way to what was there before is no yes.
@@ -1118,14 +1137,14 @@ impl LiveIsland {
             self.draw(gfx, false)?;
             return Ok(Outcome::Stay);
         }
-        // At rest it says what a click does; a running timer opens its card.
+        // At rest a click is a call; a running timer opens its card.
         if matches!(self.scene, Scene::Idle { .. }) && self.ends.is_none() {
             self.stop(OPEN);
             if let Some(care) = self.waiting.take() {
                 self.say_care(gfx, care)?;
                 return Ok(Outcome::Stay);
             }
-            return Ok(Outcome::Ask);
+            return Ok(Outcome::Voice(voice::Act::Start));
         }
         if self.scene != Scene::Card {
             self.stop(BACK);
@@ -1133,7 +1152,7 @@ impl LiveIsland {
             return Ok(Outcome::Stay);
         }
         match self.hit(x, y) {
-            Some(Hit::Install | Hit::Later | Hit::Answer(_) | Hit::Mute) => {}
+            Some(Hit::Install | Hit::Later | Hit::Answer(_) | Hit::Voice(_) | Hit::Mute) => {}
             Some(Hit::Ask) => {
                 self.rest(gfx)?;
                 return Ok(Outcome::Ask);
@@ -1379,11 +1398,14 @@ pub(crate) mod orb;
 mod card;
 #[path = "live/quick.rs"]
 mod quick;
+#[path = "live/voice.rs"]
+pub(crate) mod voice;
 
 use card::CARD;
 use care::{Answer, Care, Subject};
 use news::News;
 use quick::Quick;
+use voice::Voice;
 
 #[cfg(test)]
 #[path = "live/tour.rs"]

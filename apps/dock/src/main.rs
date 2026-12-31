@@ -9,6 +9,7 @@
 //! - `veluna --usage-worker`      internal one-shot quota reader
 //! - `veluna --shell-worker`      internal one-shot shell action
 //! - `veluna --search-worker <pid>` internal search window process
+//! - `veluna --ear <pid>`         internal microphone and recognizer
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -33,6 +34,7 @@ mod dock_shelf;
 mod dock_status;
 mod dock_usage;
 mod drop;
+mod ear;
 mod edge_watch;
 mod file_menu;
 mod flight;
@@ -73,6 +75,7 @@ mod update;
 mod usage;
 mod wallpaper;
 mod weather;
+mod wise;
 
 use std::env;
 
@@ -155,6 +158,7 @@ fn main() -> Result<()> {
         [accessories::USB_FLAG] => accessories::usb_worker_main(),
         [shell_work::FLAG] => shell_work::worker_main(),
         [file_menu::FLAG] => file_menu::worker_main(),
+        [ear::FLAG, _] => ear::run(),
         [veluna_search::FLAG, dock] => {
             Ok(veluna_search::run(dock.parse().context("invalid pid")?)?)
         }

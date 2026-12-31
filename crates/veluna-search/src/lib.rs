@@ -29,6 +29,18 @@ mod surface;
 pub mod textfield;
 mod uninstall;
 
+/// Every app of the Start menu: its name, and what [`open`] takes. The calling
+/// thread must have initialised COM.
+pub fn installed_apps() -> Vec<(String, String)> {
+    index::apps()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|app| (app.name, app.target))
+        .collect()
+}
+
+pub use shell::{focus_existing_app, open};
+
 pub use app::run;
 
 /// The argument of `veluna.exe` that starts the search process, followed by

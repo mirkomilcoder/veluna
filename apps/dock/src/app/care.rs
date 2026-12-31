@@ -33,7 +33,7 @@ use crate::{
 };
 
 pub(super) const CARE_TIMER: usize = 36;
-pub(super) const REOPEN_TIMER: usize = 37;
+pub(super) const REOPEN_TIMER: usize = 40;
 const MINUTE_MS: u32 = 60_000;
 /// After the PC started: whatever starts by itself is there by then.
 const REOPEN_MS: u32 = 18_000;
@@ -135,7 +135,7 @@ impl App {
     }
 
     /// Through the island, if there is one.
-    fn ask(&mut self, asks: Care) -> Result<bool> {
+    pub(super) fn ask(&mut self, asks: Care) -> Result<bool> {
         let gfx = self.gfx.clone();
         match &mut self.live {
             Some(live) => live.say_care(&gfx, asks).map(|()| true),
@@ -151,7 +151,7 @@ impl App {
             self.care.rest = None;
             let gfx = self.gfx.clone();
             if let Some(live) = &mut self.live {
-                let _ = live.hush(&gfx, |subject| subject != Subject::Reopen);
+                let _ = live.hush(&gfx, |subject| !matches!(subject, Subject::Reopen | Subject::Reminder));
             }
         } else {
             care::back();
@@ -172,7 +172,7 @@ impl App {
         }
     }
 
-    fn name_of(&mut self, id: &str) -> String {
+    pub(super) fn name_of(&mut self, id: &str) -> String {
         if let Some(name) = self.care.names.get(id) {
             return name.clone();
         }
@@ -358,6 +358,7 @@ impl App {
 
     pub(super) fn care_answered(&mut self, subject: Subject, answer: Answer, picked: &[usize]) -> Result<()> {
         match (subject, answer) {
+            (Subject::Reminder, answer) => self.reminder_answered(answer),
             (Subject::Reopen, Answer::Yes) => {
                 let offer = std::mem::take(&mut self.care.offer);
                 let wanted = offer

@@ -12,10 +12,14 @@
 //! - [`wake`]: whether Veluna was called
 //! - [`owner`]: whether it was called by its owner
 //! - [`reply`]: what it says back
+//! - [`place`]: the app or the site a name stands for
+//! - [`due`]: alarms and reminders
 
+pub mod due;
 pub mod mind;
 pub mod numbers;
 pub mod owner;
+pub mod place;
 pub mod reply;
 pub mod tools;
 pub mod wake;

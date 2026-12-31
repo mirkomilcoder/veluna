@@ -141,7 +141,7 @@ fn tour() -> Result<()> {
     settle(Duration::from_millis(500));
     // A click asks; the right button opens the card.
     let outcome = island.handle(&gfx, Event::Click(CANVAS * scale / 2.0, 10.0))?;
-    assert_eq!(outcome, Outcome::Ask);
+    assert_eq!(outcome, Outcome::Voice(voice::Act::Start));
     island.handle(&gfx, Event::Menu(CANVAS * scale / 2.0, 10.0))?;
     settle(Duration::from_millis(700));
     shoot_area(area, "p1-karta")?;
@@ -202,6 +202,45 @@ fn tour() -> Result<()> {
         shoot_area(area, name)?;
     }
     island.hush(&gfx, |_| true)?;
+    // It listens, thinks, answers and asks, and is never an empty shape.
+    use voice::{Act, Stage, Voice};
+    let long = "Bugun Toshkentda havo ochiq, kunduzi 12 daraja iliq bo‘ladi, kechqurun esa sovuqroq, qalinroq kiyinib oling.";
+    for (name, voice) in [
+        ("v1-tinglash", Voice::new(Stage::Listening, "Labbay?")),
+        ("v2-gap", Voice::new(Stage::Listening, "telegramni och va menga ertaga ertalab soat yettida uyg‘onishni eslat")),
+        ("v3-oylash", Voice::new(Stage::Thinking, "O‘ylayapman…").heard("bugun havo qanday")),
+        ("v4-javob", Voice::new(Stage::Telling, long).heard("bugun havo qanday")),
+        ("v5-qisqa", Voice::new(Stage::Telling, "Telegram ochilyapti").heard("telegramni och")),
+        (
+            "v6-savol",
+            Voice::new(Stage::Telling, "Kompyuterni o‘chiraymi?").button(Act::Yes, "Ha").button(Act::No, "Yo‘q"),
+        ),
+        (
+            "v7-taklif",
+            Voice::new(Stage::Telling, "Meni ovoz bilan chaqirsangiz bo‘ladi")
+                .line("O‘zbekcha tinglash bir marta yuklanadi (65 MB), keyin internetsiz ishlaydi. Ovozingiz kompyuterdan chiqmaydi.")
+                .button(Act::Fetch, "Yuklash")
+                .button(Act::Type, "Yozib so‘rash"),
+        ),
+        ("v8-yuklash", Voice::new(Stage::Fetching, "O‘zbekcha tinglash yuklanyapti").line("65 MB, bir marta.").share(0.43)),
+    ] {
+        let listens = voice.stage == Stage::Listening;
+        let buttons = voice.buttons.len();
+        island.voice_say(&gfx, voice, None)?;
+        settle(Duration::from_millis(700));
+        if listens {
+            assert_eq!(island.moving.bars.len(), 7, "{name}");
+            for level in [0.3, 0.8, 0.6, 0.9] {
+                island.voice_level(level)?;
+                settle(Duration::from_millis(90));
+            }
+        }
+        assert!(island.is_voice(), "{name}: could not be drawn");
+        assert_eq!(island.hits.len(), buttons, "{name}");
+        shoot_area(area, name)?;
+    }
+    island.voice_over(&gfx)?;
+    assert!(!island.is_voice());
     // The quick row: awake is a switch, breathing opens and ends by a click.
     let press = |island: &mut LiveIsland, wanted: Quick| -> Result<()> {
         island.show(&gfx, Scene::Card)?;

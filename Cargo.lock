@@ -4610,6 +4610,7 @@ dependencies = [
  "veluna-core",
  "veluna-search",
  "veluna-shell",
+ "veluna-voice",
  "veluna-weather",
  "windows",
  "windows-collections",

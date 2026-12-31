@@ -94,6 +94,37 @@ pub fn back() {
     });
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Player {
+    Pause,
+    Resume,
+    Next,
+    Previous,
+}
+
+/// Tells what plays now, or what played last.
+pub fn player(act: Player) {
+    let _ = std::thread::Builder::new().name("veluna-player".into()).spawn(move || {
+        let all = sessions().unwrap_or_default();
+        let plays = |session: &windows::Media::Control::GlobalSystemMediaTransportControlsSession| {
+            session
+                .GetPlaybackInfo()
+                .and_then(|info| info.PlaybackStatus())
+                .is_ok_and(|status| status == Playback::Playing)
+        };
+        let Some(session) = all.iter().find(|session| plays(session)).or(all.first()) else {
+            return;
+        };
+        let asked = match act {
+            Player::Pause => session.TryPauseAsync(),
+            Player::Resume => session.TryPlayAsync(),
+            Player::Next => session.TrySkipNextAsync(),
+            Player::Previous => session.TrySkipPreviousAsync(),
+        };
+        let _ = asked.ok().and_then(complete);
+    });
+}
+
 fn sessions() -> Option<Vec<windows::Media::Control::GlobalSystemMediaTransportControlsSession>> {
     // SAFETY: The thread is this module's own and ends with its work.
     unsafe {

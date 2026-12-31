@@ -385,6 +385,18 @@ impl App {
         true
     }
 
+    /// The weather in Uzbek words, for the voice.
+    pub(super) fn weather_words(&self) -> Option<String> {
+        let cached = self.weather.service.cached(Instant::now())?;
+        let now = &cached.forecast.current;
+        let degrees = weather::degrees(now.temperature_c, self.config.weather_temperature_unit);
+        let sky = weather::text::text(veluna_config::Language::Uz).condition(now.condition);
+        Some(match self.config.display_weather_city() {
+            Some(city) => format!("{}: {degrees}, {}", city.label, sky.to_lowercase()),
+            None => format!("Hozir {degrees}, {}", sky.to_lowercase()),
+        })
+    }
+
     pub(super) fn weather_model(&self, key: Key) -> Model {
         let cached = self.weather.service.cached(Instant::now());
         let text = weather::text::text(key.language);

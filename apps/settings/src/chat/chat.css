@@ -114,7 +114,6 @@ header { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 14
 }
 
 .hello { margin: auto; text-align: center; animation: rise 0.6s var(--spring) 0.08s both; }
-.hello .robot { margin: 0 auto 20px; filter: drop-shadow(0 6px 10px var(--shade)); }
 .hello h1 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -0.015em; }
 
 .mine, .theirs { max-width: 88%; animation: rise 0.36s var(--spring) both; user-select: text; overflow-wrap: anywhere; }

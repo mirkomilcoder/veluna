@@ -53,6 +53,7 @@ mod switching;
 mod system_menu;
 mod tint;
 mod visibility;
+mod voice;
 mod weather;
 pub(crate) use weather::popup_signal as weather_popup_signal;
 pub(crate) use weather::signal as weather_signal;
@@ -1121,6 +1122,7 @@ pub(crate) struct App {
     dock_quote: dock_quote::State,
     dock_moments: dock_moments::State,
     care: care::State,
+    voice: voice::State,
     /// The display whose Dock the cards' open popup or menu belongs to; none
     /// is the main Dock.
     popup_screen: Option<RECT>,
